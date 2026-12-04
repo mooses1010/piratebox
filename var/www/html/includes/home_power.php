@@ -90,7 +90,7 @@ if (!function_exists('piratebox_home_power_view')) {
         }
         $readAt = $ups['read_at'] ?? null;
         if (!is_int($readAt) || $now - $readAt > PIRATEBOX_HOME_POWER_STALE_SECONDS || $readAt - $now > 60) {
-            return array_merge($view, ['state' => 'stale', 'detail' => 'Last battery reading is out of date']);
+            return array_merge($view, ['state' => 'stale', 'detail' => 'Reading out of date']);
         }
         if (($ups['voltage_v'] ?? null) === null || ($ups['problems'] ?? []) !== []) {
             return array_merge($view, [
@@ -113,7 +113,7 @@ if (!function_exists('piratebox_home_power_view')) {
             return array_merge($view, [
                 'state' => $alert, 'tone' => $critical ? 'bad' : 'warn',
                 'primary' => $flow === 'discharging' ? 'Running on battery' : ($critical ? 'Battery critical' : 'Battery low'),
-                'detail' => $flow === 'discharging' ? ($critical ? 'Battery critically low' : 'Low battery') : null,
+                'detail' => $flow === 'discharging' ? ($critical ? 'Critically low' : 'Low battery') : null,
                 'remaining' => true,
             ]);
         }

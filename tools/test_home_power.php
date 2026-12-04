@@ -82,7 +82,7 @@ hp_eq('low text', hp_text($v), 'Running on battery · Low battery · ~15% remain
 $v = hp_view(hp_block(['alert' => ['level' => 'critical'], 'estimated' => ['percent' => 4]]));
 hp_eq('critical -> critical', $v['state'], 'critical');
 hp_eq('critical tone bad', $v['tone'], 'bad');
-hp_eq('critical text', hp_text($v), 'Running on battery · Battery critically low · ~4% remaining');
+hp_eq('critical text', hp_text($v), 'Running on battery · Critically low · ~4% remaining');
 
 $v = hp_view(hp_block(['alert' => ['level' => 'low'], 'inferred' => ['flow' => 'idle', 'power_source' => 'external'], 'estimated' => ['percent' => 15]]));
 hp_eq('low alert without discharge: no "on battery" claim', hp_text($v), 'Battery low · ~15% remaining');
@@ -124,7 +124,7 @@ hp_eq('stale helper text', hp_text($v), 'Power status unavailable · Status data
 $v = hp_view(hp_block(['read_at' => NOW - 121]));
 hp_eq('old reading -> stale', $v['state'], 'stale');
 hp_eq('old reading: no percent', $v['percent'], null);
-hp_eq('old reading text', hp_text($v), 'Power status unavailable · Last battery reading is out of date');
+hp_eq('old reading text', hp_text($v), 'Power status unavailable · Reading out of date');
 hp_eq('reading at the limit still current', hp_view(hp_block(['read_at' => NOW - 120]))['state'], 'battery');
 hp_eq('reading from the future -> stale', hp_view(hp_block(['read_at' => NOW + 600]))['state'], 'stale');
 hp_eq('missing read_at -> stale', hp_view(hp_block(['read_at' => null]))['state'], 'stale');

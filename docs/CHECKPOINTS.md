@@ -1666,3 +1666,26 @@ One RTC note: `SET TIME!` at boot with correct time
 **Next:** `docs/POWER-UPS-DESIGN.md` §10d - operator-assisted Wi-Fi load
 test, then this file's on-battery procedure above with the §10d
 differential calibration reference, then a supervised endurance run.
+
+## Homepage power indicator, deployed and live-verified (2026-12-03)
+
+**`145fa67`** on `main` (merge of `7c0e6ae`), with a wording follow-up
+merged on top (see `git log`). **Rollback point** for the indicator:
+the pre-deploy copies of the three changed live files are in
+`~/piratebox-backups/home-power-indicator-pre-20261203-231857/`. Copy
+`public/index.php` and `public/assets/{scripts.js,styles.css}` back into
+`/var/www/html/public/`. The new `includes/home_power.php` is then
+unused and harmless (the deploy is additive-only), or redeploy
+`6e567f5`'s tree.
+
+**Verified live:** repo vs `/var/www/html` diff clean; `VERSION`
+stamped by the deploy. `/?fetch=power` returns 200 JSON with
+`Cache-Control: no-store`. The homepage shows "External power · Battery
+charging · ~33%" from live UPS data. Emergency Mode was switched on
+briefly with the granted `set_piratebox_mode.sh`: the indicator renders
+above the emergency hero, then the box was set back to `normal`
+(confirmed). HTTP smoke test 45/45. Full regression suite clean (PHP +
+Python, including the new `tools/test_home_power.php`, which covers
+every state: charging, battery, low, critical, full, uncertain,
+unreliable, unavailable, stale). No screenshots - no browser on the Pi.
+Design: `docs/POWER-UPS-DESIGN.md` §12.

@@ -702,12 +702,12 @@ interpreted; the poll returns the finished HTML):
 |---|---|---|
 | `charging` | flow `charging` | External power · Battery charging · ~30% |
 | `battery` | flow `discharging` | Running on battery · ~76% remaining |
-| `low` / `critical` | debounced voltage alert (§8) | Running on battery · Low battery · ~15% remaining / … Battery critically low … (warning / danger colour + bold) |
+| `low` / `critical` | debounced voltage alert (§8) | Running on battery · Low battery · ~15% remaining / Running on battery · Critically low · ~4% remaining (warning / danger colour + bold) |
 | `full` | flow `idle` **and** calibration verified **and** ≥ 4.10 V | External power · Battery fully charged |
 | `uncertain` | flow `idle` while calibration unverified, or unknown flow | Battery · ~95% · power source not confirmed |
 | `unreliable` | implausible reading (§9 problems) or no voltage | Power status uncertain · Battery reading looks unreliable |
 | `unavailable` | monitor `UNAVAILABLE` / no `ups` block | Power status unavailable · Battery monitor not responding / not reporting |
-| `stale` | status helper stale, or `ups.read_at` > 120 s old (or in the future) | Power status unavailable · Last battery reading is out of date |
+| `stale` | status helper stale, or `ups.read_at` > 120 s old (or in the future) | Power status unavailable · Reading out of date (or: Status data is out of date) |
 | `unreachable` (client) | two failed polls in a row | Power status unavailable · Not updating |
 
 **Accuracy safeguards:**
@@ -742,7 +742,20 @@ state, tone or visible text changes. A separate visually-hidden
 `aria-live` region announces **state changes only** (e.g. "Running on
 battery"), so a percentage drifting while charging stays quiet.
 
+**Responsive check (estimated, not rendered):** text widths were
+measured with DejaVu Sans at the 0.8rem line size, icon included.
+DejaVu runs wider than phone system fonts, so these are conservative:
+connection part ~245 px; power part ~275-300 px for the common states
+(charging / on battery) and up to ~410 px for the longest rare ones.
+Usable width (viewport minus body padding and margins) is ~272 px at a
+320 px viewport, ~312 at 360, ~342 at 390 and ~720 at 768. So: on
+phones the row is two lines, connection then power, with only the rare
+long states wrapping inside the power half on the narrowest phones. At
+768 px and up it is one line in every state. The two longest rare
+texts were shortened for this ("Critically low", "Reading out of
+date").
+
 **Not verified visually by Claude:** no browser or HTML renderer is
 installed on the Pi (and none was installed - package rule). Layout
-was reviewed by markup/CSS and verified live over HTTP, not by
-screenshot.
+was reviewed by markup/CSS and width estimates and verified live over
+HTTP, not by screenshot.
