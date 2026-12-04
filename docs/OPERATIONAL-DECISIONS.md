@@ -6,6 +6,162 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## UPS HAT (D) round 3: pogo pins cleaned + reseated - I2C restored, undervoltage gone (so far) (2026-12-03, ~22:40-22:52)
+
+**Diagnostic only - no configuration, register write, service restart,
+stress test or package change.** Evidence: `docs/POWER-UPS-DESIGN.md`
+§10b, `docs/POWER-INTEGRITY-DIAGNOSIS.md` §16.
+
+**Physical work (operator):** round-2 step 4 in substance - inspected
+each pogo pin, cleaned the contact points, reattached the Pi,
+reassembled, booted. Round-2 steps 3 and 5 (5 V comparison, continuity)
+were not done.
+
+**Outcome:**
+- **UPS I2C: restored.** INA219 0x43 and MCU 0x2D both answer (0x2D for
+  the first time ever). INA219 read valid on every one of 188 samples
+  at 2 s; `status.json` `AVAILABLE` throughout; >11 min continuous vs
+  the ~70 s window at 22:02 in round 2.
+- **Undervoltage: not present.** `0x0` from boot through the end of
+  monitoring, 0 kernel events, including the ALFA driver load at boot
+  where round 2 undervolted at +4 s. Load was lighter than round 2's,
+  so this is encouraging, not conclusive.
+- **Telemetry path verified end to end** (status page/JSON/CSV, history
+  sampler files, Environment history API). Calibration stays
+  unverified; no runtime estimate; no automatic shutdown.
+- **Conclusion:** both symptoms cleared together after cleaning the
+  pogo contacts - supports the single-cause contact hypothesis and
+  argues against a defective HAT. No measurement confirms it directly.
+
+**Decision: do not disturb the HAT further** - every previous change
+in symptoms followed handling it. The next steps avoid touching it:
+
+1. **Soak, passive:** leave it running at normal load; confirm later
+   that `vcgencmd get_throttled` is still `0x0`,
+   `journalctl -k -b | grep -c "Undervoltage detected"` is 0, and
+   `device-history.json` `power_events` has no new `ups_monitor_lost`.
+2. **Realistic load steps, not stress:** connect a phone to the AP,
+   browse/upload, with a 2 s `get_throttled` watcher running. This is
+   the load-step class that triggered undervoltage in round 2.
+3. **Optional baseline measurement (no disassembly):** 5 V at Pi header
+   pin 2/4 to pin 6 vs at the HAT's USB-A output, idle and during step
+   2 - a healthy-state reference for the pogo drop.
+4. **Close the isolation round:** power down (GPIO25 hold, HAT switch
+   off), reconnect the OLED/RTC distribution board, boot, confirm 0x2d,
+   0x3c, 0x43, 0x57 and 0x68 (`UU`) all present together and the UPS stays
+   `AVAILABLE` (watch for the HAT MCU's Q1 on SCL hanging the shared
+   bus). This needs one more power-down but does not touch the HAT.
+5. **Then the on-battery test** (CHECKPOINTS.md 2026-12-03) to verify
+   shunt scale and sign; only after that, and §8's prerequisites, are
+   calibrated current, runtime estimates or auto-shutdown considered.
+
+**If either symptom returns:** measure first (round-2 steps 3 and 5)
+*while it is failing*, before reseating or cleaning again. A recurrence
+after this cleaning makes Waveshare's permanent remedy (soldered
+header) the next operator decision rather than another reseat.
+
+## UPS HAT (D) troubleshooting round 2: isolated I2C bus, reseat - not fixed; undervoltage back; contact suspected (2026-12-03, later)
+
+**Diagnostic only - no configuration, register write, service restart,
+stress test or package change was made.** Evidence:
+`docs/POWER-UPS-DESIGN.md` §10a (I2C) and
+`docs/POWER-INTEGRITY-DIAGNOSIS.md` §15 (undervoltage).
+
+**Tried without success:** an operator reseat of the HAT; a fully
+isolated I2C1 bus (OLED/RTC distribution board's VCC/GND/SDA/SCL all
+disconnected - bus scans empty, lines idle high, Pi side healthy); the
+HAT's USB-C charger connected with the blue charge LED on (no change).
+
+**New findings:**
+- The INA219 **did answer** for ~70 s on the previous boot
+  (`ups_monitor_restored` 22:01:56 / `ups_monitor_lost` 22:03:04 in
+  `device-history.json`, written only by the live root poller on a
+  fully valid read). The chip, its 3.3 V supply and the SDA/SCL path can
+  all work - the connection is intermittent.
+- **Undervoltage returned** (`0x50005` intermittently; 18 kernel
+  events in ~16 min; ARM capped to 600 MHz during events) at light load,
+  on hardware that took 5 min of full load at `0x0` earlier the same
+  evening (§14). Events track CPU-load steps (45 % average busy during
+  events vs 13 % otherwise); not thermal (46-48 °C); no USB events.
+- **Decision: treat one mechanical pogo-pin contact problem as the
+  leading common cause** of both symptoms, to be confirmed or ruled
+  out by measurement before any return. The Pi's whole 5 V supply
+  crosses a single 5 V and a single GND pogo pin; SDA/SCL cross the
+  adjacent pins. Both symptoms appeared after the HAT was handled.
+- Waveshare's pages still 403 (not worked around). Search snippets of
+  the D's FAQ name poor pogo contact as a known cause, remedies "lock
+  the mounting screws" and "solder a pin header" - soldering is out of
+  scope for now. No no-solder alternative I2C path is documented.
+
+**While undervolting:** no stress tests, no ALFA soak, no
+on-battery calibration test (CHECKPOINTS.md 2026-12-03 procedure) - it
+needs a working monitor and stable 5 V.
+
+**Next physical steps, simplest/safest first** (operator; stop and
+power down via the GPIO25 hold if SSH drops or anything smells hot):
+
+1. **Record, no tools:** what was physically happening around 22:02
+   (when the monitor briefly worked), and how the reseat was done.
+2. **Look, power on, no tools:** from the side, is the HAT parallel to
+   the Pi? Are all four standoff screws present and snug (Waveshare's
+   first remedy)? Are the pogo pins visibly compressed against the
+   underside stubs of header pins 2-6?
+3. **Multimeter, power on, nothing disturbed - the decisive one:** DC
+   volts at the **Pi's header pin 2 or 4 (5 V) to pin 6 (GND)**, from
+   the top of the Pi, and at the **HAT's own USB-A output** (same 5 V
+   rail, HAT side of the pogo pins - a USB power meter or breakout
+   makes this easy). Read both at idle and while undervoltage is
+   active (it fires at light load right now). HAT ~5.1-5.2 V with Pi
+   noticeably lower (e.g. 4.8 V or less) = drop across the pogo
+   contacts → contact problem. Both low = boost/battery/charger side
+   → HAT (or cells) suspect. Optionally also each cell's voltage at its
+   holder terminals.
+4. **Mechanical, power off** (GPIO25 hold, then HAT slide switch off,
+   then remove the cells - the HAT stays live while it has cells and
+   the switch is on): tighten the standoffs evenly; check each of the
+   four pogo pins moves freely and springs back (press it a few
+   times); inspect the tips and the Pi's pin 2-6 underside stubs for
+   flux, oxide or a short/uneven stub; clean with isopropyl alcohol.
+   Check the standoff height actually lets the pins compress. Then
+   reassemble, boot, rescan (`i2cdetect -y -r 1`), re-run
+   `piratebox_ups.py`, and watch `vcgencmd get_throttled`.
+5. **Continuity, power off, cells out, HAT in place:** meter from the
+   top of Pi header **pin 3 to the HAT's SDA pogo pin base**, **pin 5
+   to SCL**, **pin 2 to the 5 V pogo**, **pin 6 to the GND pogo**.
+   Each should be near 0 Ω (well under 1 Ω); open or erratic (flick
+   with a fingertip while measuring) confirms the contact fault. Pad
+   locations must be confirmed by eye against the board - no photo or
+   schematic copy was available this session.
+6. **HAT on its own, separated from the Pi:** cells in, switch on (or
+   charger on), measure 5 V at the 5 V/GND pogo tips and 3.3 V at the
+   RT9193 (U3) output / INA219 supply. No 5 V or no 3.3 V here = HAT
+   defect, independent of any contact question.
+7. **Power-path A/B, no solder (not Waveshare-documented; diagnostic
+   only):** feed the Pi from the HAT's USB-A output into the Pi's
+   micro-USB with a short, thick cable, HAT still mounted. Same rail on
+   both paths, so no two supplies fight. If undervoltage stops, the
+   5 V pogo contact is confirmed as the power-side cause. This does not
+   help the I2C side - there is no documented solder-free I2C path.
+
+**Decision rule:** steps 5/6 pass but I2C stays dead after step 4, or
+step 6 fails → treat the HAT as defective (return/replace). Steps 3/5
+show contact resistance that step 4 fixes → the HAT is fine and the
+mounting is the problem; Waveshare's permanent fix (soldered header)
+becomes a separate operator decision.
+
+**Temporary state, do not mistake for a fault:** the OLED and DS3231
+RTC are physically disconnected for this round (OLED daemon retrying
+every 20 s as designed; `rtc-ds1307 ... error -5` at boot expected;
+time currently from NTP over eth0). Reconnecting them is part of
+closing this round.
+
+**Possible later change (assessment only, not started):** OLED
+rendering could stay on the Pi and push 1 KB frames to the ESP32-S3
+(its I2C bus on GPIO8/9 already carries the BH1750), preserving the
+whole personality stack. The RTC is better kept on the Pi (e.g. its own
+`i2c-gpio` bus) so the kernel still sets the clock at boot without
+depending on the ESP32, which is not on the UPS-backed rail.
+
 ## Replacement Pi 3B+ and Waveshare UPS HAT (D): read-only battery monitoring, warnings only (2026-12-03)
 
 **What changed physically (operator, before this session):** the Pi 3B+

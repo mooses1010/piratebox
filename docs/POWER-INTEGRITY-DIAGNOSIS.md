@@ -1,5 +1,11 @@
 # Power Integrity Diagnosis
 
+> **Update 2026-12-03, later (§15-§16):** undervoltage came back
+> intermittently after the UPS HAT was handled (§15), then was **absent
+> again** after the pogo pins were cleaned and reseated (§16, `0x0`, 0
+> kernel events). Pogo-pin contact is the leading explanation; durability
+> not yet shown.
+
 > **Update 2026-12-03 (§14):** on a replacement Pi 3B+ fed only by a
 > Waveshare UPS HAT (D), the chronic `0x50005` condition did **not**
 > reproduce - `0x0` across ~45 min on battery, a battery-to-charger
@@ -909,3 +915,64 @@ sample (0 throughout), and the run is ~50 min, not the multi-hour,
 multi-client soak `docs/EXTERNAL-AP-ARCHITECTURE-DESIGN.md` §8 asks
 for. The thermal finding (soft limit at sustained full load) is a
 cooling margin note for the enclosure, not a power problem.
+
+## 15. 2026-12-03 (boot of 22:13 PST): undervoltage back, intermittent and load-correlated
+
+**Context:** same replacement Pi 3B+ and UPS HAT (D) as §14, after an
+operator reseat of the HAT and with the OLED/RTC fully disconnected
+(`docs/POWER-UPS-DESIGN.md` §10a). HAT USB-C charger connected, blue
+charge LED on.
+
+**Result:** `get_throttled` = **`0x50005` intermittently**, sticky
+`0x50000` in between - undervoltage is *occurring repeatedly now*, not
+just historical. §14's boot was `0x0` even under 5 min of 4-core 100%
+load; this boot undervolts at light load.
+
+| Measurement | Value |
+|---|---|
+| Kernel `Undervoltage detected!` events | first at boot +4 s (22:13:54, during ALFA driver load); **18 in the first ~16 min** |
+| 2-min monitor (2 s sampling, 22:28:31-22:30:32, 60 samples) | **5 samples** with bit 0 set (`0x50005`), 55 at `0x50000`; ARM clock below 1400 MHz in 17 samples, down to **600 MHz**; core volts 1.20 V during events vs 1.35 V normal |
+| CPU busy (all cores) | **45 % average (max 85 %) during undervoltage samples vs 13 % (max 58 %) otherwise** - events coincide with modest load steps (this diagnostic session's own commands), and are sparse when the box idles |
+| Temperature | 45.6-47.8 °C - not thermal |
+| USB | no disconnect/reset/re-enumeration after boot enumeration; ESP32 and ALFA stayed up throughout |
+| Wi-Fi clients | 0 |
+
+**Reading:** the same hardware that took full load cleanly in §14 now
+browns out on load *steps* of a few hundred mA. That points at added
+series resistance in the 5 V path, not supply capacity. The Pi's only
+5 V input is a single 5 V pogo pin and a single GND pogo pin
+(`docs/POWER-UPS-DESIGN.md` §5), the same interface whose SDA/SCL pins
+stopped answering after the HAT was handled. **Working hypothesis (not
+yet measured):** one mechanical contact problem - standoff height, tilt
+or pin/stub contamination - degrading the 5 V/GND pogo contacts and
+breaking the SDA/SCL ones. A tilt across the header's short axis would
+affect the inner row (pins 3/5: SDA/SCL) differently from the outer row
+(pins 2/4/6: 5 V, GND), which fits "power marginal, I2C gone".
+Alternatives still open: boost-converter or battery-side fault on the
+HAT. The decisive measurement is the HAT-side vs Pi-side 5 V difference
+under load (round-2 entry in `docs/OPERATIONAL-DECISIONS.md`).
+
+## 16. 2026-12-03 (boot of ~22:40:47 PST): after pogo-pin cleaning + reseat - undervoltage absent
+
+**Context:** same Pi/HAT as §14-§15. Operator inspected and cleaned the
+pogo pins and contact points, reattached the Pi, reassembled. HAT
+charger still connected (battery charging). OLED/RTC still disconnected.
+No 5 V multimeter measurement was taken, so §15's hypothesis is
+supported by the outcome, not by a direct measurement.
+
+| Measurement | §15 (before cleaning) | §16 (after cleaning) |
+|---|---|---|
+| `get_throttled` | `0x50005` intermittently, sticky `0x50000` | **`0x0`** at boot +2.5 min and in all 188 samples (76 s partial + 5 min full run) and after; sticky bits never set |
+| Kernel `Undervoltage detected!` | first at boot +4 s (ALFA driver load), 18 in ~16 min | **0** since boot (~11 min at end of run), including the ALFA driver load |
+| Core volts | 1.20 V during events vs 1.35 V | 1.24-1.35 V, tracks the clock (DVFS) |
+| ARM clock | down to 600 MHz during events | 600-1400 MHz, **`ondemand` governor idle scaling** (min 600 MHz): 69 low-clock samples were no busier (avg 3.4 %) than the 81 at 1400 MHz (4.1 %), all `0x0` |
+| CPU busy (5-min run) | 13 % avg (45 % during events) | 3.8 % avg, max 17.3 % |
+| Temperature | 45.6-47.8 °C | 44.0-47.2 °C |
+| USB | stable | `lsusb` identical in every sample; only the boot-time `usb 1-1.2: reset` (MT7612U driver load, same as previous boots) |
+
+**Caveat - load is not equal.** This run's load was lighter than §15's
+(no diagnostic command bursts). The strongest like-for-like evidence is
+the boot sequence: §15 undervolted at boot +4 s during the ALFA driver
+load, this boot did not. No stress test was run (none permitted while
+power was suspect); a load-step check is the next step (see
+OPERATIONAL-DECISIONS.md "UPS HAT (D) round 3").
