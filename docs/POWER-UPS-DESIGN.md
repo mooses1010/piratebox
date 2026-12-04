@@ -665,7 +665,9 @@ python3 ~/piratebox/tools/monitor_power_stability.py --samples 450 --out ~/run-<
 ## 11. Future improvements (not started)
 
 - Flip `SHUNT_SCALE_VERIFIED` / `SIGN_CONVENTION_VERIFIED` after §10;
-  runtime estimate then appears automatically.
+  runtime estimate then appears automatically (Stats/admin). The
+  homepage additionally needs `PIRATEBOX_HOME_POWER_SHOW_RUNTIME` set
+  after the endurance run (§12).
 - Supervised partial discharge to replace the generic voltage curve
   with one measured on these cells under this load.
 - Automatic shutdown per §8, if and when its prerequisites are met.
@@ -675,3 +677,72 @@ python3 ~/piratebox/tools/monitor_power_stability.py --samples 450 --out ~/run-<
   changed, so the whole box - not just the Pi - runs from the UPS.
 - Ask Waveshare for the D's MCU register map (charge current, charger
   status, cutoff/restore semantics).
+
+## 12. Homepage power indicator (implemented 2026-12-03)
+
+A compact, visitor-facing power line on the public homepage, in both
+Normal and Emergency Mode. It sits **inline in the existing status
+line** under the navbar, next to the "N connected · N connections in
+24h" indicator. That row is a centred flex row: on desktop it is one
+line, and on phones it wraps to two short lines. There is no new panel,
+and the navbar and hero don't move apart from that one wrapped line on
+narrow screens. The indicator links to `/utility/status/` for detail.
+
+**Files:** `includes/home_power.php` (pure view function + inline SVG
+icon + escaped HTML), `public/index.php` (render + `?fetch=power`
+JSON, answered before the session/upload scan), `public/assets/
+scripts.js` (refresh), `public/assets/styles.css` (`.home-status-line`,
+`.power-status*`, `.visually-hidden`). Tests:
+`tools/test_home_power.php`.
+
+**States** (decided server-side, the only place telemetry is
+interpreted; the poll returns the finished HTML):
+
+| State | Shown when | Text (examples) |
+|---|---|---|
+| `charging` | flow `charging` | External power · Battery charging · ~30% |
+| `battery` | flow `discharging` | Running on battery · ~76% remaining |
+| `low` / `critical` | debounced voltage alert (§8) | Running on battery · Low battery · ~15% remaining / … Battery critically low … (warning / danger colour + bold) |
+| `full` | flow `idle` **and** calibration verified **and** ≥ 4.10 V | External power · Battery fully charged |
+| `uncertain` | flow `idle` while calibration unverified, or unknown flow | Battery · ~95% · power source not confirmed |
+| `unreliable` | implausible reading (§9 problems) or no voltage | Power status uncertain · Battery reading looks unreliable |
+| `unavailable` | monitor `UNAVAILABLE` / no `ups` block | Power status unavailable · Battery monitor not responding / not reporting |
+| `stale` | status helper stale, or `ups.read_at` > 120 s old (or in the future) | Power status unavailable · Last battery reading is out of date |
+| `unreachable` (client) | two failed polls in a row | Power status unavailable · Not updating |
+
+**Accuracy safeguards:**
+- No volts, amps or watts on the homepage (tests enforce it).
+- Percentage always `~N%`, with the tooltip "Estimated from battery
+  voltage", and screen readers hear "about N percent". The icon's fill is
+  quantised to quarters so it never looks more precise than the
+  estimate.
+- **Idle is never shown as "external power" or "fully charged" while
+  calibration is unverified.** If the shunt really were 0.01 Ω, a real
+  ~0.7 A on-battery draw would read ~0.14 A, under the 0.15 A discharge
+  threshold, so "idle" cannot rule out battery operation. Charging and
+  discharging *are* shown: a reading above the thresholds still has the
+  right direction at either scale. The sign is corroborated, not
+  formally verified: the monitor read "charging" while the voltage rose
+  3.60 → 3.64 V on known external power (rounds 3-4). The on-battery
+  test (§10d) confirms the sign formally.
+- Stale or missing data replaces the whole line. No old percentage
+  stays on screen. The homepage threshold (120 s = 4 missed 30 s polls)
+  is tighter than the helper's general 300 s.
+- **Runtime:** rendering is ready (`about N h left`) but gated by
+  `PIRATEBOX_HOME_POWER_SHOW_RUNTIME` (false) **and** verified
+  calibration. Set it only after the endurance run (§10d step 6)
+  validates the estimate.
+
+**Refresh:** server-rendered on load. `scripts.js` re-fetches
+`/?fetch=power` every 30 s (the status helper's own cadence), stops
+while the tab is hidden, and refreshes immediately when it becomes
+visible again. There is no new service and no faster polling. The
+3 s badge polling is unchanged. Updates are applied only when the
+state, tone or visible text changes. A separate visually-hidden
+`aria-live` region announces **state changes only** (e.g. "Running on
+battery"), so a percentage drifting while charging stays quiet.
+
+**Not verified visually by Claude:** no browser or HTML renderer is
+installed on the Pi (and none was installed - package rule). Layout
+was reviewed by markup/CSS and verified live over HTTP, not by
+screenshot.

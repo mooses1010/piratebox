@@ -6,6 +6,39 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Homepage power indicator (2026-12-03, ~23:30)
+
+**What:** a compact power line on the public homepage, inline with the
+existing connection indicator, in both modes. Design and state table:
+`docs/POWER-UPS-DESIGN.md` §12.
+
+**Decisions:**
+- **Placement:** inside the existing status line, not a new panel. It
+  is one row on desktop and wraps to two short lines on phones. The
+  navbar and hero layout are otherwise unchanged.
+- **Server decides, client displays.** One pure PHP function feeds both
+  the first render and `/?fetch=power`. JS never interprets telemetry,
+  so the honesty rules live in one tested place.
+- **"Idle" stays "power source not confirmed"** until shunt
+  calibration is verified. "External power" and "fully charged" are
+  withheld because, at the unverified scale, a real battery draw could
+  read as idle. Charging/discharging are shown (direction corroborated,
+  sign test still pending).
+- **Staleness:** 120 s on `ups.read_at` for the homepage (tighter than
+  the general 300 s), plus a client-side "Not updating" after two
+  failed polls.
+- **Runtime:** code path ready, hidden behind
+  `PIRATEBOX_HOME_POWER_SHOW_RUNTIME = false` until an endurance run
+  validates it - not merely until calibration flips.
+- **Polling:** 30 s, paused when the tab is hidden. No new service. The
+  endpoint returns before `session_start()` and the uploads scan.
+- **Accessibility:** text in every state (never colour alone),
+  decorative SVG, "about N percent" for screen readers, and a separate
+  live region that announces state changes only.
+
+**Not changed:** UPS calibration, auto-shutdown, RTC, hardware, Travel
+Mode, captive portal handling.
+
 ## UPS HAT (D) round 4: OLED/RTC reconnected - full hardware configuration validated (2026-12-03, ~22:58-23:10)
 
 **Validation only. No configuration change, register write, service

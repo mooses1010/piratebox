@@ -546,6 +546,73 @@ document.addEventListener('DOMContentLoaded', function () {
         setInterval(updateBadges, 3000);
     }
 
+    // Homepage power indicator (2026-12-03). Server-rendered first; this
+    // only refreshes it. The server decides every state and returns the
+    // finished, escaped HTML (includes/home_power.php) - nothing about
+    // the telemetry is interpreted here. 30 s matches the status
+    // helper's own cadence; polling stops while the tab is hidden. If
+    // the box stops answering, say so rather than leaving an old battery
+    // state on screen.
+    const powerStatus = document.getElementById('power-status');
+    const powerAnnounce = document.getElementById('power-status-announce');
+    if (powerStatus) {
+        const POWER_POLL_MS = 30000;
+        let powerFailures = 0;
+        let powerTimer = null;
+        // Compare what a visitor perceives (state, tone, text), not raw
+        // markup: browsers re-serialise SVG, so an innerHTML comparison
+        // would rewrite the live region - and re-announce it to screen
+        // readers - on every poll even when nothing changed.
+        const powerKey = (tone, state, text) => tone + '|' + state + '|' + text.replace(/\s+/g, ' ').trim();
+        let lastPowerKey = powerKey(
+            (powerStatus.className.match(/power-tone-(\w+)/) || [])[1] || '',
+            powerStatus.dataset.powerState || '', powerStatus.textContent);
+        const setPower = (tone, state, html) => {
+            const probe = document.createElement('span');
+            probe.innerHTML = html;
+            const key = powerKey(tone, state, probe.textContent);
+            if (key === lastPowerKey) return;
+            lastPowerKey = key;
+            const stateChanged = powerStatus.dataset.powerState !== state;
+            powerStatus.className = 'power-status power-tone-' + tone;
+            powerStatus.dataset.powerState = state;
+            powerStatus.innerHTML = html;
+            // Announce state changes only (e.g. "Running on battery"),
+            // never the estimate drifting by a percent.
+            if (stateChanged && powerAnnounce) {
+                powerAnnounce.textContent = probe.textContent.replace(/\s+/g, ' ').replace(/~\d+%/, '').trim();
+            }
+        };
+        const refreshPower = async () => {
+            try {
+                const res = await fetch('/?fetch=power', { cache: 'no-store' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const data = await res.json();
+                if (typeof data.html !== 'string' || typeof data.tone !== 'string') throw new Error('bad payload');
+                powerFailures = 0;
+                setPower(data.tone, data.state || '', data.html);
+            } catch (e) {
+                powerFailures++;
+                if (powerFailures >= 2) {
+                    // No icon: the old battery-fill drawing would be stale too.
+                    setPower('muted', 'unreachable',
+                        '<span class="power-status-text"><span class="power-status-primary">Power status unavailable</span>' +
+                        ' <span aria-hidden="true">&middot;</span> Not updating</span>');
+                }
+            }
+        };
+        const startPower = () => {
+            if (powerTimer === null) powerTimer = setInterval(refreshPower, POWER_POLL_MS);
+        };
+        const stopPower = () => {
+            if (powerTimer !== null) { clearInterval(powerTimer); powerTimer = null; }
+        };
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) { stopPower(); } else { refreshPower(); startPower(); }
+        });
+        if (!document.hidden) startPower();
+    }
+
     // Radio Reference search/filter (utility/radio/index.php) - progressive
     // enhancement: every entry is already server-rendered and reachable via
     // native <details>/<summary> expansion with JS entirely off. This just
