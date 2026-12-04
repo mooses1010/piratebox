@@ -631,6 +631,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 time_full: mk({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
                 date_short: mk({ weekday: 'short', day: 'numeric', month: 'short' }),
                 date_long: mk({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+                utc_date: new Intl.DateTimeFormat(lang, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
             };
         } catch (e) {
             fmts = null;
@@ -651,6 +652,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (fmts) {
                 values.date_short = fmts.date_short.format(t).replace(',', '');
                 values.date_long = fmts.date_long.format(t);
+                values.utc_date = fmts.utc_date.format(t).replace(/,/g, '');
             }
             fields.forEach(function (el) {
                 const v = values[el.getAttribute('data-clock')];
@@ -807,4 +809,154 @@ document.addEventListener('DOMContentLoaded', function () {
             target.scrollIntoView({ block: 'start' });
         }
     }
+});
+// Map Library viewer (2026-12-04, public/utility/maps/library/view.php).
+// Zoom/pan for one large map image: wheel or pinch to zoom about the
+// pointer, drag to pan, double-click/double-tap to zoom in, keyboard
+// (+ - 0 1 F and arrows), buttons, full screen. CSS transforms only, no
+// library. Without this script the image just shows at page width.
+document.addEventListener('DOMContentLoaded', function () {
+    const box = document.getElementById('maplib-viewer');
+    if (!box) return;
+    const img = box.querySelector('img');
+    const controls = box.querySelector('.maplib-controls');
+    const hint = box.querySelector('.maplib-zoom-hint');
+    const W = parseInt(box.getAttribute('data-width'), 10) || img.naturalWidth;
+    const H = parseInt(box.getAttribute('data-height'), 10) || img.naturalHeight;
+    if (!W || !H) return;
+    box.classList.add('maplib-viewer-js');
+    if (controls) controls.hidden = false;
+    if (hint) hint.hidden = false;
+    img.style.width = W + 'px';
+    img.style.height = H + 'px';
+
+    let scale = 1, tx = 0, ty = 0, fit = 1;
+    const maxScale = function () { return Math.max(4, fit * 2); };
+    const apply = function () {
+        img.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+    };
+    const clamp = function () {
+        const cw = box.clientWidth, ch = box.clientHeight;
+        const sw = W * scale, sh = H * scale;
+        // Keep the map on screen: centre it when smaller than the box.
+        tx = sw <= cw ? (cw - sw) / 2 : Math.min(0, Math.max(cw - sw, tx));
+        ty = sh <= ch ? (ch - sh) / 2 : Math.min(0, Math.max(ch - sh, ty));
+    };
+    const zoomAt = function (factor, cx, cy) {
+        const ns = Math.min(maxScale(), Math.max(fit, scale * factor));
+        const k = ns / scale;
+        tx = cx - (cx - tx) * k;
+        ty = cy - (cy - ty) * k;
+        scale = ns;
+        clamp();
+        apply();
+    };
+    const doFit = function () {
+        fit = Math.min(box.clientWidth / W, box.clientHeight / H, 1);
+        scale = fit;
+        clamp();
+        apply();
+    };
+    const centre = function () { return [box.clientWidth / 2, box.clientHeight / 2]; };
+    const local = function (ev) {
+        const r = box.getBoundingClientRect();
+        return [ev.clientX - r.left, ev.clientY - r.top];
+    };
+
+    box.addEventListener('wheel', function (ev) {
+        ev.preventDefault();
+        const p = local(ev);
+        zoomAt(Math.exp(-ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.0015)), p[0], p[1]);
+    }, { passive: false });
+
+    const pts = new Map();
+    let pinchDist = 0, lastTap = 0, moved = false;
+    box.addEventListener('pointerdown', function (ev) {
+        if (ev.target.closest('.maplib-controls')) return;
+        box.setPointerCapture(ev.pointerId);
+        pts.set(ev.pointerId, local(ev));
+        moved = false;
+        if (pts.size === 2) {
+            const a = Array.from(pts.values());
+            pinchDist = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]);
+        }
+        box.classList.add('dragging');
+    });
+    box.addEventListener('pointermove', function (ev) {
+        if (!pts.has(ev.pointerId)) return;
+        const p = local(ev);
+        const old = pts.get(ev.pointerId);
+        pts.set(ev.pointerId, p);
+        if (pts.size === 1) {
+            if (Math.abs(p[0] - old[0]) + Math.abs(p[1] - old[1]) > 1) moved = true;
+            tx += p[0] - old[0];
+            ty += p[1] - old[1];
+            clamp();
+            apply();
+        } else if (pts.size === 2) {
+            moved = true;
+            const a = Array.from(pts.values());
+            const d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]);
+            if (pinchDist > 0) zoomAt(d / pinchDist, (a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2);
+            pinchDist = d;
+        }
+    });
+    const up = function (ev) {
+        if (!pts.has(ev.pointerId)) return;
+        const p = pts.get(ev.pointerId);
+        pts.delete(ev.pointerId);
+        if (pts.size < 2) pinchDist = 0;
+        if (!pts.size) box.classList.remove('dragging');
+        if (ev.type === 'pointerup' && !moved) {
+            const now = Date.now();
+            if (now - lastTap < 350) {
+                zoomAt(2, p[0], p[1]);
+                lastTap = 0;
+            } else {
+                lastTap = now;
+            }
+        }
+    };
+    box.addEventListener('pointerup', up);
+    box.addEventListener('pointercancel', up);
+
+    const act = function (what) {
+        const c = centre();
+        if (what === 'in') zoomAt(1.5, c[0], c[1]);
+        else if (what === 'out') zoomAt(1 / 1.5, c[0], c[1]);
+        else if (what === 'fit') doFit();
+        else if (what === 'actual') zoomAt(1 / scale, c[0], c[1]);
+        else if (what === 'full') {
+            if (document.fullscreenElement) document.exitFullscreen();
+            else if (box.requestFullscreen) box.requestFullscreen().catch(function () {});
+        }
+    };
+    if (controls) {
+        controls.addEventListener('click', function (ev) {
+            const b = ev.target.closest('button[data-zoom]');
+            if (b) act(b.getAttribute('data-zoom'));
+        });
+    }
+    box.addEventListener('keydown', function (ev) {
+        const map = { '+': 'in', '=': 'in', '-': 'out', '_': 'out', '0': 'fit', '1': 'actual', 'f': 'full', 'F': 'full' };
+        const step = 80;
+        if (map[ev.key]) { act(map[ev.key]); ev.preventDefault(); return; }
+        const pan = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[ev.key];
+        if (pan) {
+            tx += pan[0]; ty += pan[1];
+            clamp(); apply();
+            ev.preventDefault();
+        }
+    });
+    let resizeTimer = null;
+    const refit = function () {
+        const wasFit = Math.abs(scale - fit) < 1e-6;
+        fit = Math.min(box.clientWidth / W, box.clientHeight / H, 1);
+        if (wasFit || scale < fit) scale = fit;
+        clamp();
+        apply();
+    };
+    window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(refit, 100); });
+    document.addEventListener('fullscreenchange', function () { setTimeout(doFit, 50); });
+    doFit();
 });

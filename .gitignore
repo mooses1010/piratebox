@@ -46,3 +46,10 @@ var/www/html/public/assets/qr-wifi.png
 # incidentally during normal testing.
 __pycache__/
 
+
+# Map Library images (2026-12-04, docs/MAP-LIBRARY-DESIGN.md): several GB
+# of downloaded map files, rebuilt reproducibly by tools/maplib/ from the
+# committed catalog (data/utility/maps/library.json) - not committed.
+var/www/html/public/utility/maps/library/files/
+var/www/html/public/utility/maps/library/orig/
+var/www/html/public/utility/maps/library/thumbs/

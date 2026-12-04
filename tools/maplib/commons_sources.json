@@ -1,0 +1,1014 @@
+{
+ "about": "Wikimedia Commons sources for the Map Library; see commons_resolve.py and docs/MAP-LIBRARY-DESIGN.md. Categories that do not exist simply yield nothing.",
+ "entries": [
+  {
+   "file": "World Time Zones Map(1).png",
+   "group": "World",
+   "place": "World",
+   "kind": "time-zones",
+   "place_type": "world",
+   "title": "World Time Zones (CIA)"
+  },
+  {
+   "file": "Standard Time Zones of the World (August 2013).pdf",
+   "group": "World",
+   "place": "World",
+   "kind": "time-zones",
+   "place_type": "world",
+   "title": "Standard Time Zones of the World, 2013 (CIA)"
+  },
+  {
+   "category": "Category:Time zone maps of the world",
+   "group": "World",
+   "place": "World",
+   "kind": "time-zones",
+   "max": 3,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Physical maps of the world",
+   "group": "World",
+   "place": "World",
+   "kind": "physical",
+   "max": 5,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Political maps of the world",
+   "group": "World",
+   "place": "World",
+   "kind": "political",
+   "max": 5,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Topographic maps of the world",
+   "group": "World",
+   "place": "World",
+   "kind": "physical",
+   "max": 4,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Relief maps of the world",
+   "group": "World",
+   "place": "World",
+   "kind": "physical",
+   "max": 4,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Bathymetric maps of the world",
+   "group": "World",
+   "place": "World",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Maps of the world ocean",
+   "group": "World",
+   "place": "World Oceans",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Ocean floor maps",
+   "group": "World",
+   "place": "World Oceans",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Plate tectonics maps",
+   "group": "World",
+   "place": "World",
+   "kind": "thematic",
+   "max": 4,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Köppen-Geiger climate classification maps of the world",
+   "group": "World",
+   "place": "World",
+   "kind": "thematic",
+   "max": 3,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Population density maps of the world",
+   "group": "World",
+   "place": "World",
+   "kind": "thematic",
+   "max": 3,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Blue Marble",
+   "group": "World",
+   "place": "World",
+   "kind": "satellite",
+   "max": 4,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Black Marble",
+   "group": "World",
+   "place": "World",
+   "kind": "satellite",
+   "max": 3,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Earth at night",
+   "group": "World",
+   "place": "World",
+   "kind": "satellite",
+   "max": 3,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Maps of world biomes",
+   "group": "World",
+   "place": "World",
+   "kind": "thematic",
+   "max": 2,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Maps of world languages",
+   "group": "World",
+   "place": "World",
+   "kind": "thematic",
+   "max": 2,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Maps of world religions",
+   "group": "World",
+   "place": "World",
+   "kind": "thematic",
+   "max": 2,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Maps of major rivers of the world",
+   "group": "World",
+   "place": "World",
+   "kind": "rivers",
+   "max": 3,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Maps of mountain ranges",
+   "group": "World",
+   "place": "World",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Latitude and longitude maps",
+   "group": "World",
+   "place": "World",
+   "kind": "reference",
+   "max": 2,
+   "place_type": "world"
+  },
+  {
+   "file": "Mercator 1569 world map composite.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Mercator world map, 1569"
+  },
+  {
+   "file": "OrteliusWorldMap1570.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Ortelius, Typus Orbis Terrarum, 1570"
+  },
+  {
+   "file": "Waldseemuller map 2.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Waldseemüller world map, 1507"
+  },
+  {
+   "file": "World Map 1689.JPG",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Gerard van Schagen world map, 1689"
+  },
+  {
+   "file": "PtolemyWorldMap.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Ptolemy's world map (15th-century reconstruction)"
+  },
+  {
+   "file": "TabulaRogeriana.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Tabula Rogeriana (al-Idrisi), 1154"
+  },
+  {
+   "file": "Hereford-Karte.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Hereford Mappa Mundi, c. 1300"
+  },
+  {
+   "file": "1570 Ortelius Map of the World - Geographicus - TypusOrbisTerrarum-ortelius-1570.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Ortelius world map, 1570 (Geographicus)"
+  },
+  {
+   "file": "Blaeu 1664 - Nova totius terrarum orbis tabula.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Blaeu world map, 1664"
+  },
+  {
+   "file": "Fra Mauro planisphere.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Fra Mauro map, c. 1450"
+  },
+  {
+   "file": "Kangnido.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Kangnido map, 1402"
+  },
+  {
+   "file": "Piri reis world map 01.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Piri Reis map, 1513"
+  },
+  {
+   "file": "Cantino planisphere (1502).jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Cantino planisphere, 1502"
+  },
+  {
+   "file": "Mappa di Juan de la Cosa.jpg",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "place_type": "world",
+   "title": "Juan de la Cosa map, 1500"
+  },
+  {
+   "category": "Category:Old maps of the world",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "max": 10,
+   "place_type": "world",
+   "depth": 0
+  },
+  {
+   "category": "Category:17th-century maps of the world",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "max": 6,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:18th-century maps of the world",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "max": 6,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:19th-century maps of the world",
+   "group": "Historical",
+   "place": "Historical World Maps",
+   "kind": "historical",
+   "max": 6,
+   "place_type": "world"
+  },
+  {
+   "category": "Category:Maps of the Himalayas",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Himalayas",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Andes",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Andes",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Alps",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Alps",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Rocky Mountains",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Rocky Mountains",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Cascade Range",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Cascade Range",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Appalachian Mountains",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Appalachian Mountains",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Ural Mountains",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Ural Mountains",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Caucasus Mountains",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Caucasus Mountains",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Atlas Mountains",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Atlas Mountains",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Sierra Nevada (United States)",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Sierra Nevada",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Pyrenees",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Pyrenees",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Carpathian Mountains",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Carpathian Mountains",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Tian Shan",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Tian Shan",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Hindu Kush",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Hindu Kush",
+   "kind": "mountains",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Amazon River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Amazon River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Nile",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Nile",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Mississippi River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Mississippi River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Columbia River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Columbia River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Danube",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Danube",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Yangtze River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Yangtze River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Mekong River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Mekong River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Congo River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Congo River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Ganges",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Ganges",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Rhine",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Rhine",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Volga",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Volga",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Missouri River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Missouri River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Colorado River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Colorado River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Snake River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Snake River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Niger River",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Niger River",
+   "kind": "rivers",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Great Lakes",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Great Lakes",
+   "kind": "lakes",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of Lake Victoria",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Lake Victoria",
+   "kind": "lakes",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of Lake Baikal",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Lake Baikal",
+   "kind": "lakes",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Caspian Sea",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Caspian Sea",
+   "kind": "lakes",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of Lake Titicaca",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Lake Titicaca",
+   "kind": "lakes",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of Lake Tahoe",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Lake Tahoe",
+   "kind": "lakes",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of Crater Lake",
+   "group": "Mountains, Rivers & Lakes",
+   "place": "Crater Lake",
+   "kind": "lakes",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Mediterranean Sea",
+   "group": "Oceans & Seas",
+   "place": "Mediterranean Sea",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Pacific Ocean",
+   "group": "Oceans & Seas",
+   "place": "Pacific Ocean",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Atlantic Ocean",
+   "group": "Oceans & Seas",
+   "place": "Atlantic Ocean",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Indian Ocean",
+   "group": "Oceans & Seas",
+   "place": "Indian Ocean",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Arctic Ocean",
+   "group": "Oceans & Seas",
+   "place": "Arctic Ocean",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Southern Ocean",
+   "group": "Oceans & Seas",
+   "place": "Southern Ocean",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Caribbean Sea",
+   "group": "Oceans & Seas",
+   "place": "Caribbean Sea",
+   "kind": "ocean",
+   "max": 4,
+   "place_type": "feature"
+  },
+  {
+   "category": "Category:Maps of the Pacific Northwest",
+   "group": "Pacific Northwest",
+   "place": "Pacific Northwest",
+   "kind": "regional",
+   "max": 8,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Oregon",
+   "group": "Pacific Northwest",
+   "place": "Oregon",
+   "kind": "reference",
+   "max": 8,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Topographic maps of Oregon",
+   "group": "Pacific Northwest",
+   "place": "Oregon",
+   "kind": "physical",
+   "max": 6,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Relief maps of Oregon",
+   "group": "Pacific Northwest",
+   "place": "Oregon",
+   "kind": "physical",
+   "max": 4,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of counties of Oregon",
+   "group": "Pacific Northwest",
+   "place": "Oregon",
+   "kind": "administrative",
+   "max": 3,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Geologic maps of Oregon",
+   "group": "Pacific Northwest",
+   "place": "Oregon",
+   "kind": "thematic",
+   "max": 4,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Portland, Oregon",
+   "group": "Pacific Northwest",
+   "place": "Portland, Oregon",
+   "kind": "city",
+   "max": 6,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of the Willamette Valley",
+   "group": "Pacific Northwest",
+   "place": "Willamette Valley",
+   "kind": "regional",
+   "max": 4,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of the Oregon Coast",
+   "group": "Pacific Northwest",
+   "place": "Oregon Coast",
+   "kind": "regional",
+   "max": 4,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Mount Hood",
+   "group": "Pacific Northwest",
+   "place": "Mount Hood",
+   "kind": "mountains",
+   "max": 3,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Mount St. Helens",
+   "group": "Pacific Northwest",
+   "place": "Mount St. Helens",
+   "kind": "mountains",
+   "max": 3,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Mount Rainier",
+   "group": "Pacific Northwest",
+   "place": "Mount Rainier",
+   "kind": "mountains",
+   "max": 3,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Crater Lake National Park",
+   "group": "Pacific Northwest",
+   "place": "Crater Lake",
+   "kind": "lakes",
+   "max": 3,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Washington (state)",
+   "group": "Pacific Northwest",
+   "place": "Washington",
+   "kind": "reference",
+   "max": 6,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Topographic maps of Washington (state)",
+   "group": "Pacific Northwest",
+   "place": "Washington",
+   "kind": "physical",
+   "max": 4,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Idaho",
+   "group": "Pacific Northwest",
+   "place": "Idaho",
+   "kind": "reference",
+   "max": 4,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of British Columbia",
+   "group": "Pacific Northwest",
+   "place": "British Columbia",
+   "kind": "reference",
+   "max": 5,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Seattle",
+   "group": "Pacific Northwest",
+   "place": "Seattle",
+   "kind": "city",
+   "max": 4,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of Puget Sound",
+   "group": "Pacific Northwest",
+   "place": "Puget Sound",
+   "kind": "regional",
+   "max": 4,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of the Columbia River Gorge",
+   "group": "Pacific Northwest",
+   "place": "Columbia River Gorge",
+   "kind": "regional",
+   "max": 3,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Historical maps of Oregon",
+   "group": "Pacific Northwest",
+   "place": "Oregon",
+   "kind": "historical",
+   "max": 6,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Maps of the Oregon Trail",
+   "group": "Pacific Northwest",
+   "place": "Oregon Trail",
+   "kind": "historical",
+   "max": 3,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Old maps of the Pacific Northwest",
+   "group": "Pacific Northwest",
+   "place": "Pacific Northwest",
+   "kind": "historical",
+   "max": 4,
+   "place_type": "region"
+  },
+  {
+   "category": "Category:Topographic maps of Africa",
+   "group": "Africa",
+   "place": "Africa",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Political maps of Africa",
+   "group": "Africa",
+   "place": "Africa",
+   "kind": "political",
+   "max": 2,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Topographic maps of Asia",
+   "group": "Asia",
+   "place": "Asia",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Political maps of Asia",
+   "group": "Asia",
+   "place": "Asia",
+   "kind": "political",
+   "max": 2,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Topographic maps of Europe",
+   "group": "Europe",
+   "place": "Europe",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Political maps of Europe",
+   "group": "Europe",
+   "place": "Europe",
+   "kind": "political",
+   "max": 2,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Topographic maps of North America",
+   "group": "North America",
+   "place": "North America",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Political maps of North America",
+   "group": "North America",
+   "place": "North America",
+   "kind": "political",
+   "max": 2,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Topographic maps of South America",
+   "group": "South America",
+   "place": "South America",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Political maps of South America",
+   "group": "South America",
+   "place": "South America",
+   "kind": "political",
+   "max": 2,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Topographic maps of Oceania",
+   "group": "Oceania",
+   "place": "Oceania",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Political maps of Oceania",
+   "group": "Oceania",
+   "place": "Oceania",
+   "kind": "political",
+   "max": 2,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Topographic maps of Antarctica",
+   "group": "Antarctica",
+   "place": "Antarctica",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Political maps of Antarctica",
+   "group": "Antarctica",
+   "place": "Antarctica",
+   "kind": "political",
+   "max": 2,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Topographic maps of Australia",
+   "group": "Oceania",
+   "place": "Australia",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Political maps of Australia",
+   "group": "Oceania",
+   "place": "Australia",
+   "kind": "political",
+   "max": 2,
+   "place_type": "continent"
+  },
+  {
+   "category": "Category:Maps of provinces and territories of Canada",
+   "group": "Canada",
+   "place": "Canada",
+   "kind": "administrative",
+   "max": 4,
+   "place_type": "country"
+  },
+  {
+   "category": "Category:Topographic maps of Canada",
+   "group": "Canada",
+   "place": "Canada",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "country"
+  },
+  {
+   "category": "Category:Topographic maps of the United States",
+   "group": "United States",
+   "place": "United States",
+   "kind": "physical",
+   "max": 3,
+   "place_type": "country"
+  },
+  {
+   "category": "Category:Time zone maps of the United States",
+   "group": "United States",
+   "place": "United States",
+   "kind": "time-zones",
+   "max": 2,
+   "place_type": "country"
+  }
+ ]
+}

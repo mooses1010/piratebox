@@ -24,6 +24,8 @@ session_start();
 
 require_once __DIR__ . '/../../../includes/travel_mode.php';
 require_once __DIR__ . '/../../../includes/library_links.php';
+require_once __DIR__ . '/../../../includes/map_library.php';
+$mapLibrary = piratebox_maplib_catalog();
 $travelMode = piratebox_get_travel_mode();
 
 $DATA_DIR = __DIR__ . '/../../../data/utility/maps';
@@ -117,6 +119,13 @@ function ref_source_line(array $sources, ?string $sourceId, ?string $secondaryId
 
         <p>Coordinate/GPS/navigation basics, a world reference map, and a United States reference map below all work offline right now, everywhere. The map catalog is a ready-to-use framework for local/regional/evacuation/topographic maps - empty until real maps for this box's area are deliberately added.</p>
         <p class="muted">Unfamiliar term (declination, datum, UTM)? See the <a href="/utility/glossary/">Glossary</a>.</p>
+
+        <?php if (!empty($mapLibrary['maps'])): ?>
+            <div class="maplib-feature">
+                <p><strong>Map Library</strong> &mdash; <?= number_format(count($mapLibrary['maps'])) ?> real map images: world, continents, every region and most countries, US states, Canada, the Pacific Northwest, mountains, rivers, oceans and historical maps. Browse, zoom and download, all offline.</p>
+                <a class="maplib-btn" href="/utility/maps/library/">Open the Map Library &rarr;</a>
+            </div>
+        <?php endif; ?>
 
         <?= $libraryLinksHtml ?>
 
