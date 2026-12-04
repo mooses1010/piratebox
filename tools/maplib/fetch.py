@@ -54,6 +54,7 @@ ORIG_MAX_BYTES = 80 * 1024 * 1024  # larger originals are linked, not stored
 # rasterisation and one big-image decode at a time.
 PDF_LOCK = threading.Semaphore(1)
 BIG_LOCK = threading.Semaphore(1)
+LOCK_PIXELS = 8_000_000  # decodes above this size are serialised too
 
 PCL_CREDIT = "University of Texas Libraries, Perry-Castañeda Library Map Collection"
 PCL_RIGHTS = ("Public domain per the PCL collection's own rights statement (most maps are "
@@ -194,7 +195,10 @@ def sniff(data):
 
 
 def make_thumb(img, path):
-    im = img.copy()
+    # In place (no copy): callers have already read the size they need.
+    im = img
+    if im.format == "JPEG":
+        im.draft("RGB", (THUMB * 2, THUMB * 2))
     im.thumbnail((THUMB, THUMB), Image.LANCZOS)
     if im.mode not in ("RGB", "L"):
         bg = Image.new("RGB", im.size, (255, 255, 255))
@@ -272,15 +276,21 @@ def process(c, site, store):
         if w * h > VIEW_MAX_PIXELS or len(raw) > VIEW_MAX_BYTES:
             with BIG_LOCK:
                 return finish_big(rec, raw, tmp, w, h, mid, files, orig, thumbs, site)
-        img = open_limited(tmp)
-        rec["width_original"], rec["height_original"] = w, h
-        if w * h <= VIEW_MAX_PIXELS and len(raw) <= VIEW_MAX_BYTES:
-            vpath = os.path.join(files, mid + "." + kind)
-            os.replace(tmp, vpath)
-            rec["file"] = "files/" + mid + "." + kind
-            img = Image.open(vpath)
-        else:
-            raise AssertionError("big images go through finish_big")
+        if w * h > LOCK_PIXELS:
+            # Medium images: still decode one at a time (OOM seen 2026-12-04
+            # with three ~20 MP decodes in parallel on the Pi 3).
+            with BIG_LOCK:
+                return finish_plain(rec, raw, tmp, w, h, mid, kind, files, thumbs, site)
+        return finish_plain(rec, raw, tmp, w, h, mid, kind, files, thumbs, site)
+
+
+def finish_plain(rec, raw, tmp, w, h, mid, kind, files, thumbs, site):
+    # Only called for images already known to be under the viewing limits.
+    rec["width_original"], rec["height_original"] = w, h
+    vpath = os.path.join(files, mid + "." + kind)
+    os.replace(tmp, vpath)
+    rec["file"] = "files/" + mid + "." + kind
+    img = Image.open(vpath)
     return finish(rec, img, mid, thumbs, site)
 
 
@@ -336,6 +346,7 @@ def main():
         seen[base] = n + 1
         if n:
             c["id"] = f"{base}-{n + 1}"
+    all_cands = cands  # the catalog always covers every candidate, --only or not
     if a.only:
         cands = [c for c in cands if re.search(a.only, c["id"])]
 
@@ -384,7 +395,7 @@ def main():
     file_keys = ("file", "original", "thumb", "width", "height", "bytes", "bytes_original",
                  "format_original", "width_original", "height_original", "fetched")
     maps = []
-    for c in cands:
+    for c in all_cands:
         st = state.get(c["id"])
         if not st or not st.get("ok"):
             continue

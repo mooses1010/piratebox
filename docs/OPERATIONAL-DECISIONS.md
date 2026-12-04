@@ -6,6 +6,53 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Map Library: collection finalised for this phase - 678 maps (2026-12-04 PM)
+
+**Operator direction (2026-12-04 PM):** the ~2,000-image acquisition had grown
+past what this phase needs and was the subject of two disconnected sessions.
+Integrate what exists, fill only obvious gaps with a small bounded set, and
+stop. Grow incrementally later.
+
+**What the disconnected session left:** 655 PCL maps fetched (state.json) but
+only 416 in the deployed catalog; one unmerged commit (`474c079`, OOM fix:
+serialise decodes > 8 MP). The box itself went down at ~14:10 (OOM while
+three ~20 MP decodes ran in parallel; journal not persistent, so the reboot
+cause is inferred from that commit and its message). Commons resolution had
+been interrupted by HTTP 429s and never produced candidates.
+
+**Done this session:**
+- OOM fix merged; `--only` no longer truncates the catalog to the filtered
+  subset (it did - found when a 23-map gap fill rewrote the catalog to 23).
+- Gap fill: one CIA reference map each for 23 places that had none (New
+  Zealand, Poland, Austria, South Africa, Colombia, Saudi Arabia, Croatia,
+  Serbia, Slovenia, Singapore, Guatemala, Jamaica, Kuwait, Niger, Benin,
+  Togo, Sierra Leone, Zimbabwe, Cape Verde, Madeira, Canary Islands, Sudan
+  (Darfur), Rwanda (Kigali)). 20 s, one worker.
+- Pacific Northwest / Canada from Commons: 80 maps resolved and licence-
+  checked (`~/piratebox-map-library/pnw/commons-candidates.json`), but the
+  fetch was **OOM-killed after 4 maps even with one worker** (one Commons
+  image needed ~370 MB to decode). The OOM guard worked as designed (only
+  the fetcher died; every service stayed up). **Stopped there, per the
+  operator's direction.** The 4 partial files were moved aside to
+  `~/piratebox-map-library/orphans-20261204/` (not catalogued - their state
+  was never saved). Next time: check pixel count from the header *before*
+  decoding and skip or externally downscale anything over ~25 MP.
+- Missing or zero-byte files now show "No preview" / a clear notice in the
+  viewer instead of a broken image (`piratebox_maplib_has()`).
+
+**Result:** 678 maps, 851 MB (view files 590 MB + originals 264 MB +
+thumbnails 19 MB), all public domain, 247 places: 188 countries/territories,
+all 50 US states + DC/territories, every continent, world, polar regions,
+time zones, oceans. Groups: United States 170, Asia 120, Europe 105, Africa
+80, Oceania 75, Middle East 36, North America 32, South America 23, Central
+America & Caribbean 19, World 12, Polar 5, Canada 1. Kinds: political 263,
+physical 201, administrative 177, reference 29, other 8.
+
+**Known gaps (accepted for now):** Canadian provinces (only a national map),
+dedicated Oregon/Washington/Portland detail maps beyond the state
+political/reference sheets, city plans, thematic and historical maps.
+The resolved PNW Commons list is the natural next increment once the
+decoder is made memory-safe.
 ## Theme system expansion: 13 themes, specialty identities, previews page (2026-12-04)
 
 Recovered after a disconnected session. The theme work had been

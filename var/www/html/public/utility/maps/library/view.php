@@ -33,8 +33,9 @@ if ($m !== null) {
             break;
         }
     }
-    $img = piratebox_maplib_url((string) $m['file']);
-    $orig = !empty($m['original']) ? piratebox_maplib_url((string) $m['original']) : '';
+    $img = piratebox_maplib_has((string) $m['file']) ? piratebox_maplib_url((string) $m['file']) : '';
+    $orig = !empty($m['original']) && piratebox_maplib_has((string) $m['original'])
+        ? piratebox_maplib_url((string) $m['original']) : '';
     $origBytes = 0;
     if ($orig !== '') {
         $origBytes = (int) @filesize(__DIR__ . '/' . $m['original']);
@@ -70,6 +71,14 @@ $viewUrl = static fn(array $o) => PIRATEBOX_MAPLIB_WEB . '/view.php?id=' . rawur
             </p>
             <h1 class="maplib-title"><?= $h($m['title']) ?></h1>
 
+            <?php if ($img === ''): ?>
+            <div class="maplib-missing help-note" role="status">
+                <strong>This map's image isn't on this PirateBox.</strong>
+                It is listed in the catalog, but its file is missing or incomplete
+                (for example an interrupted library copy). The details below still
+                describe it, and the source link shows where it came from.
+            </div>
+            <?php else: ?>
             <div class="maplib-viewer" id="maplib-viewer" tabindex="0" aria-label="Map image. Use plus and minus to zoom, arrow keys to pan, 0 to fit."
                  data-width="<?= (int) $m['width'] ?>" data-height="<?= (int) $m['height'] ?>">
                 <img src="<?= $h($img) ?>" width="<?= (int) $m['width'] ?>" height="<?= (int) $m['height'] ?>" alt="<?= $h($m['title'] . ' - ' . $m['place']) ?>" draggable="false">
@@ -90,6 +99,7 @@ $viewUrl = static fn(array $o) => PIRATEBOX_MAPLIB_WEB . '/view.php?id=' . rawur
                 <?php endif; ?>
                 <a class="maplib-btn maplib-btn-secondary" href="<?= $h($img) ?>" target="_blank" rel="noopener">Open full image</a>
             </div>
+            <?php endif; ?>
             <?php if ($prev || $next): ?>
                 <nav class="maplib-prevnext" aria-label="Other maps of <?= $h($m['place']) ?>">
                     <?php if ($prev): ?><a href="<?= $h($viewUrl($prev)) ?>" rel="prev">&larr; <?= $h($prev['title']) ?></a><?php else: ?><span></span><?php endif; ?>

@@ -1694,6 +1694,15 @@ a.maplib-btn-secondary {
     overflow: hidden;
 }
 
+.maplib-thumb-missing {
+    display: flex;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    color: #6b6658;
+    font-size: .85rem;
+}
+
 .maplib-thumb img {
     display: block;
     width: 100%;
