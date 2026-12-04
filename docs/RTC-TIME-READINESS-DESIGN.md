@@ -1034,8 +1034,8 @@ time was correct at boot, and NTP is available on `eth0`.
 **Recurrence after ~9 h 50 min off.** The box shut down in an orderly
 way at ~00:17:05 and booted at 10:07:33 (POWER-UPS-DESIGN.md §13c).
 The ESP32's power-on reset shows the hub supply was off too, so this
-was most likely a full power removal, not just a halt. The operator is
-asked to confirm. `rtc-ds1307 1-0068: SET TIME!` appeared again at
+was a full power removal, not just a halt: the operator confirmed
+a deliberate shutdown with charging power disconnected. `rtc-ds1307 1-0068: SET TIME!` appeared again at
 probe.
 **Time was kept:** the RTC's boot value (uptime 12.43 s → 18:07:33 UTC),
 advanced to NTP's first sync at uptime 43.07 s, differs from NTP by

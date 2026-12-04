@@ -1847,7 +1847,9 @@ points are unchanged (entries above). Web `VERSION` is still `301933d`.
 **What actually happened overnight (POWER-UPS-DESIGN.md §13c):** an
 orderly shutdown at ~00:17:05, right after the end-of-session
 checkpoint. Then **off until 10:07:33**, with the hub supply off too
-(ESP32 power-on reset). **No overnight charging happened.** Battery
+(ESP32 power-on reset). **Operator-confirmed: deliberate shutdown and
+charging power disconnected overnight, so there was no overnight
+charge. This is expected, not a charging fault.** Battery
 3.748 V → 3.756 V (both while charging). Uptime at assessment: 5 min.
 
 **Health at 10:12-10:19 (all pass):** `0x0`, 0 undervoltage lines; I2C
@@ -1879,3 +1881,10 @@ meanwhile: the 5-min history store is now the charging log.
 live (both ends were power-cycled this time, so identity came normally).
 Coin cell measurement. Current calibration. Endurance run. Output
 cutoff/auto-restart (investigation only). Cell-temperature probe.
+
+**Operator decisions (2026-12-04, late morning):** USB-C charging
+reconnected. Wait for sufficient charge before §13a step 4. Autoshutdown
+stays **`dry-run`** until then. Calibration stays **unmodified** until
+physically verified (§10d step 2 or the R20/R21 marking). All services
+run normally, and the existing history store records charging progress. No
+further stress tests, reboots or hardware changes for now.
