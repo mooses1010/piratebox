@@ -976,3 +976,30 @@ the boot sequence: §15 undervolted at boot +4 s during the ALFA driver
 load, this boot did not. No stress test was run (none permitted while
 power was suspect); a load-step check is the next step (see
 OPERATIONAL-DECISIONS.md "UPS HAT (D) round 3").
+
+## 17. 2026-12-03 (boot of 22:58:34 PST): OLED/RTC reconnected - full hardware, undervoltage still absent
+
+**Context:** same Pi/HAT as §16, untouched. The operator powered down,
+reconnected only the four OLED/RTC distribution-board wires (VCC, GND,
+SDA, SCL), and booted. HAT charger connected (charging). No Wi-Fi
+clients. Run with `tools/monitor_power_stability.py` (new, read-only),
+23:01:55-23:06:55, 150 samples at 2 s.
+
+| Measurement | §16 (OLED/RTC disconnected) | §17 (full hardware) |
+|---|---|---|
+| `get_throttled` | `0x0` in all 188 samples | **`0x0` at boot +1.5 min, in all 150 samples, and at +9 min** - sticky bits never set |
+| Kernel `Undervoltage detected!` | 0 | **0** since boot, including the ALFA driver load |
+| INA219 direct reads | 188/188 ok | **150/150 ok**, no problems flagged |
+| `status.json` `ups.monitor` | `AVAILABLE` | **`AVAILABLE` 150/150**; no `ups_monitor_lost`/`restored` events this boot |
+| Core volts / ARM clock | 1.24-1.35 V, 600-1400 MHz (`ondemand`) | 1.24-1.35 V, 600-1400 MHz (`ondemand`) |
+| CPU busy | 3.8 % avg, max 17.3 % | 6.9 % avg, max 27.8 % (verification commands ran alongside) |
+| Temperature | 44.0-47.2 °C | 44.0-46.2 °C |
+| USB | `lsusb` identical | **identical in all 150 samples**; only the boot-time `usb 1-1.2: reset` (MT7612U driver load, as before) |
+| OLED / RTC on the shared bus | absent | OLED daemon 0 errors; RTC read 150/150 via sysfs, no kernel I2C errors |
+
+**Reading:** adding the OLED and RTC back onto I2C1 changed nothing
+measurable on the power side or for the UPS monitor. The HAT MCU's Q1
+on SCL did not hang the shared bus. The contact hypothesis (§15) is
+still supported by outcome only, not by a 5 V measurement. Still not
+covered: Wi-Fi client load and multi-hour soak (next tests:
+`docs/POWER-UPS-DESIGN.md` §10c).

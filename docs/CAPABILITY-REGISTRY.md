@@ -70,7 +70,7 @@ it is.**
 | Momentary buttons, GPIO22/23/24/27 | Operational | OWNED / INCOMING | Integrated (planned) |
 | OLED (SSD1306 0.96" 128x64) | Operational | **INSTALLED, CURRENT SCOPE** (2026-09-03) | Integrated |
 | Undervoltage / power-quality monitoring (software, `vcgencmd`) | Operational | INSTALLED, CURRENT SCOPE | Integrated (software) |
-| UPS/battery hardware | Operational | **INSTALLED 2026-12-03: Waveshare UPS HAT (D), 2x Samsung 53G 21700 in parallel. Read-only monitoring implemented (`piratebox_ups.py`, admin `ups_battery` row); battery monitor (INA219 0x43) not yet answering on I2C - physical check pending.** See `docs/POWER-UPS-DESIGN.md` §5-§10 | Integrated |
+| UPS/battery hardware | Operational | **INSTALLED 2026-12-03: Waveshare UPS HAT (D), 2x Samsung 53G 21700 in parallel. Read-only monitoring implemented (`piratebox_ups.py`, admin `ups_battery` row); battery monitor (INA219 0x43) answering since the 2026-12-03 pogo-pin cleaning; full I2C config (OLED/RTC reconnected) validated the same evening. Current scale/sign unverified, no runtime estimate, no auto-shutdown.** See `docs/POWER-UPS-DESIGN.md` §5-§10 | Integrated |
 | RTC (DS3231) | Operational | **BATTERY-BACKED, VALIDATED (2026-09-07)** - a genuine total-power-loss test passed: the kernel's own boot log reported a real, current time read directly from the RTC (not its factory default), confirmed by a direct hardware read minutes later. Earlier failed first test (CR2032 installed upside down, since corrected) preserved as history - see `docs/RTC-TIME-READINESS-DESIGN.md` §§9-12 | Integrated |
 | Self-awareness / capability-state model (software) | Operational | INSTALLED, CURRENT SCOPE | Integrated (software) |
 | About This PirateBox page (software) | Operational | INSTALLED, CURRENT SCOPE | Integrated (software) |
@@ -505,15 +505,18 @@ it is.**
 - **Purpose:** seamless power-path battery backup for the Pi + AP
   adapter, both stationary and portable use.
 - **Layer:** Operational.
-- **State:** CANDIDATE - `docs/POWER-UPS-DESIGN.md` (Stage 12) is a
-  **requirements document only**; explicitly, "no power/UPS hardware
-  has been selected or purchased."
-- **Interface:** TBD (candidate evaluation criteria only - true power-
-  path management, not simple switchover; sized for Pi + external AP
-  adapter combined load).
+- **State:** INSTALLED (2026-12-03) - Waveshare UPS HAT (D), 2x
+  Samsung 53G 21700 (1S2P). Read-only telemetry live and validated
+  alongside the OLED/RTC on the shared I2C1 bus. (Until 2026-12-03 this
+  entry was CANDIDATE: Stage 12's `docs/POWER-UPS-DESIGN.md` was a
+  requirements document only.)
+- **Interface:** 5 V + I2C1 (INA219 0x43, MCU 0x2D) via pogo pins on
+  the GPIO header - `docs/HARDWARE-INTEGRATION-DESIGN.md` §2.
 - **Core dependency:** No.
-- **Notes:** directly relevant to the undervoltage finding above, but
-  no product has been chosen or purchased.
+- **Notes:** current calibration, on-battery transition and endurance
+  are still operator-assisted tests; automatic shutdown stays off until
+  `docs/POWER-UPS-DESIGN.md` §8's prerequisites are met (§10c lists the
+  next tests).
 
 ### RTC (Real-Time Clock)
 

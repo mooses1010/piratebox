@@ -6,6 +6,46 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## UPS HAT (D) round 4: OLED/RTC reconnected - full hardware configuration validated (2026-12-03, ~22:58-23:10)
+
+**Validation only. No configuration change, register write, service
+restart, stress test or package change.** Evidence:
+`docs/POWER-UPS-DESIGN.md` §10c, `docs/POWER-INTEGRITY-DIAGNOSIS.md`
+§17, `docs/RTC-TIME-READINESS-DESIGN.md` §13.
+
+**Physical work (operator):** round-3 step 4. Safe shutdown,
+OLED/RTC distribution board's four wires reconnected, boot. HAT and
+pogo pins untouched.
+
+**Outcome:**
+- **All five I2C addresses present together** (0x2d, 0x3c, 0x43, 0x57,
+  0x68 `UU`). The HAT MCU's Q1 on SCL did not hang the shared bus.
+- **Power:** `0x0` from boot through a 5-min, 150-sample run and after;
+  0 kernel undervoltage events. Matches round 3's 188 samples.
+- **UPS telemetry:** 150/150 INA219 reads ok, `status.json`
+  `AVAILABLE` throughout, no `ups_monitor_lost`. Status page/JSON/CSV,
+  history + Environment API, admin data source, OLED Health line and
+  BATTERY glance page all carry it, with current marked unverified and
+  runtime withheld.
+- **OLED, RTC, ESP32 (5/5 probes), ALFA/AP, captive portal, HTTP 45/45,
+  no failed units.**
+- **One RTC observation:** `SET TIME!` at boot (OSF latched) though the
+  time was correct. Recorded in RTC §13 with a read-only follow-up.
+
+**Decisions:**
+- **The OLED/RTC stay on the Pi's I2C1.** Migrating them to the ESP32
+  is not needed for the UPS issue: the bus coexists cleanly.
+- **New read-only tool `tools/monitor_power_stability.py`** (+ test).
+  It replaces ad-hoc watcher loops in the remaining operator tests, so
+  every run records the same fields and summary.
+- **Calibration check changed to a differential reference.** A 0.5 A USB
+  load tester on the HAT's USB-A output while on battery replaces the
+  "expected 2.5-5 W" plausibility band (POWER-UPS-DESIGN.md §10d). The
+  0.05 vs 0.01 Ω question is a 5x difference, which a differential step
+  settles regardless of baseline load or boost efficiency.
+- Unchanged: calibration flags stay `False`, no runtime estimate, no
+  automatic shutdown. Next tests are in POWER-UPS-DESIGN.md §10d.
+
 ## UPS HAT (D) round 3: pogo pins cleaned + reseated - I2C restored, undervoltage gone (so far) (2026-12-03, ~22:40-22:52)
 
 **Diagnostic only - no configuration, register write, service restart,
