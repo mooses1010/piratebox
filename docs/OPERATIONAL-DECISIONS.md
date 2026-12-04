@@ -6,6 +6,42 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## FieldSync, Situation Room and Mesh Communications foundations (2026-12-04 PM)
+
+**What shipped (web deployed; both services need the operator's sudo install):**
+- **FieldSync** (FIELDSYNC-DESIGN.md): unprivileged sandboxed daemon that
+  notices Ethernet, proves real internet (captive portals detected, never
+  bypassed) and refreshes prioritised official/hazard/news sources into an
+  atomic offline cache; `/situation/`, homepage chip, `/admin/fieldsync.php`,
+  OLED page. Nothing changes networking; visitors never get internet.
+- **Mesh** (MESH-DESIGN.md): bring-your-own Meshtastic/MeshCore radio over
+  USB; stdlib protocol adapters that can only read and send plain text;
+  website transmission OFF by default; visitor/guest/trusted/operator roles
+  enforced server-side twice (submit + at transmission).
+
+**Decisions worth not undoing:**
+- *Operator radio administration is refused from the visitor Wi-Fi.* The
+  admin Basic Auth is plain HTTP there and sniffable; "stop transmission"
+  is the one action allowed from anywhere. Relax only after admin HTTPS.
+- *The ESP32 supervisor's bridge serial is reserved* in mesh discovery and
+  in the daemon. Separately recorded risk: the supervisor's own "only other
+  WCH bridge" fallback could grab a WCH-based mesh radio (MESH-DESIGN §5).
+- *Field firewall profile is written but not applied.* eth0 is both the
+  operator's SSH path and the future field uplink; applying it needs a
+  supervised session with the 120 s auto-rollback script.
+- *"Accepted by radio" is not "delivered".* Delivery is only claimed on a
+  protocol acknowledgement; an unplug after submission is "outcome unknown".
+- *No location from IP geolocation; Gresham, Oregon is only an install seed.*
+
+**Battery/power checkpoint (same afternoon, nothing changed):** 4.104 V,
++0.126 A charging (tapering from ~0.18 A), 93% voltage estimate (reads high
+while charging), throttled 0x0, autoshutdown dry-run/armed. The
+"Power status unavailable - Not updating" the operator saw is the homepage's
+2-consecutive-failed-polls state; the box OOM-rebooted at 14:10, which
+explains it; the endpoint answers normally now. Not yet ready for the
+supervised endurance test: wait for charge current to taper well below
+~50 mA (CV phase near 4.2 V) before starting it with the operator.
+
 ## Map Library: collection finalised for this phase - 678 maps (2026-12-04 PM)
 
 **Operator direction (2026-12-04 PM):** the ~2,000-image acquisition had grown

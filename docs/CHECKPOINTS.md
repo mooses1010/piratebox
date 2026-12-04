@@ -1908,3 +1908,13 @@ was merged; 655 fetched maps were in state but only 416 catalogued.
 namespace-tested only (`tools/fieldsync_firewall_apply.sh`, 120 s rollback).
 Installed deploy script still lacks the new `data/fieldsync/`, `data/mesh/`
 excludes (nothing tracked there, so safe meanwhile).
+
+## Late afternoon 2026-12-04: Mesh Communications foundation + OLED FieldSync (web deployed)
+
+- `227326b` (merge) deployed: `/mesh/`, `/admin/mesh.php`, utility-index
+  cards for Situation Room and Mesh, mesh CSS, i18n. Backup:
+  `~/piratebox-backups/mesh-web-pre-*`. Regression: 0 failing suites.
+- Not live yet (operator sudo): `sudo ./setup_piratebox_mesh.sh`,
+  `sudo ./setup_piratebox_fieldsync.sh`, `sudo bash tools/update_progression.sh`
+  (OLED FieldSync page + achievements).
+- Mesh validated only against simulated radios; no RF transmitted.
