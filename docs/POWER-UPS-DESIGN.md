@@ -434,8 +434,15 @@ chip answers" means one of:
    switched off), or
 3. A faulty HAT.
 
-**Operator checks (Pi can stay running for 1-2; nothing here needs a
-shutdown):**
+**Narrowed by the operator (2026-12-03): the Pi is running from the UPS
+HAT alone** - nothing in the Pi's own micro-USB. So the 5V and GND pogo
+pins are demonstrably making contact, the HAT's 5V net is live, and the
+3.3V LDO feeding the INA219/MCU should be powered. That leaves cause 1
+(SDA/SCL pogo pins, header pins 3/5, not touching) as by far the most
+likely, with cause 3 (faulty HAT) behind it. The OLED and RTC on the
+same SDA/SCL lines work fine, so the Pi side of the bus is healthy.
+
+**Operator checks (1-2 can be done with the Pi running):**
 1. Which connector is the wall power plugged into - the HAT's USB-C, or
    the Pi's own micro-USB? (Both at once back-feeds two 5V supplies
    into each other through the GPIO 5V pins - avoid.)
@@ -447,7 +454,7 @@ shutdown):**
    it prints the raw registers and decoded values, or why it can't.
 
 **Operator-assisted power test (once the monitor answers):** see
-`docs/CHECKPOINTS.md`'s 2026-12-03 entry for the step-by-step script.
+`docs/CHECKPOINTS.md`'s 2026-12-03 entry ("Operator-assisted test procedure") for the step-by-step script.
 Its readings settle the two calibration flags: on battery with Wi-Fi
 up, the battery-side draw should be roughly 2.5-5 W (~0.7-1.3 A at
 3.7-3.9 V). A reading near 1/5 of that means the shunt is really

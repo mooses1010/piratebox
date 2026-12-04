@@ -1,5 +1,12 @@
 # Power Integrity Diagnosis
 
+> **Update 2026-12-03 (§14):** on a replacement Pi 3B+ fed only by a
+> Waveshare UPS HAT (D), the chronic `0x50005` condition did **not**
+> reproduce - `0x0` across ~45 min on battery, a battery-to-charger
+> handover and a 5-min full CPU load (only the thermal soft-limit bit
+> set). Board and power path changed together, so the cause is still
+> unattributed. Everything below is the original diagnosis, unchanged.
+
 **Status: DIAGNOSIS + FOUR COMPLETED CONTROLLED TESTS, ALL NEGATIVE,
 PLUS A NEW DIRECT ANALOG MEASUREMENT NOT YET CORRELATED TO CAUSE.**
 This round investigated the chronic `0x50005` undervoltage condition
@@ -860,3 +867,45 @@ Recorded honestly, not converted into false certainty:
   unproven - three real, independently-verified negative results now
   exist (old cable, new cable+Apple, new cable+UGREEN); the field has
   narrowed, but nothing tested so far has cleared the condition.
+
+## 14. 2026-12-03: replacement Pi 3B+ + Waveshare UPS HAT (D) - chronic `0x50005` not reproduced
+
+**What changed, all at once (operator, before measurement):** a
+different Pi 3B+ board (Rev 1.3, same SD card and fans), and a
+completely different power path - the Pi is now fed **only** by the
+Waveshare UPS HAT (D) through its GPIO-header 5V pogo pins (operator-
+confirmed: nothing in the Pi's micro-USB). The HAT's TPS61088 boost
+regulates to **~5.18 V nominal** (calculated from the schematic's
+feedback divider, not measured), versus the ~4.7 V baseline measured
+at the old Pi's header in §9d. Details: `docs/POWER-UPS-DESIGN.md` §5.
+
+**Measured, 10 s sampling of `vcgencmd get_throttled` / temp / clocks /
+core volts, plus the sticky bits which cover every instant since boot:**
+
+| Window | Power source | Samples | `get_throttled` |
+|---|---|---|---|
+| 21:06 boot - 21:46 (logger from 21:22) | **battery only** (no charger anywhere) | 142 | `0x0` throughout |
+| ~21:48-21:50 | operator plugged a charger into the HAT's USB-C | - | `0x0` - sticky bit 16 never latched across the handover |
+| 21:50:42-21:55:45 | charger; **4-core 100% CPU load**, 5 min | 31 | `0x80008`/`0x80000` - **bit 3/19 soft temperature limit only** (60 °C reached in ~50 s; firmware dropped ARM 1400 -> 1200 MHz); no undervoltage, no capping/throttle bits |
+| through 21:56 | charger | 54 | sticky `0x80000` only |
+
+Kernel log for the whole boot: zero undervoltage messages, zero USB
+disconnect/reset events after enumeration. Idle: 42.9-48.3 °C, load1
+≤ 2.05. The ESP32 stayed connected throughout even with the USB hub's
+own adapter unplugged (the hub ran bus-powered from the Pi - a first on
+this project, see `docs/ESP32-SUPERVISOR-DESIGN.md` §13).
+
+**Attribution - deliberately not made.** The two leading untested
+candidates from §13 - "the Pi's own micro-USB input jack" and "the Pi's
+own power input path" - are both *bypassed* by the new path, and the
+board itself also changed. This round cannot say which of those mattered,
+or whether the higher supply voltage alone would have fixed the old
+board. To isolate: run the old board on the UPS HAT (board vs. path),
+or this board from the old wall brick via micro-USB (path vs. board).
+Neither is needed for operation; both are optional curiosity tests.
+
+**Not yet covered:** no Wi-Fi clients were associated during any
+sample (0 throughout), and the run is ~50 min, not the multi-hour,
+multi-client soak `docs/EXTERNAL-AP-ARCHITECTURE-DESIGN.md` §8 asks
+for. The thermal finding (soft limit at sustained full load) is a
+cooling margin note for the enclosure, not a power problem.
