@@ -1028,3 +1028,32 @@ contact. (The module's charging path is already gone: R4 was removed,
 measure the CR2032 voltage on the module and check its seating. Still
 don't clear flags or rewrite the RTC. Not an operational problem:
 time was correct at boot, and NTP is available on `eth0`.
+
+### 13b. Long power-off kept time again; diagnostic now reports OSF (2026-12-04)
+
+**Recurrence after ~9 h 50 min off.** The box shut down in an orderly
+way at ~00:17:05 and booted at 10:07:33 (POWER-UPS-DESIGN.md §13c).
+The ESP32's power-on reset shows the hub supply was off too, so this
+was most likely a full power removal, not just a halt. The operator is
+asked to confirm. `rtc-ds1307 1-0068: SET TIME!` appeared again at
+probe.
+**Time was kept:** the RTC's boot value (uptime 12.43 s → 18:07:33 UTC),
+advanced to NTP's first sync at uptime 43.07 s, differs from NTP by
+**−0.39 s**, within the RTC's 1 s resolution. Three for three now:
+OSF latches on a cold start, but the oscillator keeps time. A
+switchover glitch on VBAT (weak or high-resistance cell or contact)
+remains the leading, unproven explanation. The physical next step is
+unchanged: measure the CR2032 and check its seating.
+
+**"Empty" diagnostic output fixed.** In `tools/diagnose_rtc_ds3231.sh`,
+the "Oscillator-stop / voltage-low flag" section printed only
+`Inappropriate ioctl for device`, because `rtc-ds1307` doesn't implement
+`RTC_VL_READ` for the DS3231. The section now also reports **"OSF at
+this boot's driver probe: SET / not set"**, read from this boot's
+kernel log. That is the only OSF evidence the driver exposes: it
+clears the flag at probe, so a register read afterwards always shows 0.
+The boot-log filter was also word-bounded: a bare `rtc` had matched
+vc4-drm's `crtc` lines, which were half the old section. The script
+is still read-only: no `i2cget`/`i2cset`, guarded by a new test (13
+tests total). A forced read of register 0x0f stays undone and would
+add nothing after probe.

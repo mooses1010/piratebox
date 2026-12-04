@@ -87,6 +87,32 @@ class TestDiagnosticScriptIsReadOnly(unittest.TestCase):
         self.assertIsNotNone(match, "no dmesg | grep line found")
         self.assertRegex(match.group(0), r"rtc", re.IGNORECASE)
 
+    def test_reports_osf_from_driver_probe_log(self):
+        # 2026-12-04: rtc-ds1307 doesn't implement RTC_VL_READ, so the
+        # boot-time "SET TIME!" line is the only OSF evidence. The
+        # script must report it explicitly rather than leave the
+        # section showing only the ioctl error.
+        self.assertIn("SET TIME!", self.code_only)
+        self.assertIn("OSF at this boot's driver probe: SET", self.code_only)
+        self.assertIn("OSF at this boot's driver probe: not set", self.code_only)
+
+    def test_never_forces_i2c_access_to_the_driver_owned_rtc(self):
+        for forbidden in ("i2cget", "i2cset", "i2ctransfer", "i2cdump"):
+            self.assertNotIn(forbidden, self.code_only)
+
+    def test_dmesg_filter_excludes_vc4_crtc_noise(self):
+        line = next(l for l in self.code_only.splitlines()
+                    if "dmesg -T" in l and "grep" in l)
+        pattern = re.search(r"grep -iE '([^']+)'", line).group(1)
+        rx = re.compile(pattern, re.IGNORECASE)
+        self.assertIsNone(rx.search(
+            "vc4-drm soc:gpu: bound 3f206000.pixelvalve (ops vc4_crtc_ops [vc4])"))
+        self.assertIsNone(rx.search("vc4-drm soc:gpu: [drm] Cannot find any crtc or sizes"))
+        for wanted in ("rtc-ds1307 1-0068: SET TIME!",
+                       "rtc-ds1307 1-0068: registered as rtc0",
+                       "hctosys: unable to open rtc device (rtc0)"):
+            self.assertIsNotNone(rx.search(wanted), wanted)
+
     def test_includes_oled_regression_check(self):
         self.assertIn("i2cdetect -y 1", self.text)
         self.assertIn("piratebox-oled.service", self.text)
