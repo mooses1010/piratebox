@@ -70,7 +70,7 @@ dm_assert_eq('malformed buckets skipped, valid one still counted', $r['undervolt
 
 $unavailable = piratebox_parse_device_memory(null);
 $sinceResult = piratebox_device_memory_since($unavailable, 1000);
-dm_assert_eq('since(): device memory unavailable -> both fields null, never zero', $sinceResult, ['boots_since' => null, 'undervoltage_events_since' => null]);
+dm_assert_eq('since(): device memory unavailable -> both fields null, never zero', $sinceResult, ['boots_since' => null, 'undervoltage_events_since' => null, 'power_events_since' => null]);
 
 $populated = piratebox_parse_device_memory([
     'boot_events' => [1000, 5000, 9000],
@@ -83,7 +83,7 @@ $populated = piratebox_parse_device_memory([
 ]);
 
 $sinceResult = piratebox_device_memory_since($populated, null);
-dm_assert_eq('since(): no boundary set -> everything on record counts', $sinceResult, ['boots_since' => 3, 'undervoltage_events_since' => 6]);
+dm_assert_eq('since(): no boundary set -> everything on record counts', $sinceResult, ['boots_since' => 3, 'undervoltage_events_since' => 6, 'power_events_since' => []]);
 
 $sinceResult = piratebox_device_memory_since($populated, 5000);
 dm_assert_eq('since(): boundary excludes earlier boots', $sinceResult['boots_since'], 2);
@@ -93,11 +93,11 @@ $sinceResult = piratebox_device_memory_since($populated, 9000);
 dm_assert_eq('since(): boundary exactly matching an event includes it (>=, not >)', $sinceResult['boots_since'], 1);
 
 $sinceResult = piratebox_device_memory_since($populated, 999999);
-dm_assert_eq('since(): boundary in the future -> zero, not null (a real observed zero)', $sinceResult, ['boots_since' => 0, 'undervoltage_events_since' => 0]);
+dm_assert_eq('since(): boundary in the future -> zero, not null (a real observed zero)', $sinceResult, ['boots_since' => 0, 'undervoltage_events_since' => 0, 'power_events_since' => []]);
 
 $empty = piratebox_parse_device_memory(['boot_events' => [], 'undervoltage_daily' => []]);
 $sinceResult = piratebox_device_memory_since($empty, null);
-dm_assert_eq('since(): empty history, no boundary -> zero, not null', $sinceResult, ['boots_since' => 0, 'undervoltage_events_since' => 0]);
+dm_assert_eq('since(): empty history, no boundary -> zero, not null', $sinceResult, ['boots_since' => 0, 'undervoltage_events_since' => 0, 'power_events_since' => []]);
 
 // --- Review boundary read (structural only) ---
 //
@@ -117,6 +117,26 @@ if ($live['available']) {
 } else {
     dm_assert_eq('Live boot_count is null when unavailable (not fabricated)', $live['boot_count'], null);
 }
+
+// --- UPS power events (2026-12-03) ---------------------------------------
+$withPower = piratebox_parse_device_memory([
+    'boot_events' => [], 'undervoltage_daily' => [],
+    'power_events' => [
+        ['t' => 100, 'type' => 'on_battery'],
+        ['t' => 'bad', 'type' => 'on_battery'],
+        'garbage',
+        ['t' => 300, 'type' => 'external_power_restored'],
+    ],
+]);
+dm_assert_eq('power events: malformed entries dropped', $withPower['power_events_recent'],
+    [['t' => 100, 'type' => 'on_battery'], ['t' => 300, 'type' => 'external_power_restored']]);
+dm_assert_eq('power events: since boundary filters by time',
+    piratebox_device_memory_since($withPower, 200)['power_events_since'],
+    [['t' => 300, 'type' => 'external_power_restored']]);
+dm_assert_eq('power events: absent key -> empty list, not null (history itself available)',
+    piratebox_parse_device_memory(['boot_events' => []])['power_events_recent'], []);
+dm_assert_eq('power events: unavailable memory -> null',
+    piratebox_parse_device_memory(null)['power_events_recent'], null);
 
 echo "Device memory tests: $passCount passed, " . count($failures) . " failed.\n";
 if ($failures) {

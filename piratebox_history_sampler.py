@@ -26,6 +26,7 @@
 # simple_sensor()/classify_ds18b20_bus() and the firmware's own ok=false
 # handling (esp32-firmware/src/ds18b20.cpp) already reject exactly those
 # cases upstream of this script ever seeing a value.
+import json
 import sys
 import time
 from pathlib import Path
@@ -47,6 +48,52 @@ SIMPLE_SIGNALS = [
     ("bh1750", "ambient_lux"),
     ("temp_internal", "esp32_temp_internal"),
 ]
+
+# UPS HAT (D) battery signals (2026-12-03, docs/POWER-UPS-DESIGN.md
+# §7). Read from status.json's "ups" block, which piratebox_ups.py
+# (via the root status helper) already publishes every 30s - this
+# script still opens no bus. (section, field, signal id): voltage is
+# measured; current/power are shunt-derived and recorded under the
+# same calibration caveat the block itself carries.
+STATUS_FILE = "/run/piratebox/status.json"
+UPS_MAX_AGE_SECONDS = 120
+UPS_SIGNALS = [
+    ("measured", "battery_voltage_v", "ups_battery_voltage"),
+    ("derived", "battery_current_a", "ups_battery_current"),
+    ("derived", "battery_power_w", "ups_battery_power"),
+]
+
+
+def read_ups_block(path: str = STATUS_FILE):
+    """status.json's "ups" block, or None if missing/unreadable."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            block = json.load(f).get("ups")
+        return block if isinstance(block, dict) else None
+    except Exception:
+        return None
+
+
+def sample_ups(block, now: float, recorded: list, skipped: list) -> None:
+    """Records each UPS signal that is present in a fresh block. A
+    missing section/field is a gap, never a carried-forward value."""
+    if block is None:
+        return
+    read_at = block.get("read_at")
+    if not isinstance(read_at, (int, float)) or now - read_at > UPS_MAX_AGE_SECONDS:
+        for _, _, signal_id in UPS_SIGNALS:
+            skipped.append((signal_id, "stale"))
+        return
+    for section, field, signal_id in UPS_SIGNALS:
+        values = block.get(section)
+        value = values.get(field) if isinstance(values, dict) else None
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            skipped.append((signal_id, block.get("monitor") or "no_value"))
+            continue
+        if history.record_sample(signal_id, now, value):
+            recorded.append(signal_id)
+        else:
+            skipped.append((signal_id, "gap_guard"))
 
 
 def sample_once(now: float = None) -> dict:
@@ -105,6 +152,7 @@ def sample_once(now: float = None) -> dict:
         else:
             skipped.append((signal_id, "gap_guard"))
 
+    sample_ups(read_ups_block(), now, recorded, skipped)
     return {"recorded": recorded, "skipped": skipped}
 
 

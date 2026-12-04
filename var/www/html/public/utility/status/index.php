@@ -5,6 +5,7 @@ require_once __DIR__ . '/../../../includes/helpers.php';
 require_once __DIR__ . '/../../../includes/metrics.php';
 require_once __DIR__ . '/../../../includes/device_id.php';
 require_once __DIR__ . '/../../../includes/temp_unit.php';
+require_once __DIR__ . '/../../../includes/ups.php';
 
 // PirateBox public Stats / device status page (Stage 21).
 //
@@ -91,6 +92,10 @@ foreach ((is_dir($UPLOAD_DIR) ? scandir($UPLOAD_DIR) : []) as $entry) {
     }
 }
 
+// UPS HAT (D) battery (2026-12-03) - measured/estimated/inferred
+// labels stay attached to each value in every export format.
+$ups = piratebox_get_ups_status();
+
 $rows = [
     ['Current mode', ucfirst($mode)],
     ['Uptime', piratebox_fmt_duration($uptimeSeconds)],
@@ -99,6 +104,7 @@ $rows = [
     ['RAM available', ($memAvailableKb !== null ? piratebox_fmt_bytes($memAvailableKb * 1024) : 'unknown') . ' of ' . ($memTotalKb !== null ? piratebox_fmt_bytes($memTotalKb * 1024) : 'unknown')],
     ['CPU temperature', $cpuTempC !== null ? round(piratebox_convert_temp_c($cpuTempC, $currentTempUnit), 1) . ' ' . $currentTempUnit : 'unknown'],
     ['CPU load (1/5/15 min)', ($load1 !== null && $load5 !== null && $load15 !== null) ? "$load1 / $load5 / $load15" : 'unknown'],
+    ['Battery (UPS)', piratebox_ups_summary($ups)],
     ['Wi-Fi clients connected', ($helperStatus && !$helperStale) ? (string) (int) $helperStatus['wifi_clients'] : 'unknown (status helper not reporting)'],
     ['Wi-Fi connection events (last 24h)', $connStats !== null ? (string) $connStats['last_24h'] : 'unknown (status helper not reporting)'],
     ['Peak simultaneous Wi-Fi clients (last 24h)', $connStats !== null ? (string) $connStats['peak_24h'] : 'unknown (status helper not reporting)'],
@@ -122,7 +128,18 @@ if (in_array($format, ['txt', 'json', 'csv'], true)) {
         foreach ($serviceNames as $key => $label) {
             $servicesOut[$key] = $helperStatus && !$helperStale ? ($helperStatus['services'][$key] ?? null) : null;
         }
-        echo json_encode(['generated_at' => $generatedAtNow, 'stats' => $rows, 'services' => $servicesOut], JSON_PRETTY_PRINT);
+        $upsOut = [
+            'state' => $ups['state'],
+            'battery_voltage_v_measured' => $ups['voltage_v'],
+            'percent_estimate' => $ups['percent_estimate'],
+            'power_source_inferred' => $ups['power_source'],
+            'battery_current_a_derived' => $ups['current_a'],
+            'battery_power_w_derived' => $ups['power_w'],
+            'calibration_verified' => $ups['calibration_verified'],
+            'runtime_hours_estimate' => $ups['runtime_hours_estimate'],
+            'alert' => $ups['alert'],
+        ];
+        echo json_encode(['generated_at' => $generatedAtNow, 'stats' => $rows, 'services' => $servicesOut, 'ups' => $upsOut], JSON_PRETTY_PRINT);
         exit;
     }
     if ($format === 'csv') {

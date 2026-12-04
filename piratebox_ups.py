@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+#
+# Waveshare UPS HAT (D) monitoring (2026-12-03). The ONE module in this
+# project that talks to the UPS HAT's battery monitor over I2C - every
+# other consumer (status.json, OLED, history sampler, PHP) reads the
+# "ups" block this module publishes via piratebox_status_helper.sh,
+# never the bus itself. Design record: docs/POWER-UPS-DESIGN.md §5-§9.
+#
+# HARDWARE, FROM OFFICIAL SOURCES ONLY (not the E model - different
+# board, different MCU register map; nothing from the E applies here):
+#   - Waveshare "UPS HAT (D)" schematic (files.waveshare.com/wiki/
+#     UPS-HAT-D/UPS_HAT_(D)_Schematic.pdf): ETA6953 charger/power-path,
+#     TPS61088 boost to 5V, S-8261 single-cell protection with AO4402
+#     FETs, 2x 21700 holders IN PARALLEL (1S2P) each behind its own 3A
+#     PTC, INA219 on the battery path, STC8H1K08 MCU. The INA219 and
+#     MCU are powered from an RT9193 3.3V LDO fed by the board's 5V net,
+#     and reach the Pi only through pogo pins (5V/SDA/SCL/GND).
+#   - Waveshare's own D demo (UPS_HAT_D.7z, INA219.py): INA219 at 0x43
+#     on bus 1; MCU at 0x2D.
+#
+# READ-ONLY BY CONSTRUCTION: this module never writes any register on
+# any device. It reads only the INA219's shunt-voltage (0x01), bus-
+# voltage (0x02) and config (0x00) registers, whose LSBs are fixed by
+# the INA219 datasheet (10uV / 4mV) and valid at power-on defaults -
+# so no calibration write is needed, and nothing another tool may have
+# configured is disturbed. Current is derived here in software from the
+# shunt voltage. The MCU at 0x2D is never touched: the vendor demo
+# writes 0x55 to its register 0x01 right before `poweroff` (apparently
+# "cut output, restore when charger returns"), but that register is
+# otherwise undocumented for the D, so using it is a deliberate,
+# operator-gated future decision (docs/POWER-UPS-DESIGN.md §8), never
+# something this module does.
+#
+# TWO OPEN CALIBRATION QUESTIONS, held as explicit flags until a
+# physical test settles them (never silently assumed correct):
+#   - SHUNT_OHMS: the schematic shows R20 and R21, each "0.1R 1% 2512",
+#     in parallel = 0.05 ohm. The vendor demo's calibration comment
+#     assumes 0.01 ohm. These disagree by 5x. 0.05 is used (schematic
+#     is the more specific source); SHUNT_SCALE_VERIFIED stays False
+#     until an on-battery reading is cross-checked (§10 test step), and
+#     every derived current/power value is labelled unverified until
+#     then. Runtime is not estimated at all until it's verified.
+#   - Sign: the vendor demo negates the INA219 reading and treats the
+#     result > 50mA as charging, i.e. raw positive shunt voltage =
+#     discharging. Followed here; SIGN_CONVENTION_VERIFIED likewise.
+#
+# MEASURED vs DERIVED vs ESTIMATED is carried in the published block
+# itself (see build_status()) so no consumer can blur them:
+#   measured  - battery_voltage_v, shunt_mv (straight from registers)
+#   derived   - battery_current_a, battery_power_w (shunt / SHUNT_OHMS)
+#   inferred  - power_source (from current direction; the D exposes no
+#               documented external-power signal to the Pi)
+#   estimated - percent_estimate (voltage curve), runtime (gated)
+#
+# DEGRADE, NEVER CRASH: no smbus2, no ACK, I/O error, or implausible
+# register contents all produce an honest published state
+# (UNKNOWN/UNAVAILABLE/DEGRADED, same vocabulary as
+# piratebox_hardware_health.py), never an exception out of main() and
+# never a fabricated reading.
+#
+# NO NEW SERVICE: invoked once per piratebox-status.timer tick (30s)
+# by the existing root status helper. Debounce state lives in tmpfs
+# (/run/piratebox/ups-state.json); only edge-triggered power events
+# ever reach the SD card (data/device-history.json "power_events",
+# bounded by count).
+
+import json
+import os
+import sys
+import time
+
+I2C_BUS = 1
+INA219_ADDRESS = 0x43
+MCU_ADDRESS = 0x2D            # documented only - never read or written here
+
+REG_CONFIG = 0x00
+REG_SHUNT_VOLTAGE = 0x01
+REG_BUS_VOLTAGE = 0x02
+
+SHUNT_LSB_MV = 0.01           # INA219 datasheet: 10uV per bit, fixed
+BUS_LSB_V = 0.004             # INA219 datasheet: 4mV per bit, fixed
+
+SHUNT_OHMS = 0.05             # schematic: 2x 0.1R in parallel - see header
+SHUNT_SCALE_VERIFIED = False
+SIGN_CONVENTION_VERIFIED = False
+
+# Pack: Samsung INR21700-53G(1), Samsung SDI spec v1.2. Two cells in
+# parallel is the only configuration the D supports.
+CELLS_PARALLEL = 2
+CELL_CAPACITY_AH = 5.3
+CELL_NOMINAL_V = 3.63
+CELL_MAX_CHARGE_V = 4.20
+CELL_CUTOFF_V = 2.5           # 3.0V recommended for cycle life
+PACK_NOMINAL_WH = CELLS_PARALLEL * CELL_CAPACITY_AH * CELL_NOMINAL_V
+
+# Plausible range for a real single-cell reading. Outside it the
+# number is a wiring/bus/decoding fault, not a battery state.
+VALID_VOLTAGE_RANGE_V = (2.0, 4.40)
+
+# Flow classification (battery_current_a: + into battery, - out).
+CHARGING_THRESHOLD_A = 0.05   # matches the vendor demo's 50mA
+DISCHARGING_THRESHOLD_A = 0.15
+
+# Warnings only - nothing here ever shuts anything down. Rationale in
+# docs/POWER-UPS-DESIGN.md §8: 3.30V keeps clear margin above the
+# vendor demo's own 3.15V shutdown point, the 3.0V cycle-life floor,
+# and the protection IC's (variant-unknown) over-discharge trip.
+LOW_VOLTAGE_V = 3.50
+CRITICAL_VOLTAGE_V = 3.30
+ALERT_HYSTERESIS_V = 0.10
+ALERT_DEBOUNCE_POLLS = 3      # ~90s at the status timer's 30s cadence
+SOURCE_DEBOUNCE_POLLS = 2
+
+LEVELS = ("normal", "low", "critical")
+
+STATE_FILE = "/run/piratebox/ups-state.json"
+DEVICE_HISTORY_FILE = "/var/www/html/data/device-history.json"
+POWER_EVENTS_MAX = 200
+
+# Resting open-circuit voltage -> state of charge, generic Li-ion NMC
+# single cell. Approximate by nature: under load the cell reads low,
+# while charging it reads high. Published as an estimate only.
+OCV_CURVE = (
+    (3.00, 0), (3.30, 3), (3.45, 8), (3.55, 15), (3.62, 25), (3.68, 35),
+    (3.73, 45), (3.79, 55), (3.86, 65), (3.94, 75), (4.02, 85),
+    (4.10, 93), (4.20, 100),
+)
+
+
+def _swap16(word: int) -> int:
+    """SMBus word reads are little-endian; the INA219 sends MSB first."""
+    return ((word & 0xFF) << 8) | ((word >> 8) & 0xFF)
+
+
+def _signed16(value: int) -> int:
+    return value - 0x10000 if value & 0x8000 else value
+
+
+def read_registers(bus, address: int = INA219_ADDRESS) -> dict:
+    """Three plain register reads, nothing else. Raises OSError on no
+    ACK / bus error - read_raw() turns that into a published state."""
+    return {
+        "config": _swap16(bus.read_word_data(address, REG_CONFIG)),
+        "shunt": _swap16(bus.read_word_data(address, REG_SHUNT_VOLTAGE)),
+        "bus": _swap16(bus.read_word_data(address, REG_BUS_VOLTAGE)),
+    }
+
+
+def read_raw(bus_number: int = I2C_BUS, address: int = INA219_ADDRESS, smbus_module=None) -> dict:
+    """{"result": "ok"|"no_smbus"|"no_ack", "registers": dict|None,
+    "error": str|None}. Never raises."""
+    if smbus_module is None:
+        try:
+            import smbus2 as smbus_module
+        except ImportError:
+            return {"result": "no_smbus", "registers": None, "error": "smbus2 not installed"}
+    try:
+        bus = smbus_module.SMBus(bus_number)
+    except (OSError, IOError) as e:
+        return {"result": "no_ack", "registers": None, "error": f"bus open failed: {e}"}
+    try:
+        return {"result": "ok", "registers": read_registers(bus, address), "error": None}
+    except (OSError, IOError) as e:
+        return {"result": "no_ack", "registers": None, "error": str(e)}
+    finally:
+        try:
+            bus.close()
+        except Exception:
+            pass
+
+
+def shunt_full_scale_mv(config: int) -> float:
+    """PGA setting (config bits 12:11) -> shunt ADC full scale."""
+    return (40.0, 80.0, 160.0, 320.0)[(config >> 11) & 0x3]
+
+
+def interpret_registers(regs: dict) -> dict:
+    """Pure. Registers -> measurements plus validity. `voltage_valid`
+    and `current_valid` are separate: a saturated shunt ADC invalidates
+    current while the battery voltage stays trustworthy."""
+    config = regs["config"]
+    shunt_mv = _signed16(regs["shunt"]) * SHUNT_LSB_MV
+    battery_v = (regs["bus"] >> 3) * BUS_LSB_V
+    math_overflow = bool(regs["bus"] & 0x1)
+
+    problems = []
+    if config in (0x0000, 0xFFFF):
+        problems.append("config_implausible")
+    voltage_valid = VALID_VOLTAGE_RANGE_V[0] <= battery_v <= VALID_VOLTAGE_RANGE_V[1] and not problems
+    if not voltage_valid and not problems:
+        problems.append("voltage_out_of_range")
+
+    full_scale = shunt_full_scale_mv(config)
+    saturated = abs(shunt_mv) >= full_scale * 0.995
+    if saturated:
+        problems.append("shunt_saturated")
+    current_valid = voltage_valid and not saturated
+
+    # Positive = into the battery (charging). Raw positive shunt
+    # voltage is discharge, per the vendor demo (SIGN_CONVENTION_VERIFIED).
+    current_a = -(shunt_mv / 1000.0) / SHUNT_OHMS if current_valid else None
+    return {
+        "battery_voltage_v": round(battery_v, 3) if voltage_valid else None,
+        "shunt_mv": round(shunt_mv, 2),
+        "battery_current_a": round(current_a, 3) if current_a is not None else None,
+        "battery_power_w": round(abs(current_a) * battery_v, 2) if current_a is not None else None,
+        "voltage_valid": voltage_valid,
+        "current_valid": current_valid,
+        "shunt_full_scale_mv": full_scale,
+        "math_overflow_flag": math_overflow,
+        "problems": problems,
+    }
+
+
+def estimate_percent(voltage_v) -> int:
+    """Linear interpolation over OCV_CURVE. An estimate, never a gauge."""
+    if voltage_v is None:
+        return None
+    if voltage_v <= OCV_CURVE[0][0]:
+        return 0
+    for (v0, p0), (v1, p1) in zip(OCV_CURVE, OCV_CURVE[1:]):
+        if voltage_v <= v1:
+            return int(round(p0 + (p1 - p0) * (voltage_v - v0) / (v1 - v0)))
+    return 100
+
+
+def classify_flow(current_a) -> str:
+    """"charging" / "discharging" / "idle" / "unknown"."""
+    if current_a is None:
+        return "unknown"
+    if current_a >= CHARGING_THRESHOLD_A:
+        return "charging"
+    if current_a <= -DISCHARGING_THRESHOLD_A:
+        return "discharging"
+    return "idle"
+
+
+def infer_power_source(flow: str) -> str:
+    """The D exposes no documented external-power signal, so this is
+    inferred from current direction: the Pi + ALFA load can't be
+    carried by a battery at near-zero current, so "idle" means the
+    load is externally supplied (pack full / charge terminated)."""
+    if flow == "discharging":
+        return "battery"
+    if flow in ("charging", "idle"):
+        return "external"
+    return "unknown"
+
+
+def voltage_level(voltage_v, current_level: str) -> str:
+    """Target alert level for this reading, with hysteresis relative to
+    the level already in force (so a reading hovering on a threshold
+    can't flap)."""
+    if voltage_v is None:
+        return current_level
+    if voltage_v <= CRITICAL_VOLTAGE_V:
+        return "critical"
+    if current_level == "critical" and voltage_v < CRITICAL_VOLTAGE_V + ALERT_HYSTERESIS_V:
+        return "critical"
+    if voltage_v <= LOW_VOLTAGE_V:
+        return "low"
+    if current_level in ("low", "critical") and voltage_v < LOW_VOLTAGE_V + ALERT_HYSTERESIS_V:
+        return "low"
+    return "normal"
+
+
+def _fresh_state() -> dict:
+    return {
+        "monitor": None,
+        "level": "normal", "low_count": 0, "critical_count": 0,
+        "source": None, "source_pending": None, "source_count": 0,
+    }
+
+
+def step_alerts(state: dict, voltage_v, source: str) -> tuple:
+    """Pure debounce step -> (new_state, events). Escalation needs
+    ALERT_DEBOUNCE_POLLS consecutive readings; de-escalation is
+    immediate once hysteresis clears, or when external power is
+    confirmed (a charging pack at low voltage is recovering, not an
+    emergency)."""
+    s = dict(state)
+    events = []
+    current = s.get("level", "normal")
+    if source == "external":
+        target = "normal"
+    else:
+        target = voltage_level(voltage_v, current)
+
+    # One consecutive-poll counter PER LEVEL, not one shared "pending"
+    # counter: a reading oscillating across the critical threshold
+    # (target low, critical, low, ...) is still continuously at least
+    # "low" and must escalate to low - a shared counter would reset on
+    # every flip and never alert at all.
+    rank = LEVELS.index(target)
+    s["low_count"] = s.get("low_count", 0) + 1 if rank >= 1 else 0
+    s["critical_count"] = s.get("critical_count", 0) + 1 if rank >= 2 else 0
+
+    if rank <= LEVELS.index(current):
+        s["level"] = target
+    elif s["critical_count"] >= ALERT_DEBOUNCE_POLLS:
+        s["level"] = "critical"
+    elif s["low_count"] >= ALERT_DEBOUNCE_POLLS and current == "normal":
+        s["level"] = "low"
+    if LEVELS.index(s["level"]) > LEVELS.index(current):
+        events.append(f"battery_{s['level']}")
+    return s, events
+
+
+def step_source(state: dict, source: str) -> tuple:
+    """Pure debounce for power-source transitions -> (new_state,
+    events). "unknown" never produces an event and never resets the
+    last confirmed source. The very first confirmed source after
+    startup is adopted silently - it's not a transition."""
+    s = dict(state)
+    events = []
+    if source == "unknown":
+        return s, events
+    if s.get("source") is None:
+        s["source"], s["source_pending"], s["source_count"] = source, None, 0
+        return s, events
+    if source == s["source"]:
+        s["source_pending"], s["source_count"] = None, 0
+        return s, events
+    if s.get("source_pending") == source:
+        s["source_count"] = s.get("source_count", 0) + 1
+    else:
+        s["source_pending"], s["source_count"] = source, 1
+    if s["source_count"] >= SOURCE_DEBOUNCE_POLLS:
+        events.append("on_battery" if source == "battery" else "external_power_restored")
+        s["source"], s["source_pending"], s["source_count"] = source, None, 0
+    return s, events
+
+
+def build_status(raw: dict, state: dict, now: float) -> tuple:
+    """Pure: one raw read + previous tmpfs state -> (published "ups"
+    block, new state, events). The block's shape is the contract every
+    consumer (OLED, sampler, PHP) reads - keep it backward compatible."""
+    state = state if isinstance(state, dict) else _fresh_state()
+    events = []
+
+    if raw.get("result") == "no_smbus":
+        monitor = "UNKNOWN"
+    elif raw.get("result") != "ok":
+        monitor = "UNAVAILABLE"
+    else:
+        monitor = None  # decided below from the data itself
+
+    m = interpret_registers(raw["registers"]) if raw.get("result") == "ok" else None
+    if m is not None:
+        monitor = "AVAILABLE" if m["voltage_valid"] and m["current_valid"] else "DEGRADED"
+
+    prev_monitor = state.get("monitor")
+    if prev_monitor is not None and prev_monitor != monitor:
+        if monitor == "AVAILABLE" and prev_monitor in ("UNAVAILABLE", "DEGRADED"):
+            events.append("ups_monitor_restored")
+        elif prev_monitor == "AVAILABLE" and monitor in ("UNAVAILABLE", "DEGRADED"):
+            events.append("ups_monitor_lost")
+    state = dict(state, monitor=monitor)
+
+    block = {
+        "monitor": monitor,
+        "model": "Waveshare UPS HAT (D)",
+        "address": f"0x{INA219_ADDRESS:02x}",
+        "read_at": int(now),
+        "error": raw.get("error"),
+        "problems": m["problems"] if m else [],
+        "measured": None,
+        "derived": None,
+        "inferred": None,
+        "estimated": None,
+        "alert": {"level": state.get("level", "normal"), "basis": "battery voltage, debounced"},
+        "calibration": {
+            "shunt_ohms": SHUNT_OHMS,
+            "shunt_scale_verified": SHUNT_SCALE_VERIFIED,
+            "sign_convention_verified": SIGN_CONVENTION_VERIFIED,
+        },
+        "pack": {
+            "cells": f"{CELLS_PARALLEL}P 21700 (Samsung 53G)",
+            "nominal_wh": round(PACK_NOMINAL_WH, 1),
+        },
+    }
+    if m is None:
+        return block, state, events
+
+    block["measured"] = {"battery_voltage_v": m["battery_voltage_v"], "shunt_mv": m["shunt_mv"]}
+    if m["current_valid"]:
+        block["derived"] = {"battery_current_a": m["battery_current_a"], "battery_power_w": m["battery_power_w"]}
+
+    flow = classify_flow(m["battery_current_a"])
+    source = infer_power_source(flow)
+    block["inferred"] = {"flow": flow, "power_source": source}
+
+    state, source_events = step_source(state, source)
+    if m["voltage_valid"]:
+        state, alert_events = step_alerts(state, m["battery_voltage_v"], source)
+    else:
+        alert_events = []
+    events += source_events + alert_events
+    block["alert"]["level"] = state["level"]
+
+    pct = estimate_percent(m["battery_voltage_v"])
+    block["estimated"] = {
+        "percent": pct,
+        "percent_basis": "resting-voltage curve; reads high while charging, low under load",
+        "runtime_hours": None,
+        "runtime_basis": None,
+    }
+    if flow == "discharging" and pct is not None:
+        if SHUNT_SCALE_VERIFIED and m["battery_power_w"]:
+            # Energy above the critical-warning floor, at this draw.
+            usable_pct = max(0, pct - estimate_percent(CRITICAL_VOLTAGE_V))
+            block["estimated"]["runtime_hours"] = round(PACK_NOMINAL_WH * usable_pct / 100.0 / m["battery_power_w"], 1)
+            block["estimated"]["runtime_basis"] = "estimated charge above the critical-warning floor / present battery draw"
+        else:
+            block["estimated"]["runtime_basis"] = "withheld until the shunt calibration is physically verified"
+    return block, state, events
+
+
+def load_state(path: str = STATE_FILE) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            loaded = json.load(f)
+        return loaded if isinstance(loaded, dict) else _fresh_state()
+    except Exception:
+        return _fresh_state()
+
+
+def _atomic_write_json(path: str, data, mode: int = 0o644) -> None:
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def append_power_events(events, now: float, path: str = DEVICE_HISTORY_FILE) -> None:
+    """Adds edge-triggered events to device-history.json's own
+    "power_events" list, preserving every other key the status helper
+    owns. Same missing/corrupt -> start-fresh rule as that helper."""
+    if not events:
+        return
+    data = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            loaded = json.load(f)
+        if isinstance(loaded, dict):
+            data = loaded
+    except Exception:
+        pass
+    existing = data.get("power_events")
+    existing = [e for e in existing if isinstance(e, dict)] if isinstance(existing, list) else []
+    existing += [{"t": int(now), "type": e} for e in events]
+    data["power_events"] = existing[-POWER_EVENTS_MAX:]
+    data.setdefault("history_started_at", int(now))
+    data["updated_at"] = int(now)
+    _atomic_write_json(path, data)
+
+
+def poll(now: float = None, state_path: str = STATE_FILE, history_path: str = DEVICE_HISTORY_FILE,
+         smbus_module=None) -> dict:
+    """One status-timer tick: read, publish, persist debounce state,
+    record events. Returns the "ups" block."""
+    now = now if now is not None else time.time()
+    block, state, events = build_status(read_raw(smbus_module=smbus_module), load_state(state_path), now)
+    try:
+        _atomic_write_json(state_path, state)
+    except Exception:
+        pass
+    try:
+        append_power_events(events, now, history_path)
+    except Exception:
+        pass
+    block["events_this_poll"] = events
+    return block
+
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--status"]:
+        # Machine output for piratebox_status_helper.sh. Always valid
+        # JSON on stdout, even on unexpected failure.
+        try:
+            print(json.dumps(poll()))
+        except Exception as e:
+            print(json.dumps({"monitor": "UNKNOWN", "error": f"internal: {type(e).__name__}"}))
+        return 0
+    # Default: human-readable, side-effect-free (no state, no events).
+    raw = read_raw()
+    block, _, _ = build_status(raw, _fresh_state(), time.time())
+    print(f"UPS HAT (D) monitor: {block['monitor']}  (INA219 @ {block['address']} on i2c-{I2C_BUS})")
+    if raw["registers"] is None:
+        print(f"  no reading: {raw['error']}")
+        print("  The INA219 did not answer. On the D it is powered from the HAT's own 3.3V")
+        print("  LDO and reaches the Pi only through the pogo pins - see")
+        print("  docs/POWER-UPS-DESIGN.md §10 for the physical checks.")
+        return 1
+    r = raw["registers"]
+    print(f"  raw: config=0x{r['config']:04x} shunt=0x{r['shunt']:04x} bus=0x{r['bus']:04x}")
+    print(f"  measured: {json.dumps(block['measured'])}")
+    print(f"  derived:  {json.dumps(block['derived'])}  (shunt {SHUNT_OHMS} ohm, verified={SHUNT_SCALE_VERIFIED})")
+    print(f"  inferred: {json.dumps(block['inferred'])}")
+    print(f"  estimated: {json.dumps(block['estimated'])}")
+    if block["problems"]:
+        print(f"  problems: {', '.join(block['problems'])}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

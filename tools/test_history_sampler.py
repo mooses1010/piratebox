@@ -37,10 +37,14 @@ class SampleOnceTests(unittest.TestCase):
         self._orig_dir = history_mod.HISTORY_DIR
         history_mod.HISTORY_DIR = self._tmpdir.name
         self._orig_get_diag = client.get_diagnostics
+        # Never read the live /run/piratebox/status.json from a test.
+        self._orig_read_ups = sampler.read_ups_block
+        sampler.read_ups_block = lambda: None
 
     def tearDown(self):
         history_mod.HISTORY_DIR = self._orig_dir
         client.get_diagnostics = self._orig_get_diag
+        sampler.read_ups_block = self._orig_read_ups
         self._tmpdir.cleanup()
 
     def _fake(self, diag):
@@ -173,6 +177,65 @@ class SampleOnceTests(unittest.TestCase):
         client.get_diagnostics = _raise
         with self.assertRaises(RuntimeError):
             sampler.sample_once(now=1000.0)
+
+
+class UpsSampleTests(unittest.TestCase):
+    """UPS HAT (D) signals, read from status.json's "ups" block."""
+
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._orig_dir = history_mod.HISTORY_DIR
+        history_mod.HISTORY_DIR = self._tmpdir.name
+
+    def tearDown(self):
+        history_mod.HISTORY_DIR = self._orig_dir
+        self._tmpdir.cleanup()
+
+    def _block(self, read_at=1000, monitor="AVAILABLE", measured=None, derived=None):
+        return {"monitor": monitor, "read_at": read_at,
+                "measured": measured if measured is not None else {"battery_voltage_v": 3.91, "shunt_mv": 40.0},
+                "derived": derived if derived is not None else {"battery_current_a": -0.8, "battery_power_w": 3.13}}
+
+    def test_fresh_block_records_all_three(self):
+        rec, skip = [], []
+        sampler.sample_ups(self._block(), 1010.0, rec, skip)
+        self.assertEqual(rec, ["ups_battery_voltage", "ups_battery_current", "ups_battery_power"])
+        self.assertEqual(history_mod.load_signal_history("ups_battery_voltage")["raw"][0]["v"], 3.91)
+
+    def test_unavailable_block_records_nothing(self):
+        rec, skip = [], []
+        block = {"monitor": "UNAVAILABLE", "read_at": 1000, "measured": None, "derived": None}
+        sampler.sample_ups(block, 1010.0, rec, skip)
+        self.assertEqual(rec, [])
+        self.assertEqual({s[1] for s in skip}, {"UNAVAILABLE"})
+
+    def test_degraded_records_voltage_only(self):
+        rec, skip = [], []
+        block = self._block(monitor="DEGRADED")
+        block["derived"] = None
+        sampler.sample_ups(block, 1010.0, rec, skip)
+        self.assertEqual(rec, ["ups_battery_voltage"])
+
+    def test_stale_block_records_nothing(self):
+        rec, skip = [], []
+        sampler.sample_ups(self._block(read_at=0), 1000.0, rec, skip)
+        self.assertEqual(rec, [])
+
+    def test_missing_block_is_a_no_op(self):
+        rec, skip = [], []
+        sampler.sample_ups(None, 1000.0, rec, skip)
+        self.assertEqual((rec, skip), ([], []))
+
+    def test_read_ups_block_tolerates_bad_files(self):
+        import os
+        path = os.path.join(self._tmpdir.name, "status.json")
+        self.assertIsNone(sampler.read_ups_block(path))
+        with open(path, "w") as f:
+            f.write('{"ups": null}')
+        self.assertIsNone(sampler.read_ups_block(path))
+        with open(path, "w") as f:
+            f.write('{"ups": {"monitor": "AVAILABLE"}}')
+        self.assertEqual(sampler.read_ups_block(path), {"monitor": "AVAILABLE"})
 
 
 if __name__ == "__main__":

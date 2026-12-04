@@ -78,6 +78,8 @@ $ambientLight = piratebox_get_ambient_light_reading();
 $esp32 = piratebox_get_esp32_supervisor_status();
 $ds18b20 = piratebox_get_ds18b20_probes();
 $historyCatalog = piratebox_history_catalog();
+$hasHistory = $historyCatalog['ambient_light'] !== null || $historyCatalog['esp32_temp'] !== null || $historyCatalog['probes'] !== []
+    || $historyCatalog['ups_voltage'] !== null || $historyCatalog['ups_current'] !== null;
 // Temperature display-unit preference (2026-09-08) - purely a
 // presentation choice, applied here at the render boundary only; the
 // export/cache/history this page reads from stays Celsius regardless
@@ -144,6 +146,13 @@ if (($_GET['history'] ?? '') === '1') {
                 $series[] = ['label' => $probe['label'], 'points' => $convertPoints($q['points'])];
             }
         }
+    } elseif ($group === 'ups_voltage' && $historyCatalog['ups_voltage'] !== null) {
+        // Volts / amps - never passed through the temperature converter.
+        $q = piratebox_history_query($historyCatalog['ups_voltage']['signal_id'], $rangeSeconds);
+        $series[] = ['label' => 'Battery voltage (measured)', 'points' => $q['points']];
+    } elseif ($group === 'ups_current' && $historyCatalog['ups_current'] !== null) {
+        $q = piratebox_history_query($historyCatalog['ups_current']['signal_id'], $rangeSeconds);
+        $series[] = ['label' => 'Battery current (derived, + = charging)', 'points' => $q['points']];
     } else {
         http_response_code(400);
         echo json_encode(['error' => 'invalid group']);
@@ -366,7 +375,7 @@ function piratebox_env_duration_text(?float $seconds): string
 
         <?php endif; ?>
 
-        <?php if ($historyCatalog['ambient_light'] !== null || $historyCatalog['esp32_temp'] !== null || $historyCatalog['probes'] !== []): ?>
+        <?php if ($hasHistory): ?>
         <h2>History</h2>
         <p class="muted">How these readings have changed over time - sampled roughly every 5 minutes, never a live poll. A gap in a line means the sensor genuinely had no valid reading then, not zero.</p>
 
@@ -399,6 +408,20 @@ function piratebox_env_duration_text(?float $seconds): string
             <div class="history-chart-container"><canvas></canvas></div>
         </div>
         <?php endif; ?>
+
+        <?php foreach (['ups_voltage' => ['Battery Voltage (UPS)', ' V', 'Measured directly at the UPS HAT\'s battery monitor.'], 'ups_current' => ['Battery Current (UPS)', ' A', 'Derived from the battery monitor\'s shunt reading; positive = charging, negative = running on battery. The absolute scale is not yet physically verified.']] as $upsGroup => [$upsTitle, $upsUnit, $upsNote]): ?>
+        <?php if ($historyCatalog[$upsGroup] !== null): ?>
+        <div class="history-chart-panel" data-history-group="<?= $upsGroup ?>" data-history-unit="<?= $upsUnit ?>" data-history-decimals="2">
+            <h3><?= htmlspecialchars($upsTitle) ?></h3>
+            <p class="muted"><?= htmlspecialchars($upsNote) ?></p>
+            <?php if (!in_array($historyCatalog[$upsGroup]['current_state'], ['AVAILABLE', 'DEGRADED'], true)): ?>
+            <p class="muted status-bad">Current reading unavailable right now - showing past history only.</p>
+            <?php endif; ?>
+            <div class="history-range-buttons" role="group" aria-label="Time range"></div>
+            <div class="history-chart-container"><canvas></canvas></div>
+        </div>
+        <?php endif; ?>
+        <?php endforeach; ?>
         <?php endif; ?>
 
         <noscript>
@@ -456,7 +479,7 @@ function piratebox_env_duration_text(?float $seconds): string
     </script>
     <?php endif; ?>
 
-    <?php if ($historyCatalog['ambient_light'] !== null || $historyCatalog['esp32_temp'] !== null || $historyCatalog['probes'] !== []): ?>
+    <?php if ($hasHistory): ?>
     <script src="/assets/history-chart.js"></script>
     <script>
         (function () {
@@ -472,6 +495,9 @@ function piratebox_env_duration_text(?float $seconds): string
             document.querySelectorAll('.history-chart-panel').forEach(function (panel) {
                 var group = panel.dataset.historyGroup;
                 var unit = panel.dataset.historyUnit || '';
+                // Optional per-panel precision (UPS volts/amps need 2
+                // decimals); panels without it keep the chart's default.
+                var decimals = panel.dataset.historyDecimals !== undefined ? Number(panel.dataset.historyDecimals) : undefined;
                 var canvas = panel.querySelector('canvas');
                 var buttonRow = panel.querySelector('.history-range-buttons');
                 var buttons = {};
@@ -502,7 +528,7 @@ function piratebox_env_duration_text(?float $seconds): string
                         );
                         if (!res.ok) return;
                         var data = await res.json();
-                        window.PirateboxHistoryChart.render(canvas, data.series || [], { unit: unit });
+                        window.PirateboxHistoryChart.render(canvas, data.series || [], { unit: unit, decimals: decimals });
                     } catch (e) {
                         // Offline/transient fetch failure - leave whatever was last drawn.
                     }

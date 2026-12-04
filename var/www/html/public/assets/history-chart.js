@@ -104,7 +104,7 @@
             ctx.lineTo(cssWidth - padding.right, yy);
             ctx.stroke();
             ctx.globalAlpha = 1;
-            ctx.fillText(v.toFixed(v >= 100 ? 0 : 1), padding.left - 6, yy);
+            ctx.fillText(opts.decimals !== undefined ? v.toFixed(opts.decimals) : v.toFixed(v >= 100 ? 0 : 1), padding.left - 6, yy);
         });
 
         // X-axis labels (start/end of the visible range)
@@ -133,7 +133,7 @@
             ctx.stroke();
         });
 
-        canvas._pbHistory = { series: series, x: x, y: y, minT: minT, maxT: maxT, padding: padding, unit: opts.unit || '' };
+        canvas._pbHistory = { series: series, x: x, y: y, minT: minT, maxT: maxT, padding: padding, unit: opts.unit || '', decimals: opts.decimals !== undefined ? opts.decimals : 1 };
         if (!canvas._pbHistoryBound) {
             canvas._pbHistoryBound = true;
             bindTooltip(canvas);
@@ -177,7 +177,7 @@
             var state = canvas._pbHistory;
             var rect = canvas.getBoundingClientRect();
             var d = new Date(hit.p.t * 1000);
-            tip.textContent = hit.label + ': ' + hit.p.v.toFixed(1) + state.unit + ' (' + d.toLocaleString() + ')';
+            tip.textContent = hit.label + ': ' + hit.p.v.toFixed(state.decimals) + state.unit + ' (' + d.toLocaleString() + ')';
             tip.hidden = false;
             tip.style.left = Math.min(clientX - rect.left + 8, rect.width - tip.offsetWidth - 4) + 'px';
             tip.style.top = '4px';

@@ -84,6 +84,13 @@
 #                          build_glance_metrics()'s own comment).
 #   probe_temp_c           float, or None (paired with probe_name -
 #                          both are None or both are set, together).
+#   ups_percent            int, or None - UPS HAT (D) voltage-curve
+#                          ESTIMATE from status.json's "ups" block
+#                          (2026-12-03); None unless the battery
+#                          monitor is producing a current reading.
+#   ups_on_battery         bool - inferred power source is the battery.
+#   ups_alert              "normal" / "low" / "critical", or None -
+#                          piratebox_ups.py's debounced warning level.
 #
 # FUTURE HARDWARE HOOKS: exactly the same pattern piratebox_
 # progression.py's HARDWARE_SIGNALS registry already established - a
@@ -357,6 +364,24 @@ def _render_probe(draw, label_fonts, font_cpu_label, font_medium, font_big, metr
     _draw_centered(draw, _fmt_temp(metrics.get("probe_temp_c"), metrics.get("temp_unit", "C")), font_big, 30)
 
 
+def _render_battery(draw, label_fonts, font_cpu_label, font_medium, font_big, metrics: dict) -> None:
+    # UPS HAT (D) (2026-12-03). Single big-value layout. The "~" is
+    # deliberate and always shown: the percentage is a voltage-curve
+    # estimate (piratebox_ups.estimate_percent), never a fuel gauge. A
+    # debounced low/critical alert replaces the number outright - on a
+    # distance display the state matters more than the estimate.
+    alert = metrics.get("ups_alert")
+    pct = metrics.get("ups_percent")
+    _draw_label(draw, "ON BATT" if metrics.get("ups_on_battery") else "BATTERY", label_fonts, 0)
+    if alert == "critical":
+        value = "CRIT"
+    elif alert == "low":
+        value = "LOW"
+    else:
+        value = "--" if pct is None else f"~{pct}%"
+    _draw_centered(draw, value, font_big, 30)
+
+
 _RENDERERS = {
     "cpu": _render_cpu,
     "ram": _render_ram,
@@ -367,6 +392,7 @@ _RENDERERS = {
     "power_warning": _render_power_warning,
     "ambient": _render_ambient,
     "probe": _render_probe,
+    "battery": _render_battery,
 }
 
 
@@ -468,6 +494,17 @@ GLANCE_PAGES = {
         # fault/warning tier, not this rotation - not implemented here).
         "weight": lambda m: 8.0,
     },
+    "battery": {
+        # Only with a real UPS reading (same "None means don't show it"
+        # rule). Routine weight on external power; noticeably more
+        # airtime while running on battery or under a battery alert,
+        # which is exactly when someone glancing at the box needs it.
+        "eligible": lambda m: m.get("ups_percent") is not None,
+        "weight": lambda m: (
+            30.0 if m.get("ups_alert") in ("low", "critical")
+            else (20.0 if m.get("ups_on_battery") else 6.0)
+        ),
+    },
 }
 
 
@@ -536,4 +573,4 @@ def select_glance_page(metrics: dict, rng: random.Random, last_page_id, cooldown
 # (2026-09-07, DS18B20 phase) is included for the same reason - on a
 # Pi with no named probe yet it renders its own honest "PROBE / --"
 # placeholder (see _render_probe), never a fabricated reading.
-GLANCE_PREVIEW_ORDER = ["cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "probe"]
+GLANCE_PREVIEW_ORDER = ["cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "probe", "battery"]

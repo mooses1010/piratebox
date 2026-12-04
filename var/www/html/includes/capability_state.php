@@ -43,6 +43,7 @@ require_once __DIR__ . '/travel_mode.php';
 require_once __DIR__ . '/device_id.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/esp32_supervisor.php';
+require_once __DIR__ . '/ups.php';
 
 if (!function_exists('piratebox_classify_service_pair')) {
     /**
@@ -311,6 +312,26 @@ if (!function_exists('piratebox_get_capability_state')) {
             ] : null,
         ];
 
+        // UPS HAT (D) battery (2026-12-03) - see includes/ups.php. Kept
+        // separate from power_monitoring above: that row is the Pi's
+        // own supply-quality flag, this one is the battery behind it.
+        $ups = piratebox_parse_ups_block($helperAvailable ? ($status['ups'] ?? null) : null, $helperAvailable);
+        $capabilities['ups_battery'] = [
+            'layer' => 'operational',
+            'core_dependency' => false,
+            'label' => 'UPS battery (Waveshare UPS HAT (D), 2x 21700)',
+            'state' => $ups['state'],
+            'stale' => $helperStale,
+            'detail' => [
+                'battery_voltage_v (measured)' => $ups['voltage_v'],
+                'percent (estimate)' => $ups['percent_estimate'],
+                'power source (inferred)' => $ups['power_source'],
+                'battery_current_a (derived' . ($ups['calibration_verified'] ? ')' : ', calibration unverified)') => $ups['current_a'],
+                'alert' => $ups['alert'],
+                'reason' => $ups['reason'],
+            ],
+        ];
+
         $timeSource = piratebox_get_time_source_status();
         $capabilities['time_confidence'] = [
             'layer' => 'operational',
@@ -562,6 +583,11 @@ if (!function_exists('piratebox_diagnose_capability')) {
             'power_monitoring' => [
                 'DEGRADED' => 'Undervoltage detected right now - a known power-supply-quality issue on this hardware, not something software can fix. Suggested check: power supply/cable, per README.',
                 'UNAVAILABLE' => 'Status helper snapshot unavailable - power quality cannot currently be confirmed.',
+            ],
+            'ups_battery' => [
+                'DEGRADED' => 'Battery low/critical (debounced voltage warning), or the battery monitor returned an implausible reading - see the detail column. Warning only: nothing shuts down automatically. Connect external power to the UPS HAT\'s USB-C input.',
+                'UNAVAILABLE' => 'The UPS HAT\'s battery monitor (INA219, I2C 0x43) is not answering. The UPS may still be powering the Pi normally - this is the monitoring path, not necessarily the power path. Suggested check: python3 /usr/local/bin/piratebox_ups.py, then docs/POWER-UPS-DESIGN.md §10.',
+                'UNKNOWN' => 'No UPS data published - piratebox_ups.py is not installed into /usr/local/bin yet, or failed this cycle.',
             ],
             'time_confidence' => [
                 'DEGRADED' => 'No hardware RTC and no confirmed recent time sync - displayed timestamps may be inaccurate after a cold boot with no network. Messages/logs still work correctly relative to each other within one boot.',

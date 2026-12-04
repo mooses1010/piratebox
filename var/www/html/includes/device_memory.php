@@ -48,6 +48,7 @@ if (!function_exists('piratebox_parse_device_memory')) {
             'last_boot_at' => null,
             'undervoltage_events_total' => null,
             'undervoltage_events_recent' => null,
+            'power_events_recent' => null,
             'history_started_at' => null,
             'updated_at' => null,
         ];
@@ -65,6 +66,15 @@ if (!function_exists('piratebox_parse_device_memory')) {
             }
         }
 
+        // UPS power events (2026-12-03) - written by piratebox_ups.py
+        // (via the same root status helper), edge-triggered, bounded.
+        $powerEvents = [];
+        foreach (is_array($decoded['power_events'] ?? null) ? $decoded['power_events'] : [] as $e) {
+            if (is_array($e) && is_int($e['t'] ?? null) && is_string($e['type'] ?? null)) {
+                $powerEvents[] = ['t' => $e['t'], 'type' => $e['type']];
+            }
+        }
+
         return [
             'available' => true,
             'boot_count' => count($bootEvents),
@@ -72,6 +82,7 @@ if (!function_exists('piratebox_parse_device_memory')) {
             'last_boot_at' => $bootEvents !== [] ? max($bootEvents) : null,
             'undervoltage_events_total' => $undervoltageTotal,
             'undervoltage_events_recent' => $dailyBuckets,
+            'power_events_recent' => $powerEvents,
             'history_started_at' => isset($decoded['history_started_at']) ? (int) $decoded['history_started_at'] : null,
             'updated_at' => isset($decoded['updated_at']) ? (int) $decoded['updated_at'] : null,
         ];
@@ -147,7 +158,7 @@ if (!function_exists('piratebox_device_memory_since')) {
      * boundary in the future, one exactly matching an event, an empty
      * history) is unit-testable directly.
      *
-     * @return array{boots_since:?int, undervoltage_events_since:?int}
+     * @return array{boots_since:?int, undervoltage_events_since:?int, power_events_since:?array}
      *   null fields mean "device memory itself isn't available" (see
      *   piratebox_parse_device_memory()) - never a fabricated zero,
      *   same distinction as everywhere else in this module. A daily
@@ -161,7 +172,7 @@ if (!function_exists('piratebox_device_memory_since')) {
     function piratebox_device_memory_since(array $deviceMemory, ?int $boundary): array
     {
         if (empty($deviceMemory['available'])) {
-            return ['boots_since' => null, 'undervoltage_events_since' => null];
+            return ['boots_since' => null, 'undervoltage_events_since' => null, 'power_events_since' => null];
         }
         $since = $boundary ?? 0; // no boundary set yet = everything on record counts
 
@@ -176,6 +187,9 @@ if (!function_exists('piratebox_device_memory_since')) {
             }
         }
 
-        return ['boots_since' => $bootsSince, 'undervoltage_events_since' => $undervoltageSince];
+        $powerEvents = is_array($deviceMemory['power_events_recent'] ?? null) ? $deviceMemory['power_events_recent'] : [];
+        $powerSince = array_values(array_filter($powerEvents, fn($e) => is_array($e) && ($e['t'] ?? -1) >= $since));
+
+        return ['boots_since' => $bootsSince, 'undervoltage_events_since' => $undervoltageSince, 'power_events_since' => $powerSince];
     }
 }

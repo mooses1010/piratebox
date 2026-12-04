@@ -1,0 +1,92 @@
+#!/bin/bash
+#
+# Installs Waveshare UPS HAT (D) battery monitoring (2026-12-03) - see
+# docs/POWER-UPS-DESIGN.md §5-§9 and piratebox_ups.py's own header.
+#
+# Installs/updates five root-owned files in /usr/local/bin and restarts
+# exactly one service (piratebox-oled, a few seconds of blank display):
+#   piratebox_ups.py            NEW - the only UPS I2C reader (read-only)
+#   piratebox_status_helper.sh  publishes the "ups" block in status.json
+#   piratebox_history_sampler.py  records UPS voltage/current/power
+#   piratebox_oled_daemon.py    Health-page battery line + battery alerts
+#   piratebox_glance.py         "BATTERY" glance page
+#
+# Deliberately does NOT: add a service, timer, user, group, sudoers rule,
+# or php.ini change; touch networking; write any I2C register; enable
+# any automatic shutdown. piratebox_ups.py runs inside the existing root
+# piratebox-status.timer tick (30s), the sampler and OLED daemon keep
+# their existing accounts and only read status.json.
+#
+# Backs up every file it replaces to ~moose/piratebox-backups/ first.
+# Rollback = copy those files back and `systemctl restart piratebox-oled`
+# (piratebox_ups.py can simply be deleted; the helper then publishes
+# "ups": null and every consumer falls back to its pre-UPS behaviour).
+#
+# Run with: sudo ./setup_piratebox_ups.sh      (idempotent)
+
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "This installs root-owned files into /usr/local/bin - re-run with sudo." >&2
+    exit 1
+fi
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BACKUP_DIR="/home/moose/piratebox-backups/ups-hat-d-pre-$(date +%Y%m%d-%H%M%S)"
+
+FILES_0755="piratebox_ups.py piratebox_status_helper.sh piratebox_history_sampler.py piratebox_oled_daemon.py"
+FILES_0644="piratebox_glance.py"
+
+echo "== Pre-flight: syntax-check every file before installing anything =="
+for f in piratebox_ups.py piratebox_history_sampler.py piratebox_oled_daemon.py piratebox_glance.py; do
+    python3 -m py_compile "$REPO_DIR/$f"
+done
+bash -n "$REPO_DIR/piratebox_status_helper.sh"
+echo "  ok"
+
+echo
+echo "== Backing up current versions to $BACKUP_DIR =="
+mkdir -p "$BACKUP_DIR"
+for f in $FILES_0755 $FILES_0644; do
+    if [ -f "/usr/local/bin/$f" ]; then
+        cp -p "/usr/local/bin/$f" "$BACKUP_DIR/$f"
+        echo "  backed up: $f"
+    fi
+done
+chown -R moose:moose "$BACKUP_DIR"
+
+echo
+echo "== Installing to /usr/local/bin (root:root) =="
+for f in $FILES_0755; do
+    install -m 0755 -o root -g root "$REPO_DIR/$f" "/usr/local/bin/$f"
+    echo "  installed (0755): $f"
+done
+for f in $FILES_0644; do
+    install -m 0644 -o root -g root "$REPO_DIR/$f" "/usr/local/bin/$f"
+    echo "  installed (0644): $f"
+done
+
+echo
+echo "== Read-only UPS probe (no register writes) =="
+python3 /usr/local/bin/piratebox_ups.py || echo "  (battery monitor not answering - see docs/POWER-UPS-DESIGN.md §10)"
+
+echo
+echo "== Publishing a fresh status.json now (instead of waiting up to 30s) =="
+systemctl start piratebox-status.service
+python3 -c "import json; d=json.load(open('/run/piratebox/status.json')); u=d.get('ups'); print('  ups.monitor =', u.get('monitor') if isinstance(u, dict) else u)"
+
+echo
+echo "== Restarting the OLED daemon to load the new display code =="
+systemctl restart piratebox-oled
+sleep 3
+systemctl is-active piratebox-oled
+
+echo
+echo "== Verifying =="
+ls -la /usr/local/bin/piratebox_ups.py /usr/local/bin/piratebox_status_helper.sh \
+       /usr/local/bin/piratebox_history_sampler.py /usr/local/bin/piratebox_oled_daemon.py \
+       /usr/local/bin/piratebox_glance.py
+systemctl --failed --no-pager
+
+echo
+echo "Done. Backups: $BACKUP_DIR"

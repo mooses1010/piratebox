@@ -1,10 +1,14 @@
 # Power / UPS Design Requirements (Stage 12)
 
-**Status: REQUIREMENTS DOCUMENT ONLY.** No power/UPS hardware has been
-selected or purchased as part of this document, and nothing here is
-implemented. This defines what future power hardware must satisfy, for
-the operator to evaluate candidate products against later - it does not
-pick one.
+**Status (2026-12-03): HARDWARE INSTALLED, MONITORING IMPLEMENTED,
+BATTERY MONITOR NOT YET RESPONDING ON I2C.** A Waveshare **UPS HAT (D)**
+with Samsung 53G 21700 cells is physically installed (§5-§6). Read-only
+battery monitoring is implemented and integrated (§7), with debounced
+warnings only - no automatic shutdown (§8). At install time the HAT's
+INA219 (0x43) and MCU (0x2D) did **not** answer on the Pi's I2C bus, so
+no real telemetry has been seen yet; §10 lists the physical checks. §1-§4
+below are the original Stage 12 requirements, kept as written; §5 onward
+evaluates the real hardware against them.
 
 **For the current wall-power path's chronic undervoltage condition
 (`0x50005`) - root-cause diagnosis, event timeline, failure-class
@@ -189,7 +193,7 @@ act on it. This mirrors exactly how the OLED itself is designed to be
 informational-only and never load-bearing (Stage 11 §5) - the same
 principle extended to power state.
 
-## 4. What this stage deliberately does not do
+## 4. What Stage 12 deliberately did not do (historical - see §5 onward for current state)
 
 - No specific UPS HAT, battery, or power-path product has been evaluated,
   selected, or purchased.
@@ -201,11 +205,265 @@ principle extended to power state.
   §3 above states the boundary that will keep it that way even once real
   power-state telemetry exists.
 
-## 5. Recommended next step
+## 5. Selected hardware: Waveshare UPS HAT (D) (installed 2026-12-03)
 
-When the operator is ready to evaluate specific UPS HAT/power-path
-products, do so against §2 as a checklist - particularly §2.1 (verified
-seamless switchover, not just marketed as "UPS") and §2.2 (combined
-Pi + AP current budget, checked against the AP adapter's real spec) as
-the two requirements most likely to silently disqualify an otherwise
-appealing product if skipped.
+Chosen over the UPS HAT (E) because the E did not physically fit the
+enclosure. **Nothing about the E (its MCU register map, battery
+configuration, or telemetry) is assumed to apply to the D** - they are
+different boards.
+
+**Sources actually used** (Waveshare's wiki/product pages returned HTTP
+403 to automated fetches; nothing was worked around):
+- Official schematic: `files.waveshare.com/wiki/UPS-HAT-D/UPS_HAT_(D)_Schematic.pdf`
+- Official demo code: `files.waveshare.com/wiki/UPS-HAT-D/UPS_HAT_D.7z`
+  (`INA219.py`, `batteryTray.py`)
+- Search-indexed text of the Waveshare wiki/product page (I2C addresses,
+  "21700 Li battery x 2 (in parallel)", Type-C 5V charging)
+
+**What the schematic shows:**
+
+| Block | Part | Role |
+|---|---|---|
+| Charger / power path | ETA6953 (U1) | Switch-mode single-cell charger with a SYS power-path output. Input from the USB-C port (5.1k CC pull-downs: plain 5V sink). Its I2C pins go to the onboard MCU's *private* bus (SDA1/SCL1), not to the Pi. |
+| Boost | TPS61088 (U2) | SYS (battery/charger, ~3-4.2V) -> 5V rail. Feedback divider R9 360k / R12 110k -> **~5.18V nominal** with the TPS61088's 1.212V reference (calculated from the schematic, not measured). |
+| Output switch | 2x AO4407 P-FET (M1/M2) + slide switch | Gates SYS into the boost - the HAT's on/off switch. |
+| Cell protection | S-8261 (U6) + 6x AO4402 | Single-cell over-charge / over-discharge / over-current protection. Exact trip voltages depend on the S-8261 suffix, which the schematic doesn't give - **not known**. Key1 sits on the protection circuit (likely a wake/reset after an over-discharge trip; not verified). |
+| Cells | 2 holders, **in parallel (1S2P)** | Each holder behind its own 3A 1812 PTC fuse (R22/R23), with an LED + 10k across it. |
+| Battery monitor | INA219 (INA1) | Shunt R20 \|\| R21, each **0.1 ohm 1% 2512** -> **0.05 ohm**. Bus input on the battery node. Powered from the 3.3V LDO. |
+| MCU | STC8H1K08 (U4) | On the Pi's I2C bus (P1.4/P1.5) and the charger's private bus. Senses DC_5V through a diode. Drives an S8050 transistor (Q1) whose collector is on the **Pi's SCL line**. UART on a 4-pin header (programming). |
+| 3.3V | RT9193-33 (U3) | Fed from the 5V rail; powers the INA219 and MCU. |
+| Pi connection | **Pogo pins P2-P5: 5V, SDA, SCL, GND only** | Power enters the Pi through its GPIO-header 5V pins (bypassing the micro-USB input). No GPIO signal lines. |
+| Extra output | USB-A (H1) | Same 5V rail. |
+
+**Against the §2 requirements:**
+- **§2.1 seamless switchover:** architecturally favourable - the Pi is
+  *always* fed by the boost converter; only the boost's input (SYS)
+  changes source, inside the charger's power path. No relay, no
+  switchover between two 5V sources. **Still unverified on this unit**
+  until the operator test in §10.
+- **§2.2 output current:** search-indexed Waveshare text gives 5V up to
+  2.5A; some resellers claim 4-5A. Not independently verified. Pi 3B+
+  (~0.5-1.2A) + AWUS036ACM (up to ~0.5A transmitting) fits within 2.5A
+  with margin, but not lavishly.
+- **§2.3 both directions seamless:** same as §2.1 - to be tested.
+- **§2.4 safe charging:** proper charger IC + dedicated protection IC +
+  per-cell PTC. No balancing needed (parallel cells).
+- **§2.6 telemetry:** partial - see §9.
+- **§2.8 low-battery shutdown:** no hardware low-battery *signal* to the
+  Pi; must be derived from the INA219 voltage (§8).
+
+## 6. Batteries: Samsung INR21700-53G, actual supported configuration
+
+**The D holds exactly two cells, in parallel. Four were purchased; only
+two can be installed at a time - the other two are spares.** Parallel
+means capacity adds (2 x 5.3Ah), voltage stays single-cell (2.5-4.2V).
+
+From Samsung SDI's own spec sheet (INR21700-53G1, version 1.2):
+
+| Parameter | Value |
+|---|---|
+| Nominal / rated capacity | 5,300 mAh (1C = 5,300 mA) |
+| Nominal voltage | 3.63 V |
+| Max charge voltage | 4.20 V (4.15 V for cycle life) |
+| Standard charge | CC-CV, 0.33C = 1,749 mA, 4.2V, 133 mA cut-off |
+| Discharge cut-off | 2.5 V (3.0 V for cycle life) |
+| Operating temp (cell surface) | Charge 0-50 °C; discharge -30 to 60 °C |
+| Charge derating | <0 °C not permitted; 0-5 °C 0.15C/4.00V; 5-10 °C 0.20C/4.05V; 10-20 °C 0.25C/4.10V; 20-40 °C 0.33C/4.15V; 40-50 °C 0.33C/4.125V; >50 °C not permitted |
+| Weight | 70.5 g ± 1.5 g |
+
+The earlier, non-"G1" 53G spec gives **0-45 °C** for charging; this
+project uses the stricter 0-45 °C until the exact variant is confirmed
+from the cell wrapper.
+
+**Pack (2P):** ~10.6 Ah, ~38.5 Wh nominal. Rough expectation at a 3-4W
+system draw: on the order of 8-10 hours - **a planning figure, not a
+measurement**, and not displayed anywhere until §8's calibration check.
+
+**Safety notes the operator should act on:**
+1. **Never mix cells.** Samsung's own warnings: don't combine old and
+   new cells, or cells from different makers/models. Install a matched
+   pair (same purchase, similar history) and keep the pair together.
+2. **Match voltages before inserting.** Parallel cells at different
+   voltages equalise through each other the moment both are seated
+   (limited only by the 3A PTCs). Check both cells with a multimeter
+   and insert only if within ~0.1 V of each other; otherwise charge the
+   lower one separately first.
+3. **Charging temperature.** The charger's actual current is set by the
+   onboard MCU and is not documented. Each cell carries half the pack
+   current, so even a 3A charge is 1.5A/cell (within 0.33C) at room
+   temperature - but below ~10 °C the cell spec allows only 0.15-0.25C.
+   **Don't charge in a cold vehicle/backpack** until the real charge
+   current is measured (§10) and a cell-temperature probe exists (§8).
+4. Spare cells: store at ~30-50% charge, cool, in insulating cases.
+
+## 7. Monitoring architecture (implemented 2026-12-03)
+
+```
+INA219 @0x43 (i2c-1) --read-only--> piratebox_ups.py --status
+    (3 register reads per 30s tick,        |  inside the existing root
+     zero writes)                          |  piratebox-status.timer
+                                           v
+             /run/piratebox/status.json  "ups": {...}     (tmpfs)
+             /run/piratebox/ups-state.json  debounce state (tmpfs)
+             var/www/html/data/device-history.json "power_events" (SD,
+                                     edge-triggered only, last 200)
+                                           |
+   +-------------------+-------------------+----------------------+
+   | OLED daemon       | history sampler   | PHP (includes/ups.php)
+   | Health line,      | (5 min) records   | admin Battery panel +
+   | glance BATTERY,   | ups_battery_      | capability row, Stats
+   | LOW/CRITICAL in   | voltage/current/  | page + JSON/CSV export,
+   | warning box       | power             | Environment graphs,
+   |                   |                   | operational history
+```
+
+- **One reader.** `piratebox_ups.py` is the only code that touches the
+  UPS on I2C; everything else reads its published block. No new
+  service/timer/user/permission.
+- **Read-only.** Only registers 0x00 (config), 0x01 (shunt voltage),
+  0x02 (bus voltage). Their LSBs are fixed by the INA219 datasheet
+  (10 µV, 4 mV) and valid at power-on defaults, so no calibration write
+  is needed. A saturated shunt ADC (e.g. if another tool reconfigured
+  the PGA) is detected and invalidates current only. The vendor demo's
+  calibration write is deliberately not used.
+- **Fails safe.** No smbus2 -> `UNKNOWN`; no ACK/I/O error ->
+  `UNAVAILABLE`; implausible registers (config 0x0000/0xFFFF, voltage
+  outside 2.0-4.4 V) -> `DEGRADED` and the bad value is not published.
+  The status helper publishes `"ups": null` if the module is missing,
+  crashes, or exceeds a 10 s timeout - `status.json` itself can't be
+  corrupted by a UPS problem.
+- **Overhead:** one ~0.1 s Python start per 30 s tick; a few hundred
+  bytes of tmpfs; SD writes only when a power event actually occurs.
+
+## 8. Warnings, protection strategy, and what is deliberately not enabled
+
+**Implemented (warning only):**
+
+| Level | Condition | Debounce | Clears |
+|---|---|---|---|
+| `low` | battery ≤ 3.50 V, not on confirmed external power | 3 consecutive 30 s polls (~90 s) | ≥ 3.60 V, or external power confirmed |
+| `critical` | battery ≤ 3.30 V, same | same | ≥ 3.40 V, or external power |
+
+Rationale: 3.30 V leaves margin above the vendor demo's own 3.15 V
+shutdown point, Samsung's 3.0 V cycle-life floor, and an S-8261 trip of
+unknown exact value. Under a ~1 A pack draw, voltage sags only tens of
+mV, so these are conservative. Debouncing means one transient dip never
+alerts; hysteresis means a reading hovering at a threshold can't flap.
+A low battery that is **charging** never alerts.
+
+Alerts surface as: OLED warning box + warning tier (Silly Mode yields,
+same as the chronic-undervoltage precedent), admin capability row
+`DEGRADED`, admin Battery panel, Stats page, and `battery_low` /
+`battery_critical` events in the operational history. Power-source
+changes produce `on_battery` / `external_power_restored` events (2-poll
+debounce); battery-monitor loss/recovery produces `ups_monitor_lost` /
+`ups_monitor_restored`. Per §3, none of these ever change the
+operating mode.
+
+**Deliberately NOT enabled - automatic shutdown.** Requirements before
+it may be turned on (each needs real evidence, not assumption):
+1. The battery monitor actually answering on I2C (§10).
+2. Shunt scale and sign verified (`SHUNT_SCALE_VERIFIED`,
+   `SIGN_CONVENTION_VERIFIED` in `piratebox_ups.py`).
+3. At least one supervised, **non-destructive** on-battery run (e.g.
+   30-60 min, well above any threshold) to see real voltage-under-load
+   behaviour and confirm the debounce never fires on transients.
+4. An operator decision on the MCU's auto-restore write (vendor demo:
+   `0x55 -> 0x2D reg 0x01` just before `poweroff`). Undocumented for the
+   D; without it, a battery-triggered shutdown might leave the boost
+   running, draining the pack until the protection IC trips.
+
+**Proposed shutdown design, for when those are met** (not implemented):
+`critical` sustained ≥ 5 min **and** inferred source = battery **and**
+uptime > 10 min (no boot loops: a box restored onto a nearly empty
+pack that is charging is never "on battery") -> log event -> clean
+`systemctl poweroff`. Would need its own narrow sudoers grant and
+operator approval.
+
+**ESP32 supervisor:** responsibilities unchanged (no power-monitoring
+role). **Its power is NOT UPS-backed today:** it hangs off the
+externally powered VIA Labs USB hub, which has its own wall adapter
+(`docs/ESP32-SUPERVISOR-DESIGN.md` §13 - added because the *old* Pi's
+USB power was too marginal for a direct connection). In a real outage
+that adapter dies too, and whether the ESP32 stays up then depends on
+whether this hub falls back to bus power from the Pi - unknown, and
+exactly what the §10 test should observe. The existing supervisor
+staleness handling already degrades it honestly if it drops. With the
+new Pi + the HAT's ~5.2V feed, retesting a direct Pi-to-ESP32
+connection (removing the hub's adapter dependency) is worth doing - see
+§11. The separate INA226 idea in its design doc is now largely redundant
+on the battery side.
+
+**Battery/enclosure temperature:** the five DS18B20 probes have no
+physical roles yet. To get a charging-temperature advisory (0-45 °C
+charge window, §6), the operator would place one probe against a cell
+holder and name it; a role-aware rule can then compare against §6's
+limits. Not implemented until a probe is really there.
+
+## 9. Supported vs unsupported telemetry (UPS HAT (D))
+
+| Quantity | Status | Basis |
+|---|---|---|
+| Battery voltage | **Measured** | INA219 bus voltage, 4 mV/bit |
+| Shunt voltage | **Measured** | INA219, 10 µV/bit |
+| Battery current | **Derived** - scale unverified | shunt mV / 0.05 Ω (schematic). The vendor demo assumes 0.01 Ω - a 5x disagreement, settled by §10 step 2 |
+| Battery power (W) | **Derived** | \|current\| x voltage |
+| Charging / discharging / idle | **Inferred** | current direction, ±50/150 mA thresholds; sign per vendor demo, unverified |
+| External power present | **Inferred** | no documented signal reaches the Pi. "Idle" (≈0 A) counts as external, since the Pi + ALFA can't run on battery at ~0 A |
+| Battery percentage | **Estimate** | generic Li-ion resting-voltage curve; reads high while charging, low under load. Always shown with "~" |
+| Remaining runtime | **Estimate, withheld** | energy above the critical floor / present draw; not computed until current scale is verified |
+| Low / critical warning | **Implemented** | debounced voltage thresholds, §8 |
+| Battery health / cycle count / true capacity | **Not available** | no fuel gauge on the D |
+| Cell temperature | **Not available** from the HAT | needs a DS18B20 placed on the cells, §8 |
+| Charger status / faults | **Not available** | ETA6953 is on the MCU's private bus |
+| MCU registers (0x2D) | **Not used** | undocumented for the D beyond the one vendor-demo write |
+| Controlled cutoff / auto power-on | **Probably** via MCU (vendor demo) - **unverified, unused** | §8 item 4 |
+
+## 10. Bring-up status and physical checks needed
+
+**At install (2026-12-03):** `i2cdetect -y 1` showed only the existing
+devices (OLED 0x3c, RTC EEPROM 0x57, RTC 0x68). Targeted read-only
+probes of 0x43 and 0x2D got no ACK (`[Errno 5]`). Per the schematic the
+INA219 and MCU are powered by the HAT's own 3.3V LDO, which is fed from
+the same 5V net that the 5V pogo pin connects to the Pi. So "neither
+chip answers" means one of:
+1. **SDA/SCL pogo pins not touching** pins 3/5 (most likely if the Pi
+   is in fact running from the HAT's 5V), or
+2. **The HAT isn't electrically connected to the Pi's 5V at all** (Pi
+   powered by its own micro-USB, HAT seated off its pogo contacts or
+   switched off), or
+3. A faulty HAT.
+
+**Operator checks (Pi can stay running for 1-2; nothing here needs a
+shutdown):**
+1. Which connector is the wall power plugged into - the HAT's USB-C, or
+   the Pi's own micro-USB? (Both at once back-feeds two 5V supplies
+   into each other through the GPIO 5V pins - avoid.)
+2. Is the HAT's slide switch on? Do its LEDs indicate charging?
+3. With the Pi powered **down**, check the pogo pins line up with header
+   pins 2/4 (5V), 3 (SDA), 5 (SCL), 6 (GND) and actually press against
+   them; check standoff height.
+4. Afterwards: `python3 /usr/local/bin/piratebox_ups.py` (read-only) -
+   it prints the raw registers and decoded values, or why it can't.
+
+**Operator-assisted power test (once the monitor answers):** see
+`docs/CHECKPOINTS.md`'s 2026-12-03 entry for the step-by-step script.
+Its readings settle the two calibration flags: on battery with Wi-Fi
+up, the battery-side draw should be roughly 2.5-5 W (~0.7-1.3 A at
+3.7-3.9 V). A reading near 1/5 of that means the shunt is really
+0.01 Ω; a reading with the wrong sign means the sign convention is
+inverted. Either way it's a one-constant change in `piratebox_ups.py`.
+
+## 11. Future improvements (not started)
+
+- Flip `SHUNT_SCALE_VERIFIED` / `SIGN_CONVENTION_VERIFIED` after §10;
+  runtime estimate then appears automatically.
+- Supervised partial discharge to replace the generic voltage curve
+  with one measured on these cells under this load.
+- Automatic shutdown per §8, if and when its prerequisites are met.
+- Cell-temperature probe + charging-temperature advisory (§8).
+- Retest the ESP32 without the hub's own adapter (direct to the Pi, or
+  hub bus-powered) now that both the Pi board and its supply have
+  changed, so the whole box - not just the Pi - runs from the UPS.
+- Ask Waveshare for the D's MCU register map (charge current, charger
+  status, cutoff/restore semantics).

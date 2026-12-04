@@ -193,6 +193,26 @@ hw_assert_eq('hourly-tier v is the average', $hourlyResult['points'][0]['v'], 19
 unlink($testFile);
 rmdir($tmpDir);
 
+// --- UPS chart groups (2026-12-03) --------------------------------------
+
+$upsDir = sys_get_temp_dir() . '/pb-hist-ups-' . bin2hex(random_bytes(4));
+mkdir($upsDir);
+$upsAvailable = piratebox_parse_ups_block(['monitor' => 'AVAILABLE', 'measured' => ['battery_voltage_v' => 3.9]], true);
+$noExport = ['data' => [], 'stale' => true];
+$c = piratebox_history_catalog($noExport, $upsAvailable, $upsDir);
+hw_assert_eq('ups: no history file -> no voltage chart (no fake charts)', $c['ups_voltage'], null);
+hw_assert_eq('ups: no history file -> no current chart', $c['ups_current'], null);
+file_put_contents($upsDir . '/ups_battery_voltage.json', '{}');
+$c = piratebox_history_catalog($noExport, $upsAvailable, $upsDir);
+hw_assert_eq('ups: history exists -> voltage chart even with no ESP32 export', $c['ups_voltage'],
+    ['signal_id' => 'ups_battery_voltage', 'current_state' => 'AVAILABLE']);
+hw_assert_eq('ups: current chart still absent without its own history', $c['ups_current'], null);
+$upsGone = piratebox_parse_ups_block(['monitor' => 'UNAVAILABLE', 'error' => 'x'], true);
+hw_assert_eq('ups: monitor down -> chart kept, state honest',
+    piratebox_history_catalog($noExport, $upsGone, $upsDir)['ups_voltage']['current_state'], 'UNAVAILABLE');
+unlink($upsDir . '/ups_battery_voltage.json');
+rmdir($upsDir);
+
 echo "\n";
 if ($failures) {
     echo "FAILURES:\n";

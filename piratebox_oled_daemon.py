@@ -1165,6 +1165,7 @@ def build_glance_metrics(status, stale: bool, prev_cpu_jiffies, clients_recently
         "probe_name": probe_name,
         "probe_temp_c": probe_temp_c,
     }
+    metrics.update(ups_glance_metrics(status, stale))
     return metrics, curr_cpu_jiffies
 
 
@@ -1339,6 +1340,15 @@ def render_health(draw, font, font_small, status, stale: bool, alive_on: bool,
     elif hardware_warning_text is not None:
         draw.rectangle((0, 50, 127, 62), outline="white")
         draw.text((3, 52), f"! {hardware_warning_text}", font=font_small, fill="white")
+    else:
+        # UPS HAT (D) (2026-12-03): the otherwise-empty warning slot
+        # carries a plain, unboxed battery line - information, so it
+        # never looks like a warning, and any real warning (including
+        # a debounced battery LOW/CRITICAL via the same hardware-
+        # warning channel above) always takes the slot instead.
+        ups_line = format_ups_line(status, stale)
+        if ups_line is not None:
+            draw.text((3, 52), ups_line, font=font_small, fill="white")
 
 
 def render_mode_transition(draw, font_big, new_mode: str) -> None:
@@ -1414,6 +1424,67 @@ def compute_hardware_warning_text(esp32_diag: dict, commissioned_roms=()) -> str
     if bus["state"] in ("DEGRADED", "UNAVAILABLE"):
         return "SENSOR BUS"
     return None
+
+
+def _ups_block(status, stale: bool):
+    """status.json's "ups" block (piratebox_ups.py, 2026-12-03), or None
+    if stale/absent - absent means the helper isn't installed, which
+    must leave every page exactly as it was before UPS support."""
+    if stale or not isinstance(status, dict):
+        return None
+    ups = status.get("ups")
+    return ups if isinstance(ups, dict) else None
+
+
+def compute_ups_warning_text(status, stale: bool) -> str:
+    """<=20-char warning for the existing hardware-warning channel, or
+    None. Only piratebox_ups.py's DEBOUNCED alert level ever produces
+    one, so a momentary voltage sag can't flash a battery warning.
+    Running on battery by itself is information, not a warning - it's
+    shown on the Health page line and the glance page instead."""
+    ups = _ups_block(status, stale)
+    level = (ups.get("alert") or {}).get("level") if ups else None
+    if level == "critical":
+        return "BATTERY CRITICAL"
+    if level == "low":
+        return "BATTERY LOW"
+    return None
+
+
+def format_ups_line(status, stale: bool) -> str:
+    """One <=21-char Health-page line, e.g. "UPS 3.91V ~78% ON BAT".
+    "~" marks the percentage as an estimate. None when no UPS block
+    exists at all (page unchanged); "UPS: NO DATA" when the helper is
+    installed but the battery monitor isn't answering - honest, never
+    a stale or invented number."""
+    ups = _ups_block(status, stale)
+    if ups is None:
+        return None
+    voltage = (ups.get("measured") or {}).get("battery_voltage_v")
+    if ups.get("monitor") not in ("AVAILABLE", "DEGRADED") or not isinstance(voltage, (int, float)):
+        return "UPS: NO DATA"
+    pct = (ups.get("estimated") or {}).get("percent")
+    tag = {"charging": "CHG", "idle": "EXT", "discharging": "ON BAT"}.get((ups.get("inferred") or {}).get("flow"))
+    text = f"UPS {voltage:.2f}V"
+    if isinstance(pct, int):
+        text += f" ~{pct}%"
+    if tag:
+        text += f" {tag}"
+    return text
+
+
+def ups_glance_metrics(status, stale: bool) -> dict:
+    """The three ups_* keys piratebox_glance.py's "battery" page reads."""
+    ups = _ups_block(status, stale)
+    pct = (ups.get("estimated") or {}).get("percent") if ups else None
+    voltage = (ups.get("measured") or {}).get("battery_voltage_v") if ups else None
+    if not isinstance(pct, int) or not isinstance(voltage, (int, float)):
+        return {"ups_percent": None, "ups_on_battery": False, "ups_alert": None}
+    return {
+        "ups_percent": pct,
+        "ups_on_battery": (ups.get("inferred") or {}).get("power_source") == "battery",
+        "ups_alert": (ups.get("alert") or {}).get("level"),
+    }
 
 
 def compute_display_tier(mode: str, status, stale: bool, hardware_warning_text: str = None) -> str:
@@ -2107,6 +2178,11 @@ def main() -> int:
                 hardware_warning_text = compute_hardware_warning_text(esp32_diag, commissioned_roms)
             except Exception:  # noqa: BLE001 - a broken diagnostics call must never crash the display loop
                 hardware_warning_text = None
+
+        # A debounced battery alert outranks an ESP32/sensor-bus
+        # warning for the single warning slot - a draining battery is
+        # the more time-critical fact. Both are the same "warning" tier.
+        hardware_warning_text = compute_ups_warning_text(status, stale) or hardware_warning_text
 
         tier = compute_display_tier(mode, status, stale, hardware_warning_text)
 
