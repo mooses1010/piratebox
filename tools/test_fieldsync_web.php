@@ -148,6 +148,14 @@ t('situation page: escapes news', !str_contains((string) $out, '<img src=x'));
 t('situation page: news labelled unofficial', str_contains((string) $out, 'Not official emergency information'));
 t('situation page: every section present', substr_count((string) $out, 'class="sit-card') >= 5);
 
+// station observation without a temperature is still shown, honestly
+put("$root/state/data/nws_forecast.json", ['periods' => [], 'hourly' => [], 'observation' => ['at' => time() - 600, 'text' => 'Cloudy', 'temp_c' => null,
+    'dewpoint_c' => null, 'wind_kmh' => null, 'wind_dir' => null, 'gust_kmh' => null, 'humidity' => null, 'pressure_pa' => null, 'visibility_m' => 16090, 'station' => 'KTTD', 'station_name' => 'Troutdale']]);
+put("$root/run/status.json", ['updated_at' => time() - 5, 'phase' => 'complete', 'stats' => ['last_success_at' => time() - 300], 'providers' => ['nws_forecast' => ['name' => 'F', 'interval_min' => 60, 'last_success' => time() - 300]], 'location' => ['city' => 'T', 'timezone' => 'UTC']]);
+$out = shell_exec('cd ' . escapeshellarg(__DIR__ . '/../var/www/html/public/situation') . ' && PIRATEBOX_FS_TEST_ROOT=' . escapeshellarg($root) . ' php -d display_errors=1 index.php 2>&1');
+t('observation without temperature still shown', str_contains((string) $out, 'Cloudy') && str_contains((string) $out, 'did not report a temperature') && !str_contains((string) $out, 'No recent observation'));
+t('observation without temperature: no warnings', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', (string) $out));
+
 rmrf($root);
 @mkdir($root, 0700, true);
 $out = shell_exec('cd ' . escapeshellarg(__DIR__ . '/../var/www/html/public/situation') . ' && PIRATEBOX_FS_TEST_ROOT=' . escapeshellarg($root) . ' php -d display_errors=1 index.php 2>&1');

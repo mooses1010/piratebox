@@ -171,9 +171,10 @@ $alertsHtml = ob_get_clean();
             <section class="sit-card" aria-labelledby="now-h">
                 <div class="sit-card-head"><h2 id="now-h">Weather now</h2><span class="sit-official">Official &middot; NWS</span></div>
                 <?php $ob = $forecast['observation'] ?? null; ?>
-                <?php if ($ob && $ob['temp_c'] !== null): ?>
+                <?php $obHas = is_array($ob) && array_filter([$ob['temp_c'] ?? null, $ob['text'] ?? null, $ob['humidity'] ?? null, $ob['wind_kmh'] ?? null, $ob['visibility_m'] ?? null], static fn($v) => $v !== null && $v !== ''); ?>
+                <?php if ($obHas): ?>
                     <div class="sit-now">
-                        <span class="sit-now-temp"><?= $h($temp($ob['temp_c'], 'C')) ?></span>
+                        <span class="sit-now-temp"><?= ($ob['temp_c'] ?? null) !== null ? $h($temp($ob['temp_c'], 'C')) : '&ndash;' ?></span>
                         <span class="sit-now-text"><?= $h($ob['text'] ?: '') ?></span>
                     </div>
                     <dl class="sit-facts">
@@ -182,7 +183,7 @@ $alertsHtml = ob_get_clean();
                         <?php if ($ob['pressure_pa'] !== null): ?><dt>Pressure</dt><dd><?= number_format((float) $ob['pressure_pa'] / 100, 1) ?> hPa</dd><?php endif; ?>
                         <?php if ($ob['visibility_m'] !== null): ?><dt>Visibility</dt><dd><?= number_format((float) $ob['visibility_m'] / 1609, 1) ?> mi</dd><?php endif; ?>
                     </dl>
-                    <p class="muted sit-small">Observed <?= $h(piratebox_fs_time((int) $ob['at'], $tz)) ?> at <?= $h($ob['station_name'] ?: $ob['station']) ?></p>
+                    <p class="muted sit-small">Observed <?= $h(piratebox_fs_time((int) $ob['at'], $tz)) ?> at <?= $h(($ob['station_name'] ?? '') ?: ($ob['station'] ?? '')) ?><?= ($ob['temp_c'] ?? null) === null ? ' &middot; the station did not report a temperature' : '' ?><?= ($now - (int) $ob['at']) > 10800 ? ' &middot; <strong>' . $h(piratebox_fs_ago((int) $ob['at'], $now)) . '</strong>' : '' ?></p>
                 <?php elseif ($forecast): ?>
                     <p class="muted">No recent observation was available at the last sync.</p>
                 <?php else: ?>
