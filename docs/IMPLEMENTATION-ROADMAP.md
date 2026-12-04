@@ -70,6 +70,9 @@ design doc is):
 | **World Reference Map (universal)** | **IMPLEMENTED+DEPLOYED+LIVE-VERIFIED** | Was CANDIDATE for "no WAN path" - that blocker was about the Pi's isolated visitor AP, not this session's own `eth0` management uplink (confirmed live). Sourced Natural Earth public-domain data, built `world-reference-map.svg`, wired into `/utility/maps/` always-visible (Travel-Mode-immune), verified live 2026-09-02 (`1db5fab`) | none | REFERENCE-CONTENT-DESIGN.md §5, OPERATIONAL-DECISIONS.md "World Reference Map" |
 | Local Information | BLOCKED BY OPERATOR DATA | Stage 6/17; deliberately ships near-empty; framework complete, no code needed once data provided | operator supplies region/hospital/shelter/repeater data | Stage 6/17 |
 | Document Library | BLOCKED BY OPERATOR DATA | Stage 7; empty by design until operator adds documents | operator adds files | Stage 7 |
+| **Map Library (universal + national + regional)** | **IMPLEMENTED + DEPLOYED (2026-12-04)** | Operator's revised Maps direction: content, not engineering. Offline library of *existing* map images at `/utility/maps/library/` - world, continents, regions, most countries, territories, US states, Canada, Pacific Northwest/Oregon, mountains/rivers/lakes/oceans, time zones, historical. Sources: Perry-Castañeda Library (rights-filtered) + Wikimedia Commons (per-file licence check). Browse/search/zoom/download, per-map attribution. Images gitignored (re-downloadable), catalog in git. Counts/storage: OPERATIONAL-DECISIONS.md "Map Library" | Grow by raising `CAPS` in `tools/maplib/fetch.py` and adding `commons_sources.json` entries; add small resolvers for LoC/USGS/NASA/NOAA directly if gaps show. The paused generator (`tools/atlas/`) only for genuine gaps | MAP-LIBRARY-DESIGN.md |
+| Theme system (13 themes) | **IMPLEMENTED + DEPLOYED (2026-12-04)** | All 5 original themes kept; + Amethyst, Rose, Ocean, Daylight, High Contrast; specialty The Wired, Sakura, Field Station; grouped selector + `/themes.php` previews; reduced-motion respected | none | THEME-SYSTEM-DESIGN.md |
+| Homepage clock | **IMPLEMENTED + DEPLOYED (2026-12-04)** | Compact time/date in the homepage status line from the box's own clock (never the visitor's), expandable panel: local + UTC, timezone, clock confidence (NTP/RTC), link to Field Tools time | none | OPERATIONAL-DECISIONS.md "Homepage clock" |
 | Local/Regional Map Catalog | BLOCKED BY OPERATOR DATA | Stage 5; ready-to-use, empty by design | operator adds local map files | Stage 5, REFERENCE-CONTENT-DESIGN.md |
 | Computing &amp; Networking Reference (universal) | **IMPLEMENTED + DEPLOYED + LIVE-VERIFIED** | New 2026-09-02 (`/utility/computing/`, 10 entries) - see §3a discussion above for why this reverses an earlier "evaluated and rejected" call; live About page confirmed "INSTALLED (10)," computed live | none | new reference-packs.json entry `computing-universal` |
 | Global Offline Search | IMPLEMENTED+DEPLOYED+LIVE-VERIFIED | Stage 8/18; 134 indexed items as of 2026-09-02 (99 after Radio's depth expansion increment; +5 Maps entries, +1 first-aid doc, +1 watch/warning guide, +10 Computing entries, +1 ground-to-air-signals topic added since) | none | Stage 8/18 |
@@ -153,7 +156,10 @@ prose):
    instruction not to make mathematically misleading pattern claims.
    Roadmap item 5 (connector + antenna diagrams) is now fully closed,
    deployed, and live-verified - see `docs/CHECKPOINTS.md`.
-6. **Regional/State map layer** - genuinely useful next Maps increment
+6. ~~**Regional/State map layer**~~ - **superseded 2026-12-04 by the Map
+   Library** (every US state's PCL maps, Canada, Pacific Northwest/Oregon
+   spotlight; see the Map Library row). Original note kept below.
+   Genuinely useful next Maps increment
    (the pipeline now trivially extends to a single state via the same
    Admin 1 dataset already fetched), but the *which state(s)* question
    is an operator scope decision (this device has no configured "home"

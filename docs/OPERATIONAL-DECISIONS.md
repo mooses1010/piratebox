@@ -6,6 +6,46 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Theme system expansion: 13 themes, specialty identities, previews page (2026-12-04)
+
+Recovered after a disconnected session. The theme work had been
+committed (`c8d0982`); the clock was complete but uncommitted and was
+committed on recovery (`e4f4f83`).
+
+**Themes** (full design: `docs/THEME-SYSTEM-DESIGN.md`): all five original
+themes and the `piratebox_theme` key unchanged. New solid themes Amethyst
+(deep violet, lilac accent) and Rose (dark rose, blush accent), plus Ocean,
+Daylight and High Contrast. Specialty themes are distinct identities, not
+recolours, built from new structure tokens (fonts, heading case/spacing,
+radii, shadow, page texture): **The Wired** (original late-90s network
+terminal mood inspired by *Serial Experiments Lain* - no series artwork,
+text or logos; lowercase bracketed monospace headings, static CRT
+scanlines, faint grid, accent corner brackets, a telephone-pole-and-wire
+horizon in original inline SVG, a blinking cursor), **Sakura** (blush
+gradient, cream panels, serif headings, 16 px rounded panels, pill
+controls, optional drifting petals) and **Field Station** (olive/amber
+expedition kit, riveted plates, contour texture). Grouped selector plus a
+`/themes.php` previews page; animations off under
+`prefers-reduced-motion` or the local motion preference. Offline only: no
+fonts/CDNs/images (test-enforced, 264 assertions incl. WCAG contrast).
+
+## Homepage clock (2026-12-04)
+
+A compact `<details>` clock in the homepage status line: time, zone
+abbreviation, short date; expands to local + UTC time, long date, IANA
+timezone and offset, a clock-confidence verdict from the existing
+time-source status (NTP synced / kept by RTC / unverified / not
+reporting, never claiming more than the status shows), and a link to
+Field Tools' time page. The time is **the PirateBox's own clock**: the
+server renders its reading and the browser only advances it by elapsed
+seconds, so a visitor's wrong phone clock never changes what's shown.
+Timezone: php.ini `date.timezone`, else `/etc/localtime`, else
+`/etc/timezone`, else UTC (PHP's own default is UTC on this box while the
+Pi is set to America/Los_Angeles). Works with JavaScript off. Recovery
+fixes: the JS block had been inserted inside the power indicator's
+comment (moved), and the UTC date now ticks too. Tests:
+`tools/test_home_clock.php` (34).
+
 ## Low-battery shutdown validation: test-shutdown passed, enable deferred; ESP32 get_info retry (2026-12-04, ~00:05)
 
 **What:** ran `docs/POWER-UPS-DESIGN.md` §13a steps 3-4 with the
