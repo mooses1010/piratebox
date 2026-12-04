@@ -2263,10 +2263,12 @@ def main() -> int:
             oled_contrast = new_contrast
 
         silly_enabled = read_silly_enabled()
-        fs_view, fs_takeover = None, False
+        fs_view, fs_takeover, fs_ctx = None, False, {}
         if piratebox_fieldsync_oled is not None:
             try:
-                fs_view = piratebox_fieldsync_oled.view(piratebox_fieldsync_oled.read_status(now=now), now)
+                fs_st = piratebox_fieldsync_oled.read_status(now=now)
+                fs_ctx = piratebox_fieldsync_oled.progression_context(fs_st) if fs_st else {}
+                fs_view = piratebox_fieldsync_oled.view(fs_st, now)
                 fs_takeover = fs_tracker.update(fs_view, now)
             except Exception as exc:  # noqa: BLE001 - optional page, never fatal
                 log.warning("FieldSync view failed (%s) - continuing without it.", exc)
@@ -2339,6 +2341,7 @@ def main() -> int:
                     "silly_enabled": silly_enabled, "external_radio": external_radio,
                     "wake_count_today": wake_count_today,
                     "hardware": progression.read_hardware_signals(),
+                    "fieldsync": fs_ctx,
                 }
                 p_result = progression.observe_tick(progression_state, p_ctx)
                 if p_result["leveled_up"]:

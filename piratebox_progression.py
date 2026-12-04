@@ -445,6 +445,14 @@ ACHIEVEMENTS = {
                         "Every one of its commissioned temperature probes checked in healthy at the same moment.",
                         lambda s, c: s["stats"]["ds18b20_full_bus_confirmed"]),
 
+    # --- FieldSync (2026-12-04): counts only, nothing about which networks ---
+    "fieldsync_first": _mk("Word from Shore", 60, False,
+                        "Took on its first full load of fresh news and forecasts while tied up to a wired connection.",
+                        lambda s, c: (c.get("fieldsync") or {}).get("sessions_complete", 0) >= 1),
+    "fieldsync_10":  _mk("Regular Supply Runs", 120, False,
+                        "Completed ten full information resupplies over its life.",
+                        lambda s, c: (c.get("fieldsync") or {}).get("sessions_complete", 0) >= 10),
+
     # --- Meta ---
     "collector_10": _mk("Collector", 150, False,
                         "Amassed a solid handful of achievements along the way.",
