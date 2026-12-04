@@ -19,7 +19,7 @@
 var PIRATEBOX_THEMES = [
     'default', 'pirate', 'lowlight',
     'amethyst', 'rose', 'ocean', 'daylight', 'contrast',
-    'terminal', 'amber', 'wired', 'sakura', 'fieldstation'
+    'terminal', 'amber', 'wired', 'sakura', 'nightsakura', 'fieldstation', 'mariner', 'neotokyo', 'cascadia', 'magi'
 ];
 // Separate, equally local preference (2026-12-04): "off" stops theme
 // animations (e.g. Sakura's drifting petals). prefers-reduced-motion

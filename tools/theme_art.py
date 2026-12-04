@@ -237,9 +237,10 @@ def cascadia_fir_icon():
 
 # ---------------------------------------------------------------- MAGI
 def magi_hex_texture():
-    # pointy-top hex lattice, 56 x 96.99 tile
+    # pointy-top hex lattice: one hex plus the shared vertical edge below it
+    # tiles seamlessly at 56 x 97 (r = 32.33: width sqrt(3) r, height 3 r)
     return (SVG + "width='56' height='97' viewBox='0 0 56 97'>"
-            "<path d='M28 0L56 16.17V48.5L28 64.67L0 48.5V16.17Z M28 64.67V97 M0 97V80.83 M56 97V80.83 M0 80.83L0 80.83' "
+            "<path d='M28 0L56 16.17V48.5L28 64.67L0 48.5V16.17Z M28 64.67V97' "
             "fill='none' stroke='#ff8a1f' stroke-opacity='.05' stroke-width='1'/></svg>")
 
 
