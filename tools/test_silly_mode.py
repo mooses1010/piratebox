@@ -184,6 +184,59 @@ class ComputeHardwareWarningTextTests(unittest.TestCase):
         self.assertIsNone(oled.compute_hardware_warning_text(diag, set()))
 
 
+def _ups_status(level="normal", flow="discharging", source="battery", pct=78, voltage=3.91, monitor="AVAILABLE"):
+    return {
+        "services": {"hostapd": True}, "power": {"undervoltage_now": False},
+        "ups": {"monitor": monitor, "measured": {"battery_voltage_v": voltage},
+                "estimated": {"percent": pct}, "inferred": {"flow": flow, "power_source": source},
+                "alert": {"level": level}},
+    }
+
+
+class UpsOledTests(unittest.TestCase):
+    """UPS HAT (D) (2026-12-03) - status.json "ups" block -> OLED."""
+
+    def test_no_ups_block_leaves_everything_unchanged(self):
+        status = {"services": {"hostapd": True}, "power": {}}
+        self.assertIsNone(oled.format_ups_line(status, False))
+        self.assertIsNone(oled.compute_ups_warning_text(status, False))
+        self.assertIsNone(oled.ups_glance_metrics(status, False)["ups_percent"])
+
+    def test_stale_status_shows_nothing(self):
+        self.assertIsNone(oled.format_ups_line(_ups_status(), True))
+        self.assertIsNone(oled.compute_ups_warning_text(_ups_status("critical"), True))
+
+    def test_line_formats(self):
+        self.assertEqual(oled.format_ups_line(_ups_status(), False), "UPS 3.91V ~78% ON BAT")
+        self.assertEqual(oled.format_ups_line(_ups_status(flow="charging", source="external"), False), "UPS 3.91V ~78% CHG")
+        self.assertEqual(oled.format_ups_line(_ups_status(flow="idle", source="external"), False), "UPS 3.91V ~78% EXT")
+
+    def test_unavailable_monitor_is_honest(self):
+        status = {"ups": {"monitor": "UNAVAILABLE", "measured": None}}
+        self.assertEqual(oled.format_ups_line(status, False), "UPS: NO DATA")
+
+    def test_line_fits_width_limit(self):
+        line = oled.format_ups_line(_ups_status(pct=100, voltage=4.188), False)
+        self.assertLessEqual(len(line), 22)
+
+    def test_only_debounced_alert_warns(self):
+        self.assertIsNone(oled.compute_ups_warning_text(_ups_status("normal", voltage=3.1), False))
+        self.assertEqual(oled.compute_ups_warning_text(_ups_status("low"), False), "BATTERY LOW")
+        self.assertEqual(oled.compute_ups_warning_text(_ups_status("critical"), False), "BATTERY CRITICAL")
+
+    def test_battery_alert_reaches_warning_tier(self):
+        status = _ups_status("low")
+        self.assertEqual(oled.compute_display_tier("normal", status, False, oled.compute_ups_warning_text(status, False)), "warning")
+
+    def test_on_battery_alone_is_not_a_warning(self):
+        status = _ups_status("normal")
+        self.assertEqual(oled.compute_display_tier("normal", status, False, oled.compute_ups_warning_text(status, False)), "ok")
+
+    def test_glance_metrics(self):
+        self.assertEqual(oled.ups_glance_metrics(_ups_status("low"), False),
+                         {"ups_percent": 78, "ups_on_battery": True, "ups_alert": "low"})
+
+
 class SillyEnabledFileTests(unittest.TestCase):
     """Mirrors read_mode()'s own fail-safe discipline: anything other
     than exactly 'on' is off, including missing/garbage/wrong-case."""

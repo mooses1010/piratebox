@@ -70,7 +70,7 @@ it is.**
 | Momentary buttons, GPIO22/23/24/27 | Operational | OWNED / INCOMING | Integrated (planned) |
 | OLED (SSD1306 0.96" 128x64) | Operational | **INSTALLED, CURRENT SCOPE** (2026-09-03) | Integrated |
 | Undervoltage / power-quality monitoring (software, `vcgencmd`) | Operational | INSTALLED, CURRENT SCOPE | Integrated (software) |
-| UPS/battery hardware | Operational | CANDIDATE (requirements only) | Integrated (if adopted) |
+| UPS/battery hardware | Operational | **INSTALLED 2026-12-03: Waveshare UPS HAT (D), 2x Samsung 53G 21700 in parallel. Read-only monitoring implemented (`piratebox_ups.py`, admin `ups_battery` row); battery monitor (INA219 0x43) not yet answering on I2C - physical check pending.** See `docs/POWER-UPS-DESIGN.md` §5-§10 | Integrated |
 | RTC (DS3231) | Operational | **BATTERY-BACKED, VALIDATED (2026-09-07)** - a genuine total-power-loss test passed: the kernel's own boot log reported a real, current time read directly from the RTC (not its factory default), confirmed by a direct hardware read minutes later. Earlier failed first test (CR2032 installed upside down, since corrected) preserved as history - see `docs/RTC-TIME-READINESS-DESIGN.md` §§9-12 | Integrated |
 | Self-awareness / capability-state model (software) | Operational | INSTALLED, CURRENT SCOPE | Integrated (software) |
 | About This PirateBox page (software) | Operational | INSTALLED, CURRENT SCOPE | Integrated (software) |

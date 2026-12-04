@@ -626,11 +626,24 @@ class SchedulerTests(unittest.TestCase):
         commissioned yet - the whole registry today should be exactly
         the documented baseline set, nothing invented ahead of real
         sensor data. A future round adding a real page updates this
-        expected set deliberately; it must never grow silently."""
+        expected set deliberately; it must never grow silently.
+        "battery" (2026-12-03): UPS HAT (D) physically installed; the
+        page stays ineligible until a real reading exists (see
+        test_battery_page_needs_a_real_reading)."""
         self.assertEqual(
             set(gl.GLANCE_PAGES.keys()),
-            {"cpu", "ram", "disk", "clients", "uptime", "time", "power_warning", "ambient", "probe"},
+            {"cpu", "ram", "disk", "clients", "uptime", "time", "power_warning", "ambient", "probe", "battery"},
         )
+
+    def test_battery_page_needs_a_real_reading(self):
+        m = dict(HEALTHY_METRICS)
+        m["ups_percent"] = None
+        rng = random.Random(31)
+        seen = {gl.select_glance_page(m, rng, None, {}, 1000.0 + i) for i in range(300)}
+        self.assertNotIn("battery", seen)
+        m.update(ups_percent=55, ups_on_battery=True, ups_alert="normal")
+        seen = {gl.select_glance_page(m, rng, None, {}, 2000.0 + i) for i in range(300)}
+        self.assertIn("battery", seen)
 
     def test_empty_pool_returns_none_not_a_crash(self):
         # Simulate an all-ineligible registry with a wholly SEPARATE
@@ -667,7 +680,7 @@ class PreviewOrderTests(unittest.TestCase):
         self.assertNotIn("power_warning", gl.GLANCE_PREVIEW_ORDER)
 
     def test_preview_order_covers_every_baseline_page(self):
-        self.assertEqual(set(gl.GLANCE_PREVIEW_ORDER), {"cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "probe"})
+        self.assertEqual(set(gl.GLANCE_PREVIEW_ORDER), {"cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "probe", "battery"})
 
 
 class ProgressionIsolationTests(unittest.TestCase):

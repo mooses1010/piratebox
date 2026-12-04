@@ -32,6 +32,7 @@ declare(strict_types=1);
 // includes/esp32_supervisor.php).
 
 require_once __DIR__ . '/esp32_supervisor.php';
+require_once __DIR__ . '/ups.php';
 
 if (!defined('PIRATEBOX_HISTORY_DIR')) {
     define('PIRATEBOX_HISTORY_DIR', '/var/lib/piratebox-history');
@@ -237,16 +238,32 @@ if (!function_exists('piratebox_history_catalog')) {
      * @return array{
      *   ambient_light: ?array{signal_id: string, current_state: string},
      *   esp32_temp: ?array{signal_id: string, current_state: string},
-     *   probes: array<string, array{signal_id: string, label: string, current_state: string}>
+     *   probes: array<string, array{signal_id: string, label: string, current_state: string}>,
+     *   ups_voltage: ?array{signal_id: string, current_state: string},
+     *   ups_current: ?array{signal_id: string, current_state: string}
      * }
+     *
+     * UPS groups (2026-12-03) come from status.json, not the ESP32
+     * export, so they're decided first and independently: a UPS chart
+     * appears once real history exists for it (the history file is
+     * present), never before - same "no fake charts" rule.
      */
-    function piratebox_history_catalog(?array $export = null): array
+    function piratebox_history_catalog(?array $export = null, ?array $ups = null, ?string $historyDir = null): array
     {
         $export = $export ?? piratebox_get_esp32_public();
         $decoded = $export['data'];
         $status = piratebox_get_esp32_supervisor_status($export);
 
-        $catalog = ['ambient_light' => null, 'esp32_temp' => null, 'probes' => []];
+        $catalog = ['ambient_light' => null, 'esp32_temp' => null, 'probes' => [], 'ups_voltage' => null, 'ups_current' => null];
+
+        $ups = $ups ?? piratebox_get_ups_status();
+        $dir = $historyDir ?? PIRATEBOX_HISTORY_DIR;
+        foreach (['ups_voltage' => 'ups_battery_voltage', 'ups_current' => 'ups_battery_current'] as $group => $signalId) {
+            if (is_file($dir . '/' . $signalId . '.json')) {
+                $catalog[$group] = ['signal_id' => $signalId, 'current_state' => $ups['state']];
+            }
+        }
+
         if ($decoded === []) {
             return $catalog;
         }

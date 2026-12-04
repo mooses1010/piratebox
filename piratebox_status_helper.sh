@@ -419,6 +419,22 @@ ADMIN_HTPASSWD_FILE="/etc/nginx/.piratebox_admin_htpasswd"
 admin_auth_configured=false
 if [ -s "$ADMIN_HTPASSWD_FILE" ]; then admin_auth_configured=true; fi
 
+# --- UPS HAT (D) battery telemetry (docs/POWER-UPS-DESIGN.md §5-§9) ---
+# piratebox_ups.py is the one module that reads the HAT's INA219 (read-
+# only, no register writes); it prints one JSON object - always, even
+# on failure - and records its own debounced power events. Anything
+# that isn't a single complete object (helper missing, interpreter
+# error, killed by the timeout) publishes null instead, so a UPS
+# problem can never corrupt status.json or delay the rest of it.
+UPS_HELPER="/usr/local/bin/piratebox_ups.py"
+ups_json=null
+if [ -f "$UPS_HELPER" ]; then
+    ups_candidate=$(timeout 10 python3 "$UPS_HELPER" --status 2>/dev/null || true)
+    if [[ "$ups_candidate" == \{*\} ]]; then
+        ups_json="$ups_candidate"
+    fi
+fi
+
 cat > "$TMP_FILE" <<EOF
 {
   "generated_at": $(date +%s),
@@ -434,6 +450,7 @@ cat > "$TMP_FILE" <<EOF
     "undervoltage_now": $undervoltage_now,
     "undervoltage_since_boot": $undervoltage_since_boot
   },
+  "ups": $ups_json,
   "connections": {
     "current_hour_start": $scratch_hour,
     "current_hour_count": $scratch_count,

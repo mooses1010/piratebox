@@ -10,6 +10,7 @@ require_once __DIR__ . '/../../includes/capability_state.php';
 require_once __DIR__ . '/../../includes/device_memory.php';
 require_once __DIR__ . '/../../includes/hardware_wiring.php';
 require_once __DIR__ . '/../../includes/temp_unit.php';
+require_once __DIR__ . '/../../includes/ups.php';
 
 // PirateBox admin/status page - Phase 4.
 //
@@ -315,6 +316,7 @@ $currentTempUnit = piratebox_get_temp_unit();
 // header for why this reads through piratebox_get_helper_status()
 // rather than any new direct hardware access.
 $capabilities = piratebox_get_capability_state();
+$ups = piratebox_get_ups_status();
 $operationalState = piratebox_get_operational_state();
 
 // Self-describing device (docs/ARCHITECTURE.md §17): physical wiring
@@ -430,6 +432,39 @@ $connStats = piratebox_get_connection_stats();
         <p style="text-align:center;" class="muted">Under-voltage occurred at least once since boot (not currently active).</p>
     <?php endif; ?>
 
+    <h2>Battery <span class="section-tag">UPS HAT (D)</span></h2>
+    <?php if ($ups['voltage_v'] === null): ?>
+        <p style="text-align:center;" class="<?= $ups['state'] === 'UNKNOWN' ? 'muted' : 'status-bad' ?>">No battery reading (<?= htmlspecialchars($ups['state']) ?>)<?= $ups['reason'] !== null ? ' - ' . htmlspecialchars($ups['reason']) : '' ?>. Nothing is estimated in its place. See docs/POWER-UPS-DESIGN.md §10.</p>
+    <?php else: ?>
+        <div class="stat-grid">
+            <div class="stat-card">
+                <span class="stat-label">Battery voltage</span>
+                <span class="stat-value <?= in_array($ups['alert'], ['low', 'critical'], true) ? 'status-bad' : '' ?>"><?= number_format($ups['voltage_v'], 2) ?> V</span>
+                <span class="stat-sub">measured<?= $ups['alert'] !== null && $ups['alert'] !== 'normal' ? ' - ' . htmlspecialchars(strtoupper($ups['alert'])) . ' (debounced)' : '' ?></span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Charge</span>
+                <span class="stat-value"><?= $ups['percent_estimate'] !== null ? '~' . (int) $ups['percent_estimate'] . '%' : '?' ?></span>
+                <span class="stat-sub">estimate from voltage - reads high while charging, low under load</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Power source</span>
+                <span class="stat-value <?= $ups['flow'] === 'discharging' ? 'status-bad' : '' ?>"><?= htmlspecialchars(piratebox_ups_flow_label($ups['flow'])) ?></span>
+                <span class="stat-sub">inferred from current direction (the HAT exposes no power-present signal)</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Battery current / power</span>
+                <span class="stat-value"><?= $ups['current_a'] !== null ? sprintf('%+.2f A', $ups['current_a']) . ($ups['power_w'] !== null ? ' / ' . number_format($ups['power_w'], 1) . ' W' : '') : '?' ?></span>
+                <span class="stat-sub">derived from shunt; + = charging<?= $ups['calibration_verified'] ? '' : ' - <strong>scale unverified</strong> until the on-battery check' ?></span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Runtime</span>
+                <span class="stat-value"><?= $ups['runtime_hours_estimate'] !== null ? '~' . number_format($ups['runtime_hours_estimate'], 1) . ' h' : '-' ?></span>
+                <span class="stat-sub"><?= $ups['runtime_basis'] !== null ? htmlspecialchars($ups['runtime_basis']) : 'only estimated while on battery' ?></span>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <p style="text-align:center;" class="muted">
         <?= $versionLine !== null ? 'Version: ' . htmlspecialchars($versionLine) : 'Version: unknown (no includes/VERSION file - see README)' ?>
     </p>
@@ -523,7 +558,26 @@ $connStats = piratebox_get_connection_stats();
         <?php if ($reviewBoundary === null): ?>
             <p class="muted" style="text-align:center;">Never marked reviewed - the totals above already show everything on record.</p>
         <?php else: ?>
-            <p class="muted" style="text-align:center;">Since <?= htmlspecialchars(date('Y-m-d H:i', $reviewBoundary)) ?>: <strong><?= (int) $memorySince['boots_since'] ?></strong> boot(s), <strong class="<?= ($memorySince['undervoltage_events_since'] ?? 0) > 0 ? 'status-bad' : '' ?>"><?= (int) $memorySince['undervoltage_events_since'] ?></strong> undervoltage event(s).</p>
+            <p class="muted" style="text-align:center;">Since <?= htmlspecialchars(date('Y-m-d H:i', $reviewBoundary)) ?>: <strong><?= (int) $memorySince['boots_since'] ?></strong> boot(s), <strong class="<?= ($memorySince['undervoltage_events_since'] ?? 0) > 0 ? 'status-bad' : '' ?>"><?= (int) $memorySince['undervoltage_events_since'] ?></strong> undervoltage event(s), <strong><?= count($memorySince['power_events_since'] ?? []) ?></strong> UPS power event(s).</p>
+        <?php endif; ?>
+        <?php
+        $powerEventLabels = [
+            'on_battery' => 'Switched to battery',
+            'external_power_restored' => 'External power restored',
+            'battery_low' => 'Battery LOW warning',
+            'battery_critical' => 'Battery CRITICAL warning',
+            'ups_monitor_lost' => 'Battery monitor stopped answering',
+            'ups_monitor_restored' => 'Battery monitor answering again',
+        ];
+        $recentPowerEvents = array_slice(array_reverse($deviceMemory['power_events_recent'] ?? []), 0, 10);
+        ?>
+        <?php if ($recentPowerEvents !== []): ?>
+            <h3 style="text-align:center;">Recent UPS power events</h3>
+            <ul class="muted" style="max-width:32rem;margin:0 auto;">
+                <?php foreach ($recentPowerEvents as $e): ?>
+                    <li><?= htmlspecialchars(date('Y-m-d H:i', $e['t'])) ?> - <?= htmlspecialchars($powerEventLabels[$e['type']] ?? $e['type']) ?></li>
+                <?php endforeach; ?>
+            </ul>
         <?php endif; ?>
         <form method="post" class="admin-action-form" style="max-width:none;">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">

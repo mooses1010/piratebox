@@ -238,6 +238,15 @@ cs_assert_eq(
 cs_assert_eq('ap_network.detail.provider is present on the live capability entry', isset($caps['ap_network']['detail']['provider']['state']), true);
 cs_assert_eq('ap_network.detail.provider.state is always one of the real vocabulary values, live', in_array($caps['ap_network']['detail']['provider']['state'], ['AVAILABLE', 'DEGRADED', 'UNKNOWN'], true), true);
 
+// --- UPS battery row (2026-12-03) -----------------------------------------
+$capsNow = piratebox_get_capability_state();
+cs_assert_eq('ups_battery row present', isset($capsNow['ups_battery']), true);
+cs_assert_eq('ups_battery is operational, never core', $capsNow['ups_battery']['layer'] ?? null, 'operational');
+cs_assert_eq('ups_battery never NOT_INSTALLED (HAT is physically installed)', ($capsNow['ups_battery']['state'] ?? null) !== 'NOT_INSTALLED', true);
+foreach (['DEGRADED', 'UNAVAILABLE', 'UNKNOWN'] as $st) {
+    cs_assert_eq("ups_battery diagnosis for $st", is_string(piratebox_diagnose_capability('ups_battery', ['state' => $st])), true);
+}
+
 echo "Capability state tests: $passCount passed, " . count($failures) . " failed.\n";
 if ($failures) {
     echo "\nFAILURES:\n";
