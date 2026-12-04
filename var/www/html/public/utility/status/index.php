@@ -105,6 +105,7 @@ $rows = [
     ['CPU temperature', $cpuTempC !== null ? round(piratebox_convert_temp_c($cpuTempC, $currentTempUnit), 1) . ' ' . $currentTempUnit : 'unknown'],
     ['CPU load (1/5/15 min)', ($load1 !== null && $load5 !== null && $load15 !== null) ? "$load1 / $load5 / $load15" : 'unknown'],
     ['Battery (UPS)', piratebox_ups_summary($ups)],
+    ['Low-battery shutdown', piratebox_autoshutdown_label($ups['autoshutdown'])],
     ['Wi-Fi clients connected', ($helperStatus && !$helperStale) ? (string) (int) $helperStatus['wifi_clients'] : 'unknown (status helper not reporting)'],
     ['Wi-Fi connection events (last 24h)', $connStats !== null ? (string) $connStats['last_24h'] : 'unknown (status helper not reporting)'],
     ['Peak simultaneous Wi-Fi clients (last 24h)', $connStats !== null ? (string) $connStats['peak_24h'] : 'unknown (status helper not reporting)'],
@@ -138,6 +139,12 @@ if (in_array($format, ['txt', 'json', 'csv'], true)) {
             'calibration_verified' => $ups['calibration_verified'],
             'runtime_hours_estimate' => $ups['runtime_hours_estimate'],
             'alert' => $ups['alert'],
+            'autoshutdown' => [
+                'mode' => $ups['autoshutdown']['mode'],
+                'state' => $ups['autoshutdown']['state'],
+                'dry_run' => $ups['autoshutdown']['dry_run'],
+                'threshold_v' => $ups['autoshutdown']['threshold_v'],
+            ],
         ];
         echo json_encode(['generated_at' => $generatedAtNow, 'stats' => $rows, 'services' => $servicesOut, 'ups' => $upsOut], JSON_PRETTY_PRINT);
         exit;

@@ -435,6 +435,7 @@ $connStats = piratebox_get_connection_stats();
     <h2>Battery <span class="section-tag">UPS HAT (D)</span></h2>
     <?php if ($ups['voltage_v'] === null): ?>
         <p style="text-align:center;" class="<?= $ups['state'] === 'UNKNOWN' ? 'muted' : 'status-bad' ?>">No battery reading (<?= htmlspecialchars($ups['state']) ?>)<?= $ups['reason'] !== null ? ' - ' . htmlspecialchars($ups['reason']) : '' ?>. Nothing is estimated in its place. See docs/POWER-UPS-DESIGN.md §10.</p>
+        <p style="text-align:center;" class="<?= in_array($ups['autoshutdown']['state'], ['disabled', 'unknown'], true) ? 'muted' : 'status-bad' ?>">Low-battery shutdown: <?= htmlspecialchars(piratebox_autoshutdown_label($ups['autoshutdown'])) ?> - missing data is never treated as an empty battery.</p>
     <?php else: ?>
         <div class="stat-grid">
             <div class="stat-card">
@@ -456,6 +457,12 @@ $connStats = piratebox_get_connection_stats();
                 <span class="stat-label">Battery current / power</span>
                 <span class="stat-value"><?= $ups['current_a'] !== null ? sprintf('%+.2f A', $ups['current_a']) . ($ups['power_w'] !== null ? ' / ' . number_format($ups['power_w'], 1) . ' W' : '') : '?' ?></span>
                 <span class="stat-sub">derived from shunt; + = charging<?= $ups['calibration_verified'] ? '' : ' - <strong>scale unverified</strong> until the on-battery check' ?></span>
+            </div>
+            <?php $auto = $ups['autoshutdown']; ?>
+            <div class="stat-card">
+                <span class="stat-label">Low-battery shutdown</span>
+                <span class="stat-value <?= in_array($auto['state'], ['pending', 'triggered', 'no_data', 'error'], true) ? 'status-bad' : ($auto['state'] === 'armed' || $auto['state'] === 'monitoring' ? 'status-ok' : '') ?>"><?= htmlspecialchars(strtoupper(str_replace('_', ' ', $auto['state']))) ?><?= $auto['dry_run'] ? ' (DRY RUN)' : '' ?></span>
+                <span class="stat-sub"><?= htmlspecialchars(piratebox_autoshutdown_label($auto)) ?><?php if ($auto['threshold_v'] !== null): ?> - clean poweroff below <?= number_format($auto['threshold_v'], 2) ?> V sustained ~2 min (or <?= number_format((float) $auto['floor_v'], 2) ?> V twice)<?php endif; ?><?= $auto['note'] !== null ? ' - ' . htmlspecialchars($auto['note']) : '' ?><?= $auto['config_error'] !== null ? ' - <strong>config: ' . htmlspecialchars($auto['config_error']) . '</strong>' : '' ?>. Mode: <code>sudo set_piratebox_ups_autoshutdown.sh</code></span>
             </div>
             <div class="stat-card">
                 <span class="stat-label">Runtime</span>
@@ -568,6 +575,13 @@ $connStats = piratebox_get_connection_stats();
             'battery_critical' => 'Battery CRITICAL warning',
             'ups_monitor_lost' => 'Battery monitor stopped answering',
             'ups_monitor_restored' => 'Battery monitor answering again',
+            'autoshutdown_pending' => 'Low battery - automatic shutdown pending',
+            'autoshutdown_cancelled' => 'Automatic shutdown cancelled (voltage recovered / charging / data gap)',
+            'autoshutdown_triggered' => 'AUTOMATIC SHUTDOWN - low battery',
+            'autoshutdown_retry' => 'Automatic shutdown retried (still running after 10 min)',
+            'autoshutdown_poweroff_failed' => 'Automatic shutdown request FAILED',
+            'autoshutdown_dry_run' => 'Dry run: would have shut down now',
+            'autoshutdown_test' => 'Operator test shutdown',
         ];
         $recentPowerEvents = array_slice(array_reverse($deviceMemory['power_events_recent'] ?? []), 0, 10);
         ?>
@@ -575,7 +589,7 @@ $connStats = piratebox_get_connection_stats();
             <h3 style="text-align:center;">Recent UPS power events</h3>
             <ul class="muted" style="max-width:32rem;margin:0 auto;">
                 <?php foreach ($recentPowerEvents as $e): ?>
-                    <li><?= htmlspecialchars(date('Y-m-d H:i', $e['t'])) ?> - <?= htmlspecialchars($powerEventLabels[$e['type']] ?? $e['type']) ?></li>
+                    <li><?= htmlspecialchars(date('Y-m-d H:i', $e['t'])) ?> - <?= htmlspecialchars($powerEventLabels[$e['type']] ?? $e['type']) ?><?= isset($e['v']) ? ' (' . number_format($e['v'], 2) . ' V)' : '' ?></li>
                 <?php endforeach; ?>
             </ul>
         <?php endif; ?>

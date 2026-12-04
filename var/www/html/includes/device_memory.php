@@ -71,7 +71,12 @@ if (!function_exists('piratebox_parse_device_memory')) {
         $powerEvents = [];
         foreach (is_array($decoded['power_events'] ?? null) ? $decoded['power_events'] : [] as $e) {
             if (is_array($e) && is_int($e['t'] ?? null) && is_string($e['type'] ?? null)) {
-                $powerEvents[] = ['t' => $e['t'], 'type' => $e['type']];
+                $entry = ['t' => $e['t'], 'type' => $e['type']];
+                // Autoshutdown events carry the battery voltage that drove them.
+                if (is_int($e['v'] ?? null) || is_float($e['v'] ?? null)) {
+                    $entry['v'] = (float) $e['v'];
+                }
+                $powerEvents[] = $entry;
             }
         }
 

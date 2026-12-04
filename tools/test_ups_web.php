@@ -86,6 +86,29 @@ ups_assert_eq('flow label: idle', piratebox_ups_flow_label('idle'), 'External po
 ups_assert_eq('flow label: null', piratebox_ups_flow_label(null), 'Unknown');
 
 echo "\n";
+// --- autoshutdown block (2026-12-03) ---------------------------------------
+
+$noAuto = piratebox_parse_ups_block(ups_block(), true);
+ups_assert_eq('old helper: autoshutdown unpublished', $noAuto['autoshutdown']['published'], false);
+ups_assert_eq('old helper: label says unknown', piratebox_autoshutdown_label($noAuto['autoshutdown']), 'Status unknown (protection not reporting)');
+$withAuto = piratebox_parse_ups_block(ups_block(['autoshutdown' => [
+    'mode' => 'enabled', 'state' => 'pending', 'dry_run' => false, 'threshold_v' => 3.4, 'floor_v' => 3.25,
+    'pending_since' => 990, 'note' => null, 'config_error' => null,
+]]), true);
+ups_assert_eq('autoshutdown state carried', $withAuto['autoshutdown']['state'], 'pending');
+ups_assert_eq('autoshutdown threshold carried', $withAuto['autoshutdown']['threshold_v'], 3.4);
+ups_assert_eq('pending label', piratebox_autoshutdown_label($withAuto['autoshutdown']), 'Low battery - shutdown pending');
+$bogus = piratebox_parse_autoshutdown_block(['mode' => 'on', 'state' => '<script>', 'dry_run' => 'yes']);
+ups_assert_eq('unknown mode normalised', $bogus['mode'], 'unknown');
+ups_assert_eq('unknown state normalised', $bogus['state'], 'unknown');
+ups_assert_eq('dry_run must be a real boolean', $bogus['dry_run'], false);
+$dry = piratebox_parse_autoshutdown_block(['mode' => 'dry-run', 'state' => 'triggered', 'dry_run' => true, 'trigger_kind' => 'dry-run']);
+ups_assert_eq('dry-run trigger label', piratebox_autoshutdown_label($dry), 'Would have shut down (dry run)');
+foreach (['disabled' => 'Disabled', 'armed' => 'Armed - on external power', 'monitoring' => 'Monitoring battery voltage', 'no_data' => 'No battery reading - cannot protect right now'] as $st => $label) {
+    ups_assert_eq("label $st", piratebox_autoshutdown_label(piratebox_parse_autoshutdown_block(['mode' => 'enabled', 'state' => $st])), $label);
+}
+ups_assert_eq('stale helper: autoshutdown unknown', piratebox_parse_ups_block(ups_block(['autoshutdown' => ['mode' => 'enabled', 'state' => 'armed']]), false)['autoshutdown']['state'], 'unknown');
+
 if ($failures) {
     echo "FAILURES:\n";
     foreach ($failures as $f) echo "  - $f\n";

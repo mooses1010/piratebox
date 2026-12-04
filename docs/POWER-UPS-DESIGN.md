@@ -360,25 +360,29 @@ debounce); battery-monitor loss/recovery produces `ups_monitor_lost` /
 `ups_monitor_restored`. Per §3, none of these ever change the
 operating mode.
 
-**Deliberately NOT enabled - automatic shutdown.** Requirements before
-it may be turned on (each needs real evidence, not assumption):
-1. The battery monitor actually answering on I2C (§10).
-2. Shunt scale and sign verified (`SHUNT_SCALE_VERIFIED`,
-   `SIGN_CONVENTION_VERIFIED` in `piratebox_ups.py`).
-3. At least one supervised, **non-destructive** on-battery run (e.g.
-   30-60 min, well above any threshold) to see real voltage-under-load
-   behaviour and confirm the debounce never fires on transients.
-4. An operator decision on the MCU's auto-restore write (vendor demo:
-   `0x55 -> 0x2D reg 0x01` just before `poweroff`). Undocumented for the
-   D; without it, a battery-triggered shutdown might leave the boost
-   running, draining the pack until the protection IC trips.
+**Automatic shutdown - split into two separate things (2026-12-03):**
 
-**Proposed shutdown design, for when those are met** (not implemented):
-`critical` sustained ≥ 5 min **and** inferred source = battery **and**
-uptime > 10 min (no boot loops: a box restored onto a nearly empty
-pack that is charging is never "on battery") -> log event -> clean
-`systemctl poweroff`. Would need its own narrow sudoers grant and
-operator approval.
+- **Graceful Linux shutdown on low battery voltage - IMPLEMENTED, ships
+  DISABLED** (§13). Of the four original prerequisites, only these
+  apply: (1) monitor answering - met; (3) a supervised on-battery
+  observation - reduced to a short dry-run check plus a real test of
+  the shutdown path (§13 procedure). (2) shunt scale/sign does **not**
+  apply: the decision uses the measured voltage only, and the current
+  direction may only *stand protection down*, never trigger it, and
+  only when the voltage agrees. (4) the MCU write does **not** apply:
+  it is about hardware cutoff, not about a clean Linux halt.
+- **Hardware output cutoff + automatic restart when power returns -
+  NOT implemented, separate later phase.** Needs (4) - an operator
+  decision on the vendor demo's undocumented `0x55 -> 0x2D reg 0x01`
+  write - and its own validation. Until then, after a battery shutdown
+  the HAT keeps powering the halted Pi until the protection IC trips or
+  the HAT is switched off, and the Pi does **not** restart by itself
+  when external power returns (switch the HAT off and on).
+
+The earlier proposal here ("`critical` sustained ≥ 5 min, uptime > 10
+min, own sudoers grant") was superseded by §13: 3.30 V + 5 min left too
+little assessed margin, and no sudoers grant is needed because the
+decision runs in the already-root status tick.
 
 **ESP32 supervisor:** responsibilities unchanged (no power-monitoring
 role). **Its power is NOT UPS-backed today:** it hangs off the
@@ -670,7 +674,10 @@ python3 ~/piratebox/tools/monitor_power_stability.py --samples 450 --out ~/run-<
   after the endurance run (§12).
 - Supervised partial discharge to replace the generic voltage curve
   with one measured on these cells under this load.
-- Automatic shutdown per §8, if and when its prerequisites are met.
+- Hardware output cutoff / automatic restart after a battery shutdown
+  (§8 second bullet) - needs the MCU decision.
+- Refine the §13 threshold from the endurance run's measured
+  voltage-vs-time curve.
 - Cell-temperature probe + charging-temperature advisory (§8).
 - Retest the ESP32 without the hub's own adapter (direct to the Pi, or
   hub bus-powered) now that both the Pi board and its supply have
@@ -759,3 +766,139 @@ date").
 installed on the Pi (and none was installed - package rule). Layout
 was reviewed by markup/CSS and width estimates and verified live over
 HTTP, not by screenshot.
+
+## 13. Low-battery graceful shutdown (implemented 2026-12-03, ships disabled)
+
+**Goal:** a clean `systemctl poweroff` well before the pack reaches the
+HAT's protection cutoff, so the microSD card and live data are never
+cut mid-write. Hardware cutoff and auto-restart are out of scope (§8).
+
+**Where it runs:** `piratebox_ups_shutdown.py`, called from
+`piratebox_ups.py poll()` inside the existing 30 s root status tick
+(`piratebox-status.timer` -> `piratebox_status_helper.sh`). No new
+service, timer or sudoers rule: that process is already root, and it
+already talks to systemd over the same socket (`systemctl is-active`)
+that `systemctl --no-block poweroff` uses. If the module is missing or
+throws, UPS monitoring is published exactly as before, with
+`autoshutdown.state = "error"`.
+
+**Modes** - `/etc/piratebox/ups-autoshutdown.conf`, changed with `sudo
+set_piratebox_ups_autoshutdown.sh {status|disabled|dry-run|enabled|test-shutdown}`:
+`disabled` (default; installed only if the file is absent, never
+overwritten), `dry-run` (full evaluation and event logging, never powers
+off), `enabled`.
+
+**Threshold - 3.40 V under load, sustained:**
+
+| Parameter | Value | Why |
+|---|---|---|
+| Threshold | **3.40 V** (bounds 3.30-3.60) | Read under ~1 A pack load (Pi + ALFA, ~3-4 W). By the module's generic NMC curve, ~3.45 V resting ≈ 8 % and 3.30 V ≈ 3 %. With ~50 mV load sag, 3.40 V loaded is roughly **5-8 % of 38.5 Wh ≈ 2-3 Wh ≈ 30-50 min** at 3.5 W. Detection plus shutdown needs ~3 min. The margin covers an unknown S-8261 trip point (2.5-3.0 V class), INA219 gain error (±0.5 %, ±17 mV), and the steep end-of-discharge knee. Estimated, not measured on these cells - the endurance run (§10d step 6) should confirm it. |
+| Not the 3.30 V critical warning | - | At 3.30 V loaded only ~1-3 % is left by the same curve, and the knee is where voltage falls fastest: too little margin for a 2-3 min confirmation. 3.40 V sits between LOW (3.50) and CRITICAL (3.30), so the order is LOW warning → shutdown pending → shutdown. |
+| Measurement bias | safe direction | The INA219 measures bus voltage on the load side of its shunt. While discharging it reads slightly *below* the cell (shunt + holder + PTC drop), so it shuts down slightly earlier than the true cell voltage would say. |
+| Sustained | **5 of the last 6 readings** (30 s apart) below threshold, window spanning ≥ 120 s | Load spikes (ALFA TX, CPU bursts) sag tens of mV for moments; a single reading can never trigger. |
+| Pending shown | 2 consecutive readings below threshold | A single dip doesn't even show "pending". |
+| Floor (fast path) | **2 consecutive readings ≤ 3.25 V** | The knee can fall faster than the 2-minute window. |
+| Recovery / cancel | 2 consecutive readings ≥ threshold + 0.05 V (3.45 V), **or** charging with non-falling voltage | Hysteresis: hovering near 3.40 V doesn't flap. |
+| Boot grace | no trigger in the first 5 min of uptime | Lets an operator who boots onto a low pack log in and act. No boot loop is possible anyway: nothing restarts the Pi after a halt. |
+
+**Expected response:** from the first reading below 3.40 V, it shows
+pending at +30 s and triggers at **+120 s** (+ up to 30 s tick
+alignment). systemd then halts in ~15-30 s, so the box is off **≤ ~3
+min** after the voltage first crosses. That uses ~0.2 Wh, about 0.5 %
+of the pack. On the floor path it triggers 30-60 s after reaching 3.25 V.
+
+**Safeguards:**
+- **Fresh, valid telemetry only:** a decision uses only this tick's own
+  INA219 read, only when the voltage is in the valid range. No reading
+  = `no_data`, which never counts as low. A gap > 90 s between valid
+  readings (I2C loss, status timer stopped) clears the window and
+  cancels pending: detection restarts from scratch.
+- **Implausible readings:** a jump > 0.25 V from the previous raw
+  reading within 90 s is held back. Two consistent readings in a row
+  are accepted.
+- **Ambiguous power source:** "idle"/"unknown" current never stands
+  protection down (a real battery draw can read as idle while the shunt
+  scale is unverified). "Charging" stands it down only while the voltage
+  is not falling, so a wrong current sign can't mask a real discharge.
+- **Duplicates:** once triggered, it never re-requests while the box
+  shuts down. One retry is allowed after 10 min if Linux is somehow
+  still running, then none. Each tick is a separate process (systemd
+  never runs two at once), and state is written atomically.
+- **Restarts and reboots:** state lives in `/run/piratebox/ups-state.json`
+  (tmpfs) and survives every tick and service restart. A reboot clears
+  it, by design.
+- **Event log first, then poweroff:** `autoshutdown_pending`,
+  `_cancelled`, `_triggered`, `_retry`, `_poweroff_failed`, `_dry_run`
+  and `_test` are written to `data/device-history.json` (with the
+  voltage) before the poweroff request. `os.sync()` runs just before it.
+- **Operator test path:** `test-shutdown` drops a one-shot request in
+  `/run/piratebox/`. The next tick deletes it *before* acting (it can
+  never loop) and fires the real path from inside the real service
+  sandbox. Requests older than 2 min are ignored. A test is never
+  retried.
+- No MCU/register write anywhere, and no change to calibration flags.
+
+**User-facing:**
+- Homepage (§12): "Low battery · Preparing to shut down safely" while
+  pending, and "Shutting down safely · Low battery" once triggered. Only
+  in `enabled` mode, never for dry-run.
+- OLED: warning channel `LOW BATT: SHUTDOWN` / `SHUTTING DOWN`, which
+  outranks BATTERY LOW/CRITICAL.
+- Stats page: a "Low-battery shutdown" row, and the same in its JSON.
+- Admin: a "Low-battery shutdown" card showing DISABLED / ARMED /
+  MONITORING / PENDING / TRIGGERED / NO DATA (+ DRY RUN), the
+  threshold, notes and config errors. It is also shown when there is no
+  battery reading. Labelled events with voltage appear in "Recent UPS
+  power events".
+
+**Tests:** `tools/test_ups_shutdown.py` (41 tests: normal battery,
+charging/external, sustained low, timing, floor, oscillation, single
+dips, sag + cancel, recovery margin, charging cancel, falsely-claimed
+charging, missing/stale/gap telemetry, implausible jumps, ambiguous
+idle/unknown flow, duplicates, retry limit, tmpfs round-trip, corrupt
+state, boot grace, dry-run, mode changes, operator test, and `poll()`
+end-to-end with a fake I2C bus and a fake poweroff runner; a guard fails
+the suite if the real command is ever reached). Plus OLED
+(`test_silly_mode.py`), PHP (`test_ups_web.php`, `test_home_power.php`,
+`test_device_memory.php`).
+
+### 13a. Shortest safe operator procedure to validate and enable (≈ 25 min)
+
+On external power, SSH over `eth0`, phone optional.
+
+1. **Install (root side, mode stays disabled):**
+   `cd ~/piratebox && sudo ./setup_piratebox_ups.sh` - expect
+   `installed /etc/piratebox/ups-autoshutdown.conf (mode=disabled)` and
+   `autoshutdown = {... 'state': 'disabled' ...}`.
+2. **Dry-run:** `sudo set_piratebox_ups_autoshutdown.sh dry-run` →
+   `state=armed` (charging) or `monitoring`.
+3. **Real shutdown path, end to end (~3 min):**
+   `sudo set_piratebox_ups_autoshutdown.sh test-shutdown`, type
+   `shutdown`. Expect the SSH session to drop within seconds and the
+   OLED to go blank as its service stops. (`SHUTTING DOWN` appears only
+   if a refresh lands in the few seconds before that - not guaranteed.)
+   Then the green ACT LED stops.
+   Wait 20 s after the ACT LED stops, then switch the **HAT off, then
+   on** - the Pi boots (this is also the recovery procedure). After
+   boot: `python3 -c "import json;print(json.load(open('/var/www/html/data/device-history.json'))['power_events'][-3:])"`
+   shows `autoshutdown_test`, and
+   `dmesg | grep -iE 'EXT4-fs.*(recover|error)'` is empty (clean
+   unmount). The mode is still `dry-run` (the config persists).
+   **If the Pi did not power off:** `journalctl -u piratebox-status -n 30`
+   and `sudo set_piratebox_ups_autoshutdown.sh status` - stop here and
+   don't enable.
+4. **Short on-battery observation (~10 min, dry-run still on):** unplug
+   the HAT's USB-C only. Watch
+   `watch -n 30 sudo set_piratebox_ups_autoshutdown.sh status`. Expect
+   flow `discharging`, state `monitoring`, no `pending`, voltage
+   readings every tick (no `no_data`). Note the loaded voltage.
+   Reconnect: `armed` within ~1 min.
+5. **Enable:** `sudo set_piratebox_ups_autoshutdown.sh enabled` →
+   `mode=enabled state=armed`. Admin card says ARMED.
+
+**Before leaving it unattended on battery:** charge first. The voltage
+estimate reads ~30 % while charging (~3.69 V), so the pack is far from
+full. From ~30 % the box would run ~3 h and then shut itself down.
+After an automatic shutdown, PirateBox stays off until the HAT is
+switched off and on, even after the cable is reconnected, and the
+halted Pi keeps slowly draining the pack. Recharge promptly.

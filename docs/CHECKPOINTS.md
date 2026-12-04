@@ -1689,3 +1689,22 @@ Python, including the new `tools/test_home_power.php`, which covers
 every state: charging, battery, low, critical, full, uncertain,
 unreliable, unavailable, stale). No screenshots - no browser on the Pi.
 Design: `docs/POWER-UPS-DESIGN.md` §12.
+
+## Low-battery graceful shutdown: web side deployed, root side awaiting operator install (2026-12-03)
+
+**State:** code merged to `main`. The web side (homepage/Stats/admin
+awareness) is deployed and falls back honestly while the root side
+isn't installed: the admin card says "Status unknown (protection not
+reporting)". The root side - `piratebox_ups.py`,
+`piratebox_ups_shutdown.py`, `piratebox_oled_daemon.py`,
+`set_piratebox_ups_autoshutdown.sh` and the config - needs the
+operator's `sudo ./setup_piratebox_ups.sh`. **Protection is NOT armed**
+until §13a of `docs/POWER-UPS-DESIGN.md` is done and mode is set to
+`enabled`.
+
+**Rollback:** `sudo set_piratebox_ups_autoshutdown.sh disabled`
+(immediate, no restart needed). Full: restore the files the installer
+backs up to `~/piratebox-backups/ups-hat-d-pre-<timestamp>/` and
+`systemctl restart piratebox-oled`. Without `piratebox_ups_shutdown.py`,
+`piratebox_ups.py` publishes `autoshutdown.state = "error"` and acts on
+nothing.

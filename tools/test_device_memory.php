@@ -137,6 +137,12 @@ dm_assert_eq('power events: absent key -> empty list, not null (history itself a
     piratebox_parse_device_memory(['boot_events' => []])['power_events_recent'], []);
 dm_assert_eq('power events: unavailable memory -> null',
     piratebox_parse_device_memory(null)['power_events_recent'], null);
+dm_assert_eq('power events: autoshutdown voltage kept, junk v dropped',
+    piratebox_parse_device_memory(['boot_events' => [], 'power_events' => [
+        ['t' => 400, 'type' => 'autoshutdown_triggered', 'v' => 3.38],
+        ['t' => 401, 'type' => 'autoshutdown_cancelled', 'v' => 'x'],
+    ]])['power_events_recent'],
+    [['t' => 400, 'type' => 'autoshutdown_triggered', 'v' => 3.38], ['t' => 401, 'type' => 'autoshutdown_cancelled']]);
 
 echo "Device memory tests: $passCount passed, " . count($failures) . " failed.\n";
 if ($failures) {

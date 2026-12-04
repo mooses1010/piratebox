@@ -224,6 +224,29 @@ class UpsOledTests(unittest.TestCase):
         self.assertEqual(oled.compute_ups_warning_text(_ups_status("low"), False), "BATTERY LOW")
         self.assertEqual(oled.compute_ups_warning_text(_ups_status("critical"), False), "BATTERY CRITICAL")
 
+    def _with_auto(self, state, mode="enabled", dry_run=False, level="low", kind=None):
+        status = _ups_status(level)
+        status["ups"]["autoshutdown"] = {"mode": mode, "state": state, "dry_run": dry_run, "trigger_kind": kind}
+        return status
+
+    def test_autoshutdown_pending_outranks_battery_warning(self):
+        status = self._with_auto("pending")
+        text = oled.compute_ups_warning_text(status, False)
+        self.assertEqual(text, "LOW BATT: SHUTDOWN")
+        self.assertLessEqual(len(text), 20)
+        self.assertEqual(oled.compute_display_tier("normal", status, False, text), "warning")
+
+    def test_autoshutdown_triggered_says_shutting_down(self):
+        self.assertEqual(oled.compute_ups_warning_text(self._with_auto("triggered"), False), "SHUTTING DOWN")
+        self.assertEqual(oled.compute_ups_warning_text(
+            self._with_auto("triggered", mode="disabled", kind="test", level="normal"), False), "SHUTTING DOWN")
+
+    def test_autoshutdown_dry_run_and_quiet_states_keep_battery_warning(self):
+        self.assertEqual(oled.compute_ups_warning_text(self._with_auto("triggered", mode="dry-run", dry_run=True), False), "BATTERY LOW")
+        self.assertEqual(oled.compute_ups_warning_text(self._with_auto("monitoring"), False), "BATTERY LOW")
+        self.assertIsNone(oled.compute_ups_warning_text(self._with_auto("armed", level="normal"), False))
+        self.assertIsNone(oled.compute_ups_warning_text(self._with_auto("pending", mode="enabled", level="normal", dry_run=False) | {"ups": None}, False))
+
     def test_battery_alert_reaches_warning_tier(self):
         status = _ups_status("low")
         self.assertEqual(oled.compute_display_tier("normal", status, False, oled.compute_ups_warning_text(status, False)), "warning")
