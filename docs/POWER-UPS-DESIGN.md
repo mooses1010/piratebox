@@ -461,6 +461,112 @@ up, the battery-side draw should be roughly 2.5-5 W (~0.7-1.3 A at
 0.01 Ω; a reading with the wrong sign means the sign convention is
 inverted. Either way it's a one-constant change in `piratebox_ups.py`.
 
+### 10a. Troubleshooting round 2 (2026-12-03, boot of 22:13 PST) - still not answering
+
+**Tried, did not restore I2C:**
+1. **Operator reseat of the HAT** (after the install session; details of
+   the reseat itself not captured here).
+2. **Fully isolated bus.** Operator shut down, disconnected all four
+   wires (VCC, GND, SDA, SCL) of the OLED/RTC I2C distribution board,
+   rebooted. The UPS is then the only device that should be on I2C1.
+   - `i2cdetect -y -r 1` and `i2cdetect -y 1`: **completely empty**
+     (no 0x43, no 0x2D; OLED/RTC absent as expected).
+   - `pinctrl get 2,3`: both `a0` (I2C function) and **idle high** - the
+     Pi side of the bus is healthy and nothing (including the HAT's Q1
+     on SCL) holds a line low.
+   - `piratebox_ups.py`: `UNAVAILABLE`, `[Errno 5] Input/output error`.
+   - **This rules out the OLED/RTC (address, loading, contention) as the
+     cause.** What remains is entirely on the HAT side of pins 3/5.
+3. **Charger connected** to the HAT's USB-C, blue charge LED on
+   (operator: a ~60-80 W USB-C fast charger, 5 V rating unconfirmed;
+   the D has plain 5.1k CC pull-downs, so it negotiates nothing and
+   gets the charger's default 5 V): **no change** - bus still empty on
+   a repeat scan, monitor still `UNAVAILABLE`.
+
+**The INA219 has answered at least once.** `device-history.json`
+`power_events` (written only by the root `piratebox_ups.py` poller)
+holds `ups_monitor_restored` at **22:01:56** and `ups_monitor_lost` at
+**22:03:04** on the *previous* boot. `restored` is emitted only when the
+INA219 returns registers whose voltage *and* current decode as valid,
+so for ~70 s (2-3 status ticks) the chip was powered and its SDA/SCL
+path was connected. The values themselves were not kept (status.json is
+tmpfs). Strong evidence the INA219 and its 3.3 V supply work and the
+contact is **intermittent**, not absent - i.e. a mechanical/contact
+problem rather than a dead HAT. (What was physically happening at
+22:02 - handling, pressing, the reseat - is worth recording if the
+operator remembers.)
+
+**Undervoltage returned on the same boot** - see
+`docs/POWER-INTEGRITY-DIAGNOSIS.md` §15. The Pi's only 5 V feed is the
+same pogo-pin interface, which makes one shared mechanical cause the
+leading hypothesis for both symptoms.
+
+**Official documentation status:** Waveshare's wiki and product pages
+still return HTTP 403 to automated fetches (not worked around). Search-
+engine snippets of the D's wiki (not the page itself, so treat as
+unverified wording) say poor pogo-pin contact is a known cause of the
+board not being detected, with remedies "lock the mounting screws" and
+"solder a pin header for better contact". The UPS HAT **(B)**'s wiki
+(different board, same kind of contact) suggests pressing the pogo pins
+to free them and scraping the oxide layer off the header pins. No
+Waveshare-documented no-solder alternative for the I2C connection was
+found.
+
+**Next physical steps (simplest/safest first):** see the 2026-12-03
+round-2 entry in `docs/OPERATIONAL-DECISIONS.md` (kept in one place).
+
+### 10b. Round 3 (2026-12-03, boot of ~22:40:47 PST): pogo pins cleaned + reseated - I2C answering
+
+**Physical work (operator, before boot):** inspected each pogo pin,
+cleaned the contact points (pogo tips / Pi header stubs), reattached
+the Pi to the HAT, reassembled. Not done this round: the multimeter
+5 V comparison (round-2 step 3) and the continuity checks (step 5).
+OLED/RTC still disconnected (round-2 isolation state, unchanged).
+
+**Result - I2C restored:**
+- `i2cdetect -y -r 1` and `i2cdetect -y 1`: **0x43 (INA219) and 0x2D
+  (MCU) both present** - the first time 0x2D has ever answered. Nothing
+  else on the bus (OLED 0x3c / RTC 0x68 absent, expected).
+  `pinctrl get 2,3`: `a0`, idle high.
+- `piratebox_ups.py`: `AVAILABLE`; config `0x399f` (power-on default,
+  never written), battery 3.60 V, shunt -10.4 mV, flow `charging`,
+  source `external`, ~22 % (voltage-curve estimate, reads high while
+  charging).
+- **Stability:** 76 s partial run (38 samples) + a full 5-min run
+  (22:46:55-22:51:53, 150 samples at 2 s): **every** direct INA219 read
+  `ok` and valid, `status.json` `ups.monitor` `AVAILABLE` throughout
+  (published every ~30 s, max gap 35 s), battery 3.584-3.628 V, shunt
+  -5.1 to -11.2 mV (derived current 0.10-0.22 A charging, **unverified
+  scale**), no `ups_monitor_lost`/`restored` event (none expected - the
+  poller's tmpfs state starts fresh each boot and only logs transitions).
+  Compare round 2: the monitor's only success was ~70 s
+  (22:01:56-22:03:04) before `ups_monitor_lost`; this boot has held for
+  >11 min continuously at the time of writing.
+
+**Downstream verification (live, read-only):** `/utility/status/`
+page ("Battery (UPS) 3.58 V (measured), ~19% (estimate), external
+power, charging (inferred)"), its `?format=json` (`ups.state
+AVAILABLE`, `calibration_verified: false`, `runtime_hours_estimate:
+null`) and `?format=csv`; history sampler recorded
+`ups_battery_voltage/current/power` (0 skipped) into
+`/var/lib/piratebox-history/` and the Environment page's
+`?history=1&group=ups_voltage|ups_current` API returns those points.
+(The history API's `unit_symbol` field says `°C` for the UPS groups,
+but the panels override it via `data-history-unit=" V"/" A"` - no
+visible effect; cosmetic only, not changed.) Admin panel requires
+auth (401) and was not checked.
+
+**Not changed, deliberately:** `SHUNT_SCALE_VERIFIED` /
+`SIGN_CONVENTION_VERIFIED` stay `False`, no runtime estimate, no
+automatic shutdown, no register writes. Those wait for the on-battery
+test (CHECKPOINTS.md 2026-12-03) and §8's prerequisites.
+
+**Reading:** consistent with the round-2 hypothesis - contamination or
+poor seating at the pogo-pin/header-stub contacts, not a defective HAT.
+Not yet proven durable: round 1's reseat also looked fine until the HAT
+was handled again. See OPERATIONAL-DECISIONS.md "UPS HAT (D) round 3"
+for next steps.
+
 ## 11. Future improvements (not started)
 
 - Flip `SHUNT_SCALE_VERIFIED` / `SIGN_CONVENTION_VERIFIED` after §10;
