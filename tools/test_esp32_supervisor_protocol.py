@@ -44,17 +44,20 @@ class SelectDevicePathTests(unittest.TestCase):
         self.assertFalse(result["fallback"])
         self.assertEqual(result["ambiguous"], [])
 
-    def test_single_fallback_candidate_used_with_flag_set(self):
+    def test_other_wch_bridge_is_never_used(self):
+        # A mesh radio on the same WCH CH9102 chip must not be claimed when
+        # the supervisor is unplugged (docs/MESH-DESIGN.md §5).
         other = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_DIFFERENT-if00"
         result = sup._select_device_path(
             "5CBB028993",
-            exists_fn=lambda p: False,
+            exists_fn=lambda p: p == other,
             glob_fn=lambda pattern: [other],
         )
-        self.assertEqual(result["path"], other)
-        self.assertTrue(result["fallback"])
+        self.assertIsNone(result["path"])
+        self.assertFalse(result["fallback"])
+        self.assertEqual(result["others"], [other])
 
-    def test_multiple_candidates_refuses_to_guess(self):
+    def test_multiple_other_bridges_never_used(self):
         a = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_AAA-if00"
         b = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_BBB-if00"
         result = sup._select_device_path(
@@ -63,7 +66,29 @@ class SelectDevicePathTests(unittest.TestCase):
             glob_fn=lambda pattern: [a, b],
         )
         self.assertIsNone(result["path"])
-        self.assertEqual(result["ambiguous"], [a, b])
+        self.assertEqual(result["ambiguous"], [])
+
+    def test_known_bridge_still_found_alongside_a_radio(self):
+        exact = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5CBB028993-if00"
+        radio = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_RADIO-if00"
+        result = sup._select_device_path(
+            "5CBB028993",
+            exists_fn=lambda p: p in (exact, radio),
+            glob_fn=lambda pattern: [radio, exact],
+        )
+        self.assertEqual(result["path"], exact)
+        self.assertEqual(result["others"], [radio])
+
+    def test_mesh_daemon_reserves_the_same_bridge(self):
+        import piratebox_mesh
+        self.assertIn(sup.KNOWN_BRIDGE_SERIAL, piratebox_mesh.EXCLUDED_SERIALS)
+
+    def test_find_device_path_never_falls_back(self):
+        from unittest import mock
+        other = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_OTHER-if00"
+        with mock.patch.object(sup.os.path, "exists", lambda p: p == other), \
+             mock.patch.object(sup.glob, "glob", lambda pat: [other]):
+            self.assertIsNone(sup.find_device_path())
 
     def test_nothing_present(self):
         result = sup._select_device_path(

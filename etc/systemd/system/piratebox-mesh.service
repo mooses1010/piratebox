@@ -29,7 +29,8 @@ UMask=0027
 MemoryMax=64M
 CPUQuota=30%
 Nice=10
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 TasksMax=8
 
 NoNewPrivileges=yes

@@ -102,40 +102,50 @@ log = logging.getLogger("piratebox_esp32_supervisor")
 
 def _select_device_path(known_serial, exists_fn, glob_fn):
     """Pure selection logic - testable without touching /dev. Returns a
-    dict: {"path": str|None, "fallback": bool, "ambiguous": [str, ...]}.
-    `ambiguous` is non-empty only when more than one WCH bridge is
-    present and none matches `known_serial` - the caller must refuse to
-    guess in that case, not silently pick the first one."""
-    exact = f"/dev/serial/by-id/usb-1a86_USB_Single_Serial_{known_serial}-if00"
-    if exists_fn(exact):
-        return {"path": exact, "fallback": False, "ambiguous": []}
+    dict: {"path": str|None, "fallback": False, "ambiguous": [],
+    "others": [str, ...]}.
 
-    candidates = sorted(p for p in glob_fn(DEVICE_BY_ID_GLOB) if "1a86_USB_Single_Serial" in p)
-    if len(candidates) == 1:
-        return {"path": candidates[0], "fallback": True, "ambiguous": []}
-    if len(candidates) > 1:
-        return {"path": None, "fallback": False, "ambiguous": candidates}
-    return {"path": None, "fallback": False, "ambiguous": []}
+    Only the ONE known bridge (its by-id name embeds the bridge's own USB
+    serial number) is ever used. 2026-12-05: the old "only other WCH
+    USB_Single_Serial bridge" fallback was removed - LoRa mesh radios
+    (LilyGO T-Beam etc.) use the same WCH CH9102 chip, so with the
+    supervisor unplugged it could have opened a visitor's/operator's radio
+    and written NDJSON to it (docs/MESH-DESIGN.md §5). If the known bridge
+    is absent the supervisor is simply disconnected; `others` lists any
+    other WCH bridges present, for the log only - they are never opened.
+    `fallback`/`ambiguous` are kept (always False/[]) for callers/tests that
+    still read them."""
+    exact = f"/dev/serial/by-id/usb-1a86_USB_Single_Serial_{known_serial}-if00"
+    others = sorted(p for p in glob_fn(DEVICE_BY_ID_GLOB)
+                    if "1a86_USB_Single_Serial" in p and p != exact)
+    if exists_fn(exact):
+        return {"path": exact, "fallback": False, "ambiguous": [], "others": others}
+    return {"path": None, "fallback": False, "ambiguous": [], "others": others}
+
+
+_last_absent_log = {"key": None}
 
 
 def find_device_path():
-    """Real (non-test) device discovery - logs clearly on fallback or
-    ambiguity so an operator can see exactly why, instead of silent
-    guessing or a bare 'not found'."""
+    """Real (non-test) device discovery. Logs (once per change) when the
+    known bridge is absent, and names any other WCH bridge that is
+    present but deliberately NOT used."""
     result = _select_device_path(KNOWN_BRIDGE_SERIAL, os.path.exists, glob.glob)
-    if result["path"] and result["fallback"]:
-        log.warning(
-            "Configured bridge serial %s not found; falling back to the only "
-            "WCH USB-serial bridge present: %s. If this board/bridge was "
-            "intentionally swapped, update KNOWN_BRIDGE_SERIAL in this file.",
-            KNOWN_BRIDGE_SERIAL, result["path"],
-        )
-    elif result["ambiguous"]:
-        log.error(
-            "Multiple WCH USB-serial bridges present and none match the "
-            "configured serial %s - refusing to guess which is the ESP32 "
-            "supervisor: %s", KNOWN_BRIDGE_SERIAL, result["ambiguous"],
-        )
+    if result["path"] is None:
+        key = tuple(result["others"])
+        if _last_absent_log["key"] != key:
+            _last_absent_log["key"] = key
+            if result["others"]:
+                log.warning(
+                    "ESP32 supervisor bridge %s not present - staying disconnected. "
+                    "Other WCH USB-serial device(s) present are NOT used (they may be "
+                    "mesh radios): %s. If the supervisor board/bridge was intentionally "
+                    "swapped, update KNOWN_BRIDGE_SERIAL in this file.",
+                    KNOWN_BRIDGE_SERIAL, result["others"])
+            else:
+                log.info("ESP32 supervisor bridge %s not present - waiting for it.", KNOWN_BRIDGE_SERIAL)
+    else:
+        _last_absent_log["key"] = None
     return result["path"]
 
 
@@ -415,7 +425,9 @@ def run() -> None:
                 path = find_device_path()
                 if path:
                     try:
-                        ser = serial.Serial(path, BAUD, timeout=SERIAL_READ_TIMEOUT_S)
+                        # exclusive=True: an advisory lock shared with the mesh
+                        # daemon, so neither can open a port the other holds.
+                        ser = serial.Serial(path, BAUD, timeout=SERIAL_READ_TIMEOUT_S, exclusive=True)
                         current_path = path
                         state = fresh_state()
                         log.info("Connected to ESP32 supervisor at %s.", path)

@@ -53,7 +53,14 @@ eth0 ──► piratebox_fieldsync_net.py   (detect: link → address → gatewa
 | `captive` | plain-HTTP check intercepted (NetworkManager's own `nmcheck.gnome.org` URL), or TLS verification failed while HTTP answered |
 | `internet` | plain-HTTP check exact **and** certificate-verified HTTPS to a configured provider; or verified HTTPS alone (some networks block port 80) |
 
-A cable alone is never "internet". Timing: carrier is a `/sys` read every
+A cable alone is never "internet". Interface state is read directly
+(SIOCGIFADDR ioctl, `/proc/net/route`, `/proc/net/arp`) - no subprocess.
+(2026-12-05: the first version exec'd `ip -j` with a 3 s timeout; under
+heavy SD-card I/O on the live box that exec stalled and a healthy uplink
+was reported as "no address" for two minutes. A read that fails is now
+"unknown" and the daemon keeps its last known state instead of treating
+it as a network change.) The unit uses best-effort I/O priority 7 rather
+than the idle class, which could be starved indefinitely. Timing: carrier is a `/sys` read every
 5 s; a full probe (~0.4 s) runs on plug-in, every 10 s for the first two
 minutes while DHCP settles, then every 60 s (300 s once online).
 

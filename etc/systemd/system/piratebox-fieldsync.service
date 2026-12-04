@@ -33,7 +33,8 @@ UMask=0022
 MemoryMax=96M
 CPUQuota=60%
 Nice=10
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 TasksMax=16
 
 # Sandbox: ProtectSystem=strict leaves everything read-only except its own

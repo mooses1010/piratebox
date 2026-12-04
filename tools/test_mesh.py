@@ -268,6 +268,47 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.m.state["tx"], {})
         self.assertFalse(any(f[3] in (2, 3) for f in self.radios["r"].received))
 
+    def test_port_held_by_another_daemon_is_not_shared(self):
+        import serial
+        master, slave = os.openpty()
+        path = os.ttyname(slave)
+        holder = serial.Serial(path, 115200, exclusive=True)  # e.g. the ESP32 supervisor
+        try:
+            with self.assertRaises(Exception):
+                mesh.SerialTransport(path)
+        finally:
+            holder.close()
+            os.close(master)
+            os.close(slave)
+
+    def test_unplug_then_replug_reconnects_same_device(self):
+        self.fake_device("usb-Espressif_heltec-if00", "ttyACM1", "ABC")
+        self.put("selection.json", {"enabled": True, "protocol": "meshtastic", "device": "usb-Espressif_heltec-if00", "serial": "ABC"})
+        self.run_ticks(2)
+        self.assertEqual(self.opened, ["usb-Espressif_heltec-if00"])
+        os.unlink(os.path.join(self.by_id, "usb-Espressif_heltec-if00"))
+        self.run_ticks(2)
+        self.assertEqual(self.m.conn["state"], "disconnected")
+        os.symlink("/dev/ttyACM1", os.path.join(self.by_id, "usb-Espressif_heltec-if00"))
+        self.run_ticks(3, step=10)
+        self.assertEqual(self.opened, ["usb-Espressif_heltec-if00"] * 2)
+
+    def test_meshcore_public_channel_listed_and_observed_channels_added(self):
+        self.put("selection.json", {"enabled": True, "protocol": "mock-meshcore"})
+        self.run_ticks(3)
+        self.assertEqual(self.m.channels["0"]["name"], "Public")
+        self.radios["r"].inject_text("on two", 2)
+        self.run_ticks(2)
+        self.assertEqual(self.m.channels["2"]["role"], "observed")
+
+    def test_serial_transport_does_not_force_dtr_rts(self):
+        import inspect
+        src = inspect.getsource(mesh.SerialTransport.__init__)
+        self.assertNotIn(".dtr =", src)
+        self.assertNotIn(".rts =", src)
+        self.assertIn("HUPCL", src)
+        self.assertIn("exclusive=True", src)
+
     def test_unplug_reports_unknown_not_failed(self):
         self.put("selection.json", {"enabled": True, "protocol": "mock-meshtastic"})
         self.put("policy.json", {"web_tx_enabled": True, "tx_channels": [0]})

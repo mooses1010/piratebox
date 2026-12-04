@@ -181,6 +181,7 @@ $LIMIT_LABELS = [
             <?php if ($netOk): ?>
                 <h3>USB devices</h3>
                 <p class="muted sit-small">PirateBox lists USB serial devices without opening them. Nothing is opened until you choose one here. The hardware supervisor's port is reserved and can't be chosen.</p>
+                <p class="muted sit-small"><strong>While connected, PirateBox acts as this radio's companion app.</strong> Disconnect your phone's Bluetooth app from the radio first. On MeshCore, messages PirateBox collects from the radio's queue are not delivered to your phone afterwards (they stay visible here). PirateBox never changes the radio's settings, channels or keys.</p>
                 <form method="post" class="admin-action-form" style="max-width:none">
                     <input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="select">
                     <div class="table-wrapper"><table class="sit-table">
