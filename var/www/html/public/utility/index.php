@@ -55,6 +55,16 @@ if ($ambientLight['available'] && $ambientLight['classification'] !== null) {
             <span class="utility-card-title"><?= htmlspecialchars(piratebox_t('utility.card.emergency.title')) ?></span>
             <span class="utility-card-desc"><?= htmlspecialchars(piratebox_t('utility.card.emergency.desc')) ?></span>
         </a>
+        <a class="utility-card" href="/situation/">
+            <span class="utility-card-icon" aria-hidden="true">&#128225;</span>
+            <span class="utility-card-title"><?= htmlspecialchars(piratebox_t('utility.card.situation.title')) ?></span>
+            <span class="utility-card-desc"><?= htmlspecialchars(piratebox_t('utility.card.situation.desc')) ?></span>
+        </a>
+        <a class="utility-card" href="/mesh/">
+            <span class="utility-card-icon" aria-hidden="true">&#128246;</span>
+            <span class="utility-card-title"><?= htmlspecialchars(piratebox_t('utility.card.mesh.title')) ?></span>
+            <span class="utility-card-desc"><?= htmlspecialchars(piratebox_t('utility.card.mesh.desc')) ?></span>
+        </a>
         <a class="utility-card" href="/utility/firstaid/">
             <span class="utility-card-icon" aria-hidden="true">🩹</span>
             <span class="utility-card-title"><?= htmlspecialchars(piratebox_t('utility.card.firstaid.title')) ?></span>

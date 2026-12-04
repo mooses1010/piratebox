@@ -1,0 +1,336 @@
+<?php
+declare(strict_types=1);
+session_start();
+
+// Mesh Communications - operator page (2026-12-04, docs/MESH-DESIGN.md §6-7).
+//
+// Behind the /admin/ Basic Auth. Because that login travels as plain HTTP,
+// any action that changes what the radio may transmit, or that reveals
+// private traffic, is refused when the request comes from the open visitor
+// Wi-Fi unless the operator explicitly allowed it (policy
+// allow_operator_over_wifi). Switching website transmission OFF is always
+// allowed, from anywhere, as a safety stop.
+
+require_once __DIR__ . '/../../includes/config.php';
+require_once __DIR__ . '/../../includes/mesh.php';
+
+if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+$h = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
+$pol = piratebox_mesh_policy();
+$netOk = piratebox_mesh_operator_net_ok($pol);
+$result = null;
+$newCode = null;
+
+$savePolicy = static function (array $p): array {
+    return piratebox_mesh_update('policy', static function (array &$d) use ($p) {
+        $d = $p;
+        return ['write' => true, 'msg' => 'Saved.'];
+    });
+};
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $action = (string) ($_POST['action'] ?? '');
+    if (empty($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'], (string) $_POST['csrf_token'])) {
+        $result = ['ok' => false, 'msg' => 'Form expired - reload the page and try again.'];
+    } elseif ($action === 'tx_off') {
+        $pol['web_tx_enabled'] = false;
+        $result = $savePolicy($pol);
+        if ($result['ok']) $result['msg'] = 'Website transmission is OFF. Nothing more will be sent from PirateBox (messages already handed to the radio may still go out).';
+    } elseif (!$netOk) {
+        $result = ['ok' => false, 'msg' => 'Refused: radio administration is only accepted from the management network (Ethernet/SSH), not the open visitor Wi-Fi, because the admin login is not encrypted there.'];
+    } else {
+        switch ($action) {
+            case 'tx_on':
+                $pol['web_tx_enabled'] = true;
+                $result = $savePolicy($pol);
+                if ($result['ok']) $result['msg'] = 'Website transmission is ON, within the limits below.';
+                break;
+            case 'select':
+                $proto = (string) ($_POST['protocol'] ?? '');
+                $dev = (string) ($_POST['device'] ?? '');
+                if (!in_array($proto, ['meshtastic', 'meshcore', 'mock-meshtastic', 'mock-meshcore'], true)) {
+                    $result = ['ok' => false, 'msg' => 'Choose a protocol.'];
+                    break;
+                }
+                $priv = piratebox_mesh_status('private');
+                $found = null;
+                foreach ($priv['devices'] ?? [] as $d) if (($d['id'] ?? '') === $dev) $found = $d;
+                if (!str_starts_with($proto, 'mock-') && (!$found || !empty($found['reserved']))) {
+                    $result = ['ok' => false, 'msg' => 'That device is not available (it may be reserved for the hardware supervisor).'];
+                    break;
+                }
+                $sel = ['enabled' => true, 'protocol' => $proto, 'device' => str_starts_with($proto, 'mock-') ? null : $dev,
+                        'serial' => $found['serial'] ?? null, 'selected_at' => time()];
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($sel) { $d = $sel; return ['write' => true, 'msg' => 'Radio selected. The mesh service connects within a few seconds; it only reads the radio and never changes its settings.']; });
+                break;
+            case 'deselect':
+                $result = piratebox_mesh_update('selection', static function (array &$d) { $d = ['enabled' => false]; return ['write' => true, 'msg' => 'Radio released. PirateBox has closed its connection.']; });
+                break;
+            case 'save_policy':
+                $pub = array_map('intval', (array) ($_POST['public'] ?? []));
+                $tx = array_map('intval', (array) ($_POST['tx'] ?? []));
+                $raw = $pol;
+                $raw['public_channels'] = $pub;
+                $raw['tx_channels'] = $tx;
+                foreach (['show_nodes_public', 'show_positions', 'show_identity_public', 'moderation_enabled', 'allow_operator_over_wifi'] as $k) $raw[$k] = !empty($_POST[$k]);
+                foreach (PIRATEBOX_MESH_LIMIT_BOUNDS as $k => [$lo]) {
+                    if (isset($_POST['lim'][$k]) && is_numeric($_POST['lim'][$k])) $raw['limits'][$k] = is_float($lo) ? (float) $_POST['lim'][$k] : (int) $_POST['lim'][$k];
+                }
+                $result = $savePolicy(piratebox_mesh_clean_policy($raw));
+                break;
+            case 'create_pass':
+                $kind = ($_POST['kind'] ?? '') === 'trusted' ? 'trusted' : 'guest';
+                $r = piratebox_mesh_create_pass($kind, (string) ($_POST['label'] ?? ''), (float) ($_POST['hours'] ?? 2),
+                    (int) ($_POST['per_window'] ?? 3), !empty($_POST['dm']), array_map('intval', (array) ($_POST['channels'] ?? [])));
+                $result = ['ok' => $r['ok'], 'msg' => $r['ok'] ? 'Pass created. Give this code to the person; it is shown only once.' : $r['msg']];
+                $newCode = $r['code'] ?? null;
+                break;
+            case 'revoke':
+                $result = piratebox_mesh_revoke_pass((string) ($_POST['id'] ?? ''));
+                break;
+            case 'approve': case 'reject': case 'delete':
+                $result = piratebox_mesh_moderate((string) ($_POST['id'] ?? ''), $action);
+                break;
+            case 'op_send':
+                $dest = trim((string) ($_POST['dest'] ?? ''));
+                $result = piratebox_mesh_submit(['kind' => 'operator', 'id' => 'operator', 'label' => 'Operator', 'pass' => null],
+                    (int) ($_POST['channel'] ?? 0), $dest === '' ? null : $dest, (string) ($_POST['text'] ?? ''), piratebox_mesh_status());
+                break;
+            default:
+                $result = ['ok' => false, 'msg' => 'Unknown action.'];
+        }
+    }
+    $pol = piratebox_mesh_policy();
+}
+
+$st = piratebox_mesh_status('private');
+$conn = piratebox_mesh_conn_label($st);
+$sel = piratebox_mesh_read('selection');
+$caps = $st['capabilities'] ?? [];
+$chanName = [];
+foreach ($st['channels'] ?? [] as $c) $chanName[(int) $c['index']] = $c['name'];
+$outbox = array_reverse(piratebox_mesh_read('outbox')['items'] ?? []);
+$pending = array_values(array_filter($outbox, static fn($e) => ($e['status'] ?? '') === 'pending_review'));
+$passes = array_reverse(piratebox_mesh_read('passes')['items'] ?? []);
+$now = time();
+$tok = $h($_SESSION['csrf_token']);
+$form = static fn(string $action, string $inner = '', string $cls = '') => '<form method="post" class="admin-inline-form ' . $cls . '" style="display:inline"><input type="hidden" name="csrf_token" value="' . $GLOBALS['tok'] . '"><input type="hidden" name="action" value="' . $action . '">' . $inner . '</form>';
+$LIMIT_LABELS = [
+    'guest_per_window' => 'Messages per guest / 10 min', 'trusted_per_window' => 'Messages per trusted user / 10 min',
+    'guests_total_per_window' => 'All guests combined / 10 min', 'non_operator_total_per_window' => 'Everyone except operator / 10 min',
+    'operator_reserve_per_window' => 'Extra capacity reserved for operator / 10 min', 'max_text_bytes' => 'Maximum message size (bytes)',
+    'dedupe_minutes' => 'Block identical messages for (min)', 'spacing_s' => 'Minimum gap between website messages (s)',
+    'cooldown_s' => 'Per-person cooldown (s)', 'channel_util_guest_max' => 'Pause guests above channel use (%)',
+    'channel_util_all_max' => 'Pause all but operator above channel use (%)', 'airtime_guest_s_per_window' => 'Guest airtime budget (s / 10 min)',
+    'queue_max' => 'Queue size', 'pending_expire_h' => 'Unreviewed submissions expire after (h)',
+    'queued_expire_min' => 'Approved but unsent messages expire after (min)', 'visitor_submissions_per_hour' => 'Visitor submissions per person / hour (0 = closed)',
+];
+?>
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mesh - PirateBox Admin</title>
+    <link rel="stylesheet" href="/assets/styles.css">
+    <script src="/assets/scripts.js"></script>
+</head>
+
+<body>
+    <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
+    <div class="sit-page mesh-page">
+        <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; Mesh Communications</p>
+        <h1>Mesh Communications</h1>
+
+        <?php if ($result): ?><p class="<?= !empty($result['ok']) ? 'status-ok' : 'status-bad' ?>" role="status"><strong><?= $h($result['msg'] ?? '') ?></strong></p><?php endif; ?>
+        <?php if ($newCode): ?><p class="mesh-code">Pass code: <strong><?= $h($newCode) ?></strong> <span class="muted sit-small">- the person enters it on <a href="/mesh/">/mesh/</a>. It works only from the device that redeems it.</span></p><?php endif; ?>
+        <?php if (!$netOk): ?>
+            <p class="sit-warning">You are connected over the open visitor Wi-Fi, where the admin login is not encrypted. Radio administration and private messages are hidden here; use the management network (Ethernet) instead. The <strong>Stop</strong> button still works.</p>
+        <?php endif; ?>
+
+        <section class="sit-card mesh-card">
+            <div class="sit-card-head"><h2>Website transmission</h2>
+                <span class="mesh-state mesh-tone-<?= $pol['web_tx_enabled'] ? 'warn' : 'muted' ?>"><?= $pol['web_tx_enabled'] ? 'ON' : 'OFF' ?></span></div>
+            <p>Controls only messages that originate from this website (guests, trusted users, approved visitor submissions, and your own sends below). The radio's own firmware traffic - beacons, telemetry, relaying for others - is not affected.</p>
+            <?php if ($pol['web_tx_enabled']): ?>
+                <?= $form('tx_off', '<button type="submit" class="button-danger">Stop website transmission now</button>') ?>
+            <?php elseif ($netOk): ?>
+                <?= $form('tx_on', '<button type="submit">Allow website transmission</button>') ?>
+            <?php endif; ?>
+        </section>
+
+        <section class="sit-card mesh-card">
+            <div class="sit-card-head"><h2>Radio</h2><span class="sit-status sit-status-<?= $h($conn['tone'] === 'bad' ? 'warn' : $conn['tone']) ?>"><span class="sit-dot"></span> <?= $h($conn['text']) ?></span></div>
+            <?php if (!$st['running']): ?><p class="sit-warning">The mesh service is not running. Install it with <code>sudo ./setup_piratebox_mesh.sh</code> (docs/MESH-DESIGN.md §11).</p><?php endif; ?>
+            <?php if (!empty($conn['detail'])): ?><p class="muted"><?= $h($conn['detail']) ?></p><?php endif; ?>
+            <?php if (($st['connection']['state'] ?? '') === 'connected' && $netOk): $id = $st['identity'] ?? []; ?>
+                <dl class="sit-facts">
+                    <dt>Protocol</dt><dd><?= $h(ucfirst((string) ($st['protocol'] ?? '?'))) ?><?= !empty($st['device']['simulated']) ? ' <strong>(simulated radio - not real hardware)</strong>' : '' ?></dd>
+                    <dt>Radio</dt><dd><?= $h(trim(($id['name'] ?? '') . ' ' . (!empty($id['short']) ? '(' . $id['short'] . ')' : ''))) ?: '&ndash;' ?> <span class="muted"><?= $h($id['node_id'] ?? '') ?></span></dd>
+                    <dt>Firmware</dt><dd><?= $h(trim(($id['firmware'] ?? '?') . ' ' . ($id['model'] ?? ''))) ?></dd>
+                    <dt>Radio settings</dt><dd><?= $h(implode(' · ', array_filter([$id['region'] ?? null, $id['modem'] ?? null, isset($id['tx_power_dbm']) ? $id['tx_power_dbm'] . ' dBm' : null]))) ?: '&ndash;' ?> <span class="muted sit-small">(read only - PirateBox never changes these)</span></dd>
+                    <?php if (isset($id['tx_enabled']) && !$id['tx_enabled']): ?><dt>Radio TX</dt><dd class="status-bad">The radio's own transmit setting is off.</dd><?php endif; ?>
+                    <?php if (!empty($st['radio'])): $r = $st['radio']; ?><dt>Radio health</dt><dd><?= $h(implode(' · ', array_filter([
+                        isset($r['battery']) ? 'battery ' . $r['battery'] . '%' : null, isset($r['voltage']) ? $r['voltage'] . ' V' : null,
+                        isset($r['channel_util']) ? 'channel use ' . $r['channel_util'] . '%' : null, isset($r['air_util_tx']) ? 'own airtime ' . $r['air_util_tx'] . '%' : null,
+                        isset($r['queue_free']) ? 'TX queue free ' . $r['queue_free'] : null]))) ?></dd><?php endif; ?>
+                    <dt>Supports</dt><dd><?= $h(implode(', ', array_keys(array_filter($caps, static fn($v) => $v === true)))) ?>; max <?= (int) ($caps['max_text_bytes'] ?? 0) ?> bytes</dd>
+                </dl>
+            <?php endif; ?>
+            <?php if ($netOk): ?>
+                <h3>USB devices</h3>
+                <p class="muted sit-small">PirateBox lists USB serial devices without opening them. Nothing is opened until you choose one here. The hardware supervisor's port is reserved and can't be chosen.</p>
+                <form method="post" class="admin-action-form" style="max-width:none">
+                    <input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="select">
+                    <div class="table-wrapper"><table class="sit-table">
+                        <thead><tr><th></th><th>Device</th><th>USB</th><th>Notes</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($st['devices'] ?? [] as $d): ?>
+                            <tr><td><input type="radio" name="device" value="<?= $h($d['id']) ?>"<?= !empty($d['reserved']) ? ' disabled' : '' ?><?= ($sel['device'] ?? '') === $d['id'] ? ' checked' : '' ?> aria-label="Select <?= $h($d['id']) ?>"></td>
+                                <td><?= $h($d['product'] ?? $d['id']) ?><br><span class="muted sit-small"><?= $h($d['id']) ?></span></td>
+                                <td class="sit-small"><?= $h(($d['vid'] ?? '?') . ':' . ($d['pid'] ?? '?')) ?></td>
+                                <td class="sit-small"><?= $h($d['reserved_reason'] ?? $d['hint'] ?? 'Unknown device') ?></td></tr>
+                        <?php endforeach; ?>
+                        <?php if (empty($st['devices'])): ?><tr><td colspan="4" class="muted">No USB serial devices<?= $st['running'] ? '' : ' (service not running)' ?>.</td></tr><?php endif; ?>
+                        </tbody>
+                    </table></div>
+                    <fieldset><legend>Protocol</legend>
+                        <?php foreach (['meshtastic' => 'Meshtastic', 'meshcore' => 'MeshCore (companion radio firmware)', 'mock-meshtastic' => 'Simulated Meshtastic radio (testing)', 'mock-meshcore' => 'Simulated MeshCore radio (testing)'] as $v => $l): ?>
+                            <label><input type="radio" name="protocol" value="<?= $v ?>"<?= ($sel['protocol'] ?? '') === $v ? ' checked' : '' ?>> <?= $h($l) ?></label><br>
+                        <?php endforeach; ?>
+                    </fieldset>
+                    <button type="submit">Connect</button>
+                </form>
+                <?php if (!empty($sel['enabled'])): ?><?= $form('deselect', '<button type="submit">Release radio</button>') ?><?php endif; ?>
+            <?php endif; ?>
+        </section>
+
+        <?php if ($pending): ?>
+            <section class="sit-card mesh-card">
+                <div class="sit-card-head"><h2>Waiting for review</h2><span class="muted sit-small"><?= count($pending) ?> submission<?= count($pending) === 1 ? '' : 's' ?></span></div>
+                <ul class="mesh-outbox">
+                    <?php foreach ($pending as $e): ?>
+                        <li><span class="mesh-text"><?= $h($e['text']) ?></span>
+                            <span class="mesh-meta"><?= $h($chanName[(int) $e['channel']] ?? 'Channel ' . (int) $e['channel']) ?> &middot; <?= $h(piratebox_mesh_ago((int) $e['created'], $now)) ?> &middot; visitor <?= $h(substr((string) $e['principal'], 5, 6)) ?></span>
+                            <?php if ($netOk): ?><?= $form('approve', '<input type="hidden" name="id" value="' . $h($e['id']) . '"><button type="submit">Approve</button>') ?><?= $form('reject', '<input type="hidden" name="id" value="' . $h($e['id']) . '"><button type="submit">Reject</button>') ?><?php endif; ?>
+                            <?= $netOk ? $form('delete', '<input type="hidden" name="id" value="' . $h($e['id']) . '"><button type="submit">Delete</button>') : '' ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </section>
+        <?php endif; ?>
+
+        <?php if ($netOk): ?>
+        <section class="sit-card mesh-card">
+            <div class="sit-card-head"><h2>Send as operator</h2></div>
+            <form method="post" class="mesh-compose">
+                <input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="op_send">
+                <label>Channel <select name="channel"><?php foreach ($st['channels'] ?? [] as $c): ?><option value="<?= (int) $c['index'] ?>"><?= $h($c['name']) ?></option><?php endforeach; ?></select></label>
+                <?php if (!empty($caps['direct_messages'])): ?><label>or direct to <select name="dest"><option value="">(channel broadcast)</option><?php foreach (array_slice($st['nodes'] ?? [], 0, 100) as $n): ?><option value="<?= $h($n['node_id']) ?>"><?= $h(($n['name'] ?? $n['short'] ?? '?') . ' ' . $n['node_id']) ?></option><?php endforeach; ?></select></label><?php endif; ?>
+                <textarea name="text" rows="2" maxlength="<?= (int) min($pol['limits']['max_text_bytes'], ($caps['max_text_bytes'] ?? 200) ?: 200) ?>" required></textarea>
+                <button type="submit">Queue message</button>
+                <p class="muted sit-small">Operator messages use the reserved capacity and skip guest limits, but still respect spacing, de-duplication and the master switch above.</p>
+            </form>
+        </section>
+
+        <section class="sit-card mesh-card">
+            <div class="sit-card-head"><h2>Website-originated messages</h2></div>
+            <?php $recent = array_values(array_filter($outbox, static fn($e) => ($e['status'] ?? '') !== 'pending_review')); ?>
+            <?php if (!$recent): ?><p class="sit-none">None yet.</p><?php else: ?>
+                <ul class="mesh-outbox"><?php foreach (array_slice($recent, 0, 30) as $e): $s = piratebox_mesh_entry_state($e, $st['tx'] ?? []); ?>
+                    <li><span class="mesh-state mesh-tone-<?= $h($s['tone']) ?>"><?= $h($s['label']) ?></span>
+                        <span class="mesh-text"><?= $h($e['text'] !== '' ? $e['text'] : '(removed)') ?></span>
+                        <span class="mesh-meta"><?= $h($e['label'] ?? $e['kind']) ?> (<?= $h($e['kind']) ?>) &middot; <?= $e['dest'] ? 'direct to ' . $h($e['dest']) : $h($chanName[(int) $e['channel']] ?? 'Channel ' . (int) $e['channel']) ?> &middot; <?= $h(piratebox_mesh_ago((int) $e['created'], $now)) ?><?= $s['detail'] ? ' &middot; ' . $h($s['detail']) : '' ?></span></li>
+                <?php endforeach; ?></ul>
+            <?php endif; ?>
+        </section>
+
+        <section class="sit-card mesh-card">
+            <div class="sit-card-head"><h2>Channels &amp; visibility</h2></div>
+            <form method="post" class="admin-action-form" style="max-width:none">
+                <input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="save_policy">
+                <div class="table-wrapper"><table class="sit-table">
+                    <thead><tr><th>Channel</th><th>Visitors can read</th><th>Guests may send</th></tr></thead>
+                    <tbody>
+                    <?php $idx = array_unique(array_merge(array_keys($chanName), $pol['public_channels'], $pol['tx_channels'])); sort($idx); ?>
+                    <?php foreach ($idx as $i): ?>
+                        <tr><td><?= $h($chanName[$i] ?? "Channel $i (not on current radio)") ?> <span class="muted sit-small">#<?= (int) $i ?></span></td>
+                            <td><input type="checkbox" name="public[]" value="<?= (int) $i ?>"<?= in_array($i, $pol['public_channels'], true) ? ' checked' : '' ?>></td>
+                            <td><input type="checkbox" name="tx[]" value="<?= (int) $i ?>"<?= in_array($i, $pol['tx_channels'], true) ? ' checked' : '' ?>></td></tr>
+                    <?php endforeach; ?>
+                    <?php if (!$idx): ?><tr><td colspan="3" class="muted">Connect a radio to list its channels.</td></tr><?php endif; ?>
+                    </tbody>
+                </table></div>
+                <p class="muted sit-small">Only mark a channel public if its traffic is already public (e.g. the default Meshtastic/MeshCore public channel). Private channels' messages stay operator-only.</p>
+                <label><input type="checkbox" name="show_nodes_public"<?= $pol['show_nodes_public'] ? ' checked' : '' ?>> Visitors can see the list of nodes heard (names, last heard, signal)</label><br>
+                <label><input type="checkbox" name="show_positions"<?= $pol['show_positions'] ? ' checked' : '' ?>> &hellip;including node positions</label><br>
+                <label><input type="checkbox" name="show_identity_public"<?= $pol['show_identity_public'] ? ' checked' : '' ?>> Visitors can see this radio's name</label><br>
+                <label><input type="checkbox" name="moderation_enabled"<?= $pol['moderation_enabled'] ? ' checked' : '' ?>> Visitors without a pass may submit messages for review</label><br>
+                <label><input type="checkbox" name="allow_operator_over_wifi"<?= $pol['allow_operator_over_wifi'] ? ' checked' : '' ?>> Allow radio administration from the visitor Wi-Fi <span class="status-bad sit-small">(not recommended: the admin login is unencrypted there)</span></label>
+                <h3>Limits</h3>
+                <div class="mesh-limits">
+                    <?php foreach (PIRATEBOX_MESH_LIMIT_BOUNDS as $k => [$lo, $hi]): ?>
+                        <label><?= $h($LIMIT_LABELS[$k] ?? $k) ?> <input type="number" name="lim[<?= $h($k) ?>]" min="<?= $h($lo) ?>" max="<?= $h($hi) ?>" step="<?= is_float($lo) ? '0.5' : '1' ?>" value="<?= $h($pol['limits'][$k]) ?>"></label>
+                    <?php endforeach; ?>
+                </div>
+                <p class="muted sit-small">The mesh service checks every limit again at the moment of transmission, using its own record of what was actually sent.</p>
+                <button type="submit">Save</button>
+            </form>
+        </section>
+
+        <section class="sit-card mesh-card">
+            <div class="sit-card-head"><h2>Passes</h2></div>
+            <form method="post" class="admin-action-form" style="max-width:none">
+                <input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="create_pass">
+                <label>Type <select name="kind"><option value="guest">Approved guest (up to 72 h)</option><option value="trusted">Trusted user (up to 90 days)</option></select></label>
+                <label>Name <input type="text" name="label" maxlength="40" placeholder="e.g. Sam (camp 3)"></label>
+                <label>Valid for (hours) <input type="number" name="hours" min="0.25" max="2160" step="0.25" value="2"></label>
+                <label>Messages / 10 min <input type="number" name="per_window" min="1" max="30" value="3"></label>
+                <label><input type="checkbox" name="dm"> Direct messages (trusted only)</label>
+                <?php if ($pol['tx_channels']): ?><fieldset><legend>Channels (none ticked = all guest channels)</legend><?php foreach ($pol['tx_channels'] as $i): ?><label><input type="checkbox" name="channels[]" value="<?= (int) $i ?>"> <?= $h($chanName[$i] ?? "Channel $i") ?></label> <?php endforeach; ?></fieldset><?php endif; ?>
+                <button type="submit">Create pass</button>
+            </form>
+            <?php if ($passes): ?><div class="table-wrapper"><table class="sit-table">
+                <thead><tr><th>Name</th><th>Type</th><th>Limit</th><th>Status</th><th></th></tr></thead><tbody>
+                <?php foreach (array_slice($passes, 0, 50) as $p): $live = empty($p['revoked']) && (int) $p['expires'] > $now; ?>
+                    <tr><td><?= $h($p['label']) ?></td><td><?= $h($p['kind']) ?><?= !empty($p['dm']) ? ' + DM' : '' ?></td><td><?= (int) $p['per_window'] ?>/10 min</td>
+                        <td><?= !empty($p['revoked']) ? 'revoked' : ((int) $p['expires'] > $now ? 'valid until ' . $h(date('M j H:i', (int) $p['expires'])) : 'expired') ?></td>
+                        <td><?= $live ? $form('revoke', '<input type="hidden" name="id" value="' . $h($p['id']) . '"><button type="submit">Revoke</button>') : '' ?></td></tr>
+                <?php endforeach; ?></tbody></table></div><?php endif; ?>
+        </section>
+
+        <section class="sit-card mesh-card">
+            <div class="sit-card-head"><h2>All messages heard</h2><span class="muted sit-small">operator only</span></div>
+            <?php $all = array_reverse(array_merge(
+                array_map(static fn($m) => $m + ['_k' => 'ch'], $st['messages'] ?? []),
+                array_map(static fn($m) => $m + ['_k' => 'dm'], $st['direct'] ?? [])));
+                usort($all, static fn($a, $b) => (int) ($b['rx_time'] ?? 0) <=> (int) ($a['rx_time'] ?? 0)); ?>
+            <?php if (!$all): ?><p class="sit-none">Nothing heard yet.</p><?php else: ?>
+                <ol class="mesh-msgs"><?php foreach (array_slice($all, 0, 100) as $m): ?>
+                    <li class="mesh-msg<?= !empty($m['mine']) ? ' mesh-mine' : '' ?><?= $m['_k'] === 'dm' ? ' mesh-dm' : '' ?>">
+                        <span class="mesh-from"><?= $h(!empty($m['mine']) ? 'PirateBox' : ($m['from'] ?? '?')) ?></span>
+                        <span class="mesh-text"><?= $h($m['text']) ?></span>
+                        <span class="mesh-meta"><?= $m['_k'] === 'dm' ? '<strong>direct message</strong>' : $h($chanName[(int) ($m['channel'] ?? 0)] ?? 'Channel ' . (int) ($m['channel'] ?? 0)) ?> &middot; <?= $h(piratebox_mesh_ago((int) ($m['rx_time'] ?? 0), $now)) ?><?= isset($m['snr']) ? ' &middot; SNR ' . $h($m['snr']) . ' dB' : '' ?><?= isset($m['rssi']) ? ' &middot; RSSI ' . $h($m['rssi']) . ' dBm' : '' ?><?= isset($m['hops']) ? ' &middot; ' . (int) $m['hops'] . ' hops' : '' ?></span></li>
+                <?php endforeach; ?></ol>
+            <?php endif; ?>
+        </section>
+
+        <section class="sit-card mesh-card">
+            <div class="sit-card-head"><h2>Nodes</h2><span class="muted sit-small"><?= count($st['nodes'] ?? []) ?> known</span></div>
+            <?php if (empty($st['nodes'])): ?><p class="sit-none">No nodes yet.</p><?php else: ?>
+            <div class="table-wrapper"><table class="sit-table">
+                <thead><tr><th>Name</th><th>ID</th><th>Last heard</th><th>SNR</th><th>Hops</th><th>Battery</th><th>Position</th></tr></thead><tbody>
+                <?php foreach (array_slice($st['nodes'], 0, 150) as $n): ?>
+                    <tr><td><?= $h($n['name'] ?? '?') ?><?= !empty($n['short']) ? ' <span class="muted">(' . $h($n['short']) . ')</span>' : '' ?></td><td class="sit-small"><?= $h($n['node_id']) ?></td>
+                        <td><?= $h(piratebox_mesh_ago(isset($n['last_heard']) ? (int) $n['last_heard'] : null, $now)) ?></td>
+                        <td><?= isset($n['snr']) ? $h($n['snr']) : '&ndash;' ?></td><td><?= isset($n['hops']) ? (int) $n['hops'] : '&ndash;' ?></td>
+                        <td><?= isset($n['battery']) ? (int) $n['battery'] . '%' : '&ndash;' ?></td>
+                        <td class="sit-small"><?= !empty($n['position']) ? $h($n['position']['lat'] . ', ' . $n['position']['lon']) : '&ndash;' ?></td></tr>
+                <?php endforeach; ?></tbody></table></div>
+            <?php endif; ?>
+        </section>
+        <?php endif; ?>
+    </div>
+</body>
+
+</html>
