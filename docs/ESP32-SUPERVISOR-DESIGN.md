@@ -1444,3 +1444,19 @@ reinstalls the daemon and restarts the service itself (line 55).
 The restart also recovers the current boot's missing identity. Verify with
 `python3 tools/diagnose_esp32_supervisor.py`: non-null `fw_version`,
 `capabilities` listed, sensors `AVAILABLE`, bus `5 ok / 5`.
+
+**Installed + verified (2026-12-04 00:07:24, operator ran the installer).**
+- Live `/usr/local/bin` copies and the unit file match `6054afd`.
+- After the restart: `fw_version` `0.2.0`, protocol 1, board
+  `esp32s3-n16r8`, `caps` `temp_internal`/`bh1750`/`ds18b20`; ESP32
+  `uptime_ms` continuous, `reset_reason` `poweron` (not reset).
+- Link `AVAILABLE`, `temp_internal` and `bh1750` `AVAILABLE`, DS18B20 bus
+  5/5, `malformed_lines` 0, `NRestarts` 0.
+- Environment page JSON lists ambient light + Probes 1-5. The OLED's
+  hardware-warning inputs classify as no warning.
+- **The retry path itself was not exercised live:** the first
+  `get_info` after the restart was answered (no "get_info resent" log
+  line). Retry behavior is covered by the unit tests only.
+- One isolated DS18B20 `DEGRADED` classification was seen in a manual
+  spot check; the next 30 checks over 60 s were all `AVAILABLE`.
+  Probably a read landing mid-cycle, not investigated further.

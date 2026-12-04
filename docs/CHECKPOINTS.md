@@ -1740,3 +1740,99 @@ recurred without handling, time still correct
 (`sudo set_piratebox_ups_autoshutdown.sh disabled`). ESP32 daemon:
 reinstall from the previous commit (`301933d`), the only daemon file
 changed.
+
+## End of session 2026-12-03/04: state at 00:15 PST and where to start next
+
+**Live state (read-only check, boot 23:42:50, up ~30 min):**
+- `main` = `origin/main` (this commit). Web `VERSION` `301933d`: later
+  commits change only docs and the ESP32 daemon; the daemon is installed
+  separately and matches the repo.
+- **UPS:** `AVAILABLE`; 3.736 V; +0.16 A charging (unverified scale);
+  source `external`; alert `normal`.
+- **Charge estimate:** "~46-47 %" is the charging-voltage estimate,
+  which reads high. Under load the same pack showed ~12 % at 23:50.
+- **Autoshutdown:** **`dry-run` / `armed`**, not enabled.
+- **Power and buses:** `get_throttled` `0x0`, 0 kernel undervoltage
+  lines; I2C 0x2d/0x3c/0x43/0x57/0x68; USB 7 devices, no disconnects
+  this boot.
+- **Services:** HTTP + captive portal 45/45, `pb-ap` AP on channel 6,
+  status JSON API 200. Homepage reads "External power · Battery charging".
+- **Daemons:** OLED and ESP32 supervisor active (identity restored,
+  5/5 probes + BH1750), 0 failed units; NTP synced, RTC detected.
+
+**Charging trend (history store, 5 min):**
+- 22:52 3.616 V → 23:40 3.708 V: about +0.1 V/h while charging at
+  0.13-0.20 A.
+- After the 68 s battery dip (3.512 V at 23:49): 23:54 3.732 →
+  00:09 3.736 V, flat.
+- If the shunt scale (0.05 Ω) is right, 0.15-0.2 A into a 10.6 Ah pack
+  is roughly a 2-3 day full charge. If it is the vendor's 0.01 Ω, it is
+  5x that current, roughly overnight. **This is unresolved until
+  calibration.** Don't expect "full" by morning.
+- No charging abnormality seen: no undervoltage, no read errors, smooth
+  voltage rise. A slow-but-normal charge and a current-limited charge
+  look the same with the data available.
+
+**Temperatures:**
+- DS18B20 Probes 1-5 at 26.0-26.9 °C, stable over their history; ESP32
+  die 36-40 °C; Pi SoC 45 °C.
+- **No battery temperature is measured.** The HAT has no cell
+  thermistor readout (POWER-UPS-DESIGN.md §9), and no probe is on the
+  cells. The probe readings are enclosure/ambient temperatures and do
+  **not** establish that the cells are at a safe temperature while
+  charging. A probe on the cells is the fix (§8).
+
+**What was done today (details in the entries above and the linked docs):**
+
+| Item | Status | Where |
+|---|---|---|
+| Replacement Pi 3B+ installed, migrated | done, live-verified | entry "Replacement Pi 3B+ + Waveshare UPS HAT (D)" |
+| Waveshare UPS HAT (D) + 2x 53G (1S2P) | installed | POWER-UPS-DESIGN.md §5-§6 |
+| Pogo-pin troubleshooting (rounds 2-3) | recovered by cleaning + reseat | POWER-UPS-DESIGN.md §10a-§10b |
+| Shared I2C bus, all 5 devices (round 4) | validated, 150/150 | POWER-UPS-DESIGN.md §10c |
+| Undervoltage | `0x0` since round 3; cause unattributed, Wi-Fi load-step test pending | POWER-INTEGRITY-DIAGNOSIS.md §14-§17 |
+| UPS telemetry, history, OLED, Stats/admin | implemented + deployed + live-verified; current scale/sign **unverified** | POWER-UPS-DESIGN.md §7, §9 |
+| Homepage power indicator | deployed + live-verified | POWER-UPS-DESIGN.md §12 |
+| Graceful low-battery shutdown | implemented, 41 unit tests (**simulated** low-battery only); real poweroff path **physically** validated by `test-shutdown`; **not enabled** (dry-run) | §13, §13b |
+| Battery transition test | **shortened, 68 s**: transitions/flow/monitoring correct; pack at ~12 % loaded | §13b |
+| ESP32 identity recovery fix | installed + verified (retry path unit-tested only) | ESP32-SUPERVISOR-DESIGN.md §25 |
+| RTC `SET TIME!` recurrence | open: time kept; OSF flag unreadable via `hwclock` | RTC-TIME-READINESS-DESIGN.md §13a |
+
+**Never done (do not describe as done):** real low-battery shutdown under
+physical discharge, current calibration, measured capacity/runtime,
+UPS hardware output cutoff, automatic restart on power return.
+
+**Tomorrow, in order:**
+1. **Establish reality** (CLAUDE.md §1), then review the overnight
+   charging history: `/var/lib/piratebox-history/ups_battery_{voltage,current}.json`
+   (5-min raw tier), plus `get_throttled`, `dmesg | grep -i voltage` and
+   UPS read errors over the whole night.
+2. **Has charging terminated?** Look for constant-voltage behavior near
+   ~4.1-4.2 V and the current tapering to near zero. Until the shunt
+   scale is known, judge it by voltage plateau + current *trend*, not
+   absolute amps. If it is still rising slowly, keep charging; don't
+   test on a partial pack.
+3. **Repeat §13a step 4** (supervised 10 min on battery, dry-run,
+   `tools/monitor_power_stability.py` + the 30 s sampler used tonight).
+   Stop rule unchanged: approaching 3.50 V or anything unexpected.
+4. **Operator decision on enabling** (§13a step 5) only after step 3
+   passes. It stays an explicit operator confirmation.
+5. **Current calibration:** the differential 0.5 A load-tester method in
+   POWER-UPS-DESIGN.md §10d step 2. Code flags change only after a clear
+   result, with operator approval.
+6. **Capacity/runtime:** supervised endurance run (§10d step 6), stopping
+   at the first debounced LOW or 3.5 V. Replace the generic curve only
+   from measured data.
+7. **UPS hardware output cutoff + automatic restart:** investigation only.
+   This involves the undocumented MCU auto-restore write and needs an
+   operator decision plus a new narrow sudoers grant (§8, §10d step 7).
+   No register writes without that.
+8. **RTC:** measure the CR2032 on the module and check its seating.
+   Separately, decide whether a forced read-only `i2cget -f -y 1 0x68
+   0x0f` (status register; the driver owns 0x68) is acceptable to read
+   OSF directly. Note the driver clears OSF at probe, so after boot it
+   will read 0 anyway. The boot-time `SET TIME!` line is the only OSF
+   evidence this kernel driver exposes.
+9. **Optional:** a probe on the cells, for real battery temperature
+   (item above); and making the journal persistent (decision log
+   2026-12-04: more SD writes, a system-config change, operator's call).
