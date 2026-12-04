@@ -992,8 +992,10 @@ holds nothing from the previous boot.
   logged out. `timesyncd`'s clock file was stamped 00:17:08. This is
   the same signature as the 23:41 `test-shutdown`: **an orderly
   shutdown at ~00:17:05**, not a power loss (no `on_battery` event, no
-  `autoshutdown_*` event). The command itself isn't recorded; the
-  operator is asked to confirm.
+  `autoshutdown_*` event). **Operator-confirmed (2026-12-04):**
+  PirateBox was shut down deliberately and charging power was
+  disconnected overnight. **The flat overnight voltage is expected,
+  not a charging fault.**
 - This boot started 10:07:33 (RTC). The ESP32 reports `reset_reason:
   poweron` with uptime matching this boot, so the USB hub's own supply
   was also off overnight. During the 23:41 halt the ESP32 had stayed
@@ -1002,7 +1004,9 @@ holds nothing from the previous boot.
   Ten hours of charging at any of the candidate rates would have raised
   this far more. Charging time since last night's checkpoint is
   therefore ~1.5 h last night (22:42-00:17, minus 68 s on battery)
-  plus this boot. **The overnight charge did not happen.**
+  plus this boot. **There was no overnight charge, because the charger
+  was deliberately disconnected (operator-confirmed). This does not
+  indicate a fault.**
 
 **Morning health (all confirmed):** `0x0`, no kernel undervoltage
 lines; I2C 0x2d/0x3c/0x43/0x57/0x68 `UU`; USB 7 devices, same tree as
