@@ -25,6 +25,7 @@ require_once __DIR__ . '/../includes/mode.php';
 require_once __DIR__ . '/../includes/metrics.php';
 require_once __DIR__ . '/../includes/i18n.php';
 require_once __DIR__ . '/../includes/home_power.php';
+require_once __DIR__ . '/../includes/home_clock.php';
 
 $piratebox_mode = piratebox_get_mode();
 $connStats = piratebox_get_connection_stats();
@@ -103,8 +104,8 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
 <body>
     <?php require_once __DIR__ . '/../includes/navbar.php'; ?>
 
-    <!-- Homepage status line: connection activity + power indicator
-         (2026-12-03). One quiet, wrapping row - not a dashboard. The
+    <!-- Homepage status line: connection activity + clock (2026-12-04,
+         includes/home_clock.php) + power indicator (2026-12-03). One quiet, wrapping row - not a dashboard. The
          power half is decided server-side (includes/home_power.php)
          and refreshed every 30 s by scripts.js via ?fetch=power. -->
     <div class="home-status-line">
@@ -114,6 +115,7 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
                 <?= $connStats['current'] ?> connected &middot; <?= $connStats['last_24h'] ?> connection<?= $connStats['last_24h'] === 1 ? '' : 's' ?> in 24h
             </span>
         <?php endif; ?>
+        <?= piratebox_render_home_clock(piratebox_get_home_clock_view()) ?>
         <span class="visually-hidden" id="power-status-announce" aria-live="polite"></span>
         <a class="power-status power-tone-<?= htmlspecialchars($powerView['tone']) ?>" id="power-status" href="/utility/status/" data-power-state="<?= htmlspecialchars($powerView['state']) ?>" title="Power status - the battery percentage is an estimate. Details on the Stats page."><?= piratebox_home_power_inner_html($powerView) ?></a>
     </div>

@@ -594,6 +594,153 @@ ul#chat li.pending {
     margin: 0;
 }
 
+/* Homepage clock (2026-12-04, includes/home_clock.php): a compact
+   <details> disclosure in the status line. The panel is positioned
+   under the summary on wide screens and becomes a full-width sheet
+   on narrow ones. */
+.home-clock {
+    position: relative;
+    display: inline-block;
+}
+
+.home-clock > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.25rem;
+    padding: 0 0.15rem;
+    cursor: pointer;
+    list-style: none;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.home-clock > summary::-webkit-details-marker {
+    display: none;
+}
+
+.home-clock > summary::after {
+    content: "";
+    width: 0.4rem;
+    height: 0.4rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    margin-left: 0.1rem;
+}
+
+.home-clock[open] > summary::after {
+    transform: translateY(2px) rotate(-135deg);
+}
+
+.home-clock > summary:hover,
+.home-clock[open] > summary {
+    color: var(--text-primary);
+}
+
+.home-clock-icon {
+    flex: none;
+    color: var(--accent);
+}
+
+.home-clock-time {
+    color: var(--text-primary);
+    font-weight: bold;
+    font-size: 0.95rem;
+    font-family: var(--font-mono);
+}
+
+.home-clock-zone {
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+}
+
+.home-clock-flag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: var(--color-warning);
+    color: var(--bg-page);
+    font-size: 0.7rem;
+    font-weight: bold;
+}
+
+.home-clock-panel {
+    position: absolute;
+    z-index: 60;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 19rem;
+    max-width: calc(100vw - 1.5rem);
+    margin-top: 0.25rem;
+    padding: 0.75rem 0.9rem;
+    background: var(--bg-panel);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel), 0 8px 24px rgba(0, 0, 0, .25);
+    text-align: left;
+    font-size: 0.85rem;
+}
+
+.home-clock-panel dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+}
+
+.home-clock-panel dt {
+    color: var(--text-muted);
+}
+
+.home-clock-panel dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.home-clock-synced .home-clock-conf {
+    color: var(--color-success);
+}
+
+.home-clock-unverified .home-clock-conf,
+.home-clock-unknown .home-clock-conf {
+    color: var(--color-warning);
+    font-weight: bold;
+}
+
+.home-clock-note {
+    margin: 0.6rem 0 0.4rem;
+    font-size: 0.78rem;
+}
+
+.home-clock-more {
+    margin: 0;
+}
+
+@media (max-width: 560px) {
+    .home-clock {
+        position: static;
+    }
+    .home-clock-date {
+        display: none;
+    }
+    .home-status-line {
+        position: relative;
+    }
+    .home-clock-panel {
+        left: 0.75rem;
+        right: 0.75rem;
+        width: auto;
+        max-width: none;
+        transform: none;
+    }
+}
+
 .power-status {
     display: inline-flex;
     align-items: center;

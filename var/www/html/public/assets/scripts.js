@@ -610,6 +610,76 @@ document.addEventListener('DOMContentLoaded', function () {
         setInterval(updateBadges, 3000);
     }
 
+    // Homepage clock (2026-12-04, includes/home_clock.php). Advances
+    // the server's own reading by elapsed seconds from this browser's
+    // timer - never reads the visitor's clock as the time itself - and
+    // formats it in PirateBox's configured zone (Intl), falling back to
+    // the server's fixed UTC offset if this browser lacks zone data.
+    // No network requests: the page's own reading is the only source.
+    const homeClock = document.getElementById('home-clock');
+    if (homeClock) {
+        const baseUnix = parseInt(homeClock.getAttribute('data-unix'), 10);
+        const zone = homeClock.getAttribute('data-tz') || 'UTC';
+        const fixedOffset = parseInt(homeClock.getAttribute('data-offset'), 10) || 0;
+        const loadedAt = Date.now();
+        const lang = document.documentElement.lang === 'es' ? 'es' : 'en-GB';
+        let fmts = null;
+        try {
+            const mk = (o) => new Intl.DateTimeFormat(lang, Object.assign({ timeZone: zone }, o));
+            fmts = {
+                time: mk({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+                time_full: mk({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
+                date_short: mk({ weekday: 'short', day: 'numeric', month: 'short' }),
+                date_long: mk({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+            };
+        } catch (e) {
+            fmts = null;
+        }
+        const pad = (n) => (n < 10 ? '0' : '') + n;
+        const utcHms = (d) => pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+        const fields = homeClock.querySelectorAll('[data-clock]');
+        const tick = function () {
+            if (isNaN(baseUnix)) return;
+            const elapsed = Math.max(0, Math.floor((Date.now() - loadedAt) / 1000));
+            const t = new Date((baseUnix + elapsed) * 1000);
+            const shifted = new Date(t.getTime() + fixedOffset * 1000);
+            const values = {
+                time: fmts ? fmts.time.format(t) : utcHms(shifted).slice(0, 5),
+                time_full: fmts ? fmts.time_full.format(t) : utcHms(shifted),
+                utc_time: utcHms(t),
+            };
+            if (fmts) {
+                values.date_short = fmts.date_short.format(t).replace(',', '');
+                values.date_long = fmts.date_long.format(t);
+            }
+            fields.forEach(function (el) {
+                const v = values[el.getAttribute('data-clock')];
+                if (v !== undefined && el.textContent !== v) el.textContent = v;
+            });
+        };
+        // Only the seconds in the open panel need 1 s ticks; the closed
+        // summary shows minutes, so tick slowly when closed.
+        let timer = null;
+        const schedule = function () {
+            if (timer) clearInterval(timer);
+            timer = setInterval(tick, homeClock.open ? 1000 : 15000);
+        };
+        homeClock.addEventListener('toggle', function () { tick(); schedule(); });
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+        // Close on Escape (returning focus) or on a tap outside it.
+        homeClock.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Escape' && homeClock.open) {
+                homeClock.open = false;
+                homeClock.querySelector('summary').focus();
+            }
+        });
+        document.addEventListener('click', function (ev) {
+            if (homeClock.open && !homeClock.contains(ev.target)) homeClock.open = false;
+        });
+        tick();
+        schedule();
+    }
+
     // Homepage power indicator (2026-12-03). Server-rendered first; this
     // only refreshes it. The server decides every state and returns the
     // finished, escaped HTML (includes/home_power.php) - nothing about
