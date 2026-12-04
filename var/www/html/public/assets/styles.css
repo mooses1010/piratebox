@@ -24,9 +24,31 @@
     --color-success: #4ade80;
 }
 
+/* Theme structure tokens (2026-12-04, docs/THEME-SYSTEM-DESIGN.md).
+   The colour tokens above are what every theme MUST redefine (see
+   tools/test_theme_system.php). These extra tokens let a theme also
+   change typography, shapes, borders, shadows and background texture
+   without duplicating any component rule. The defaults below reproduce
+   the original look exactly; a theme overrides only what it needs, in
+   an html[data-theme="..."] block (higher specificity than :root). All
+   fonts are local system fonts - nothing is downloaded. */
+:root {
+    --font-body: -apple-system, BlinkMacSystemFont, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    --font-heading: var(--font-body);
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    --heading-transform: uppercase;
+    --heading-spacing: normal;
+    --heading-weight: bold;
+    --radius-panel: 0;
+    --radius-control: 0;
+    --shadow-panel: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    --page-texture: none;
+}
+
 body {
-    font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-family: var(--font-body);
     background: var(--bg-page);
+    background-image: var(--page-texture);
     color: var(--text-primary);
     margin: 0;
     padding: 1rem;
@@ -41,7 +63,10 @@ body.centered-page {
 h1,
 h2 {
     text-align: center;
-    text-transform: uppercase;
+    text-transform: var(--heading-transform);
+    font-family: var(--font-heading);
+    letter-spacing: var(--heading-spacing);
+    font-weight: var(--heading-weight);
 }
 
 .muted {
@@ -70,7 +95,7 @@ form {
     display: flex;
     flex-direction: column;
     gap: 1rem;
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075)
+    box-shadow: var(--shadow-panel)
 }
 
 input[type="file"],
@@ -109,7 +134,7 @@ button {
 button:hover {
     background: var(--accent-hover);
     color: var(--text-on-accent);
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075)
+    box-shadow: var(--shadow-panel)
 }
 
 button:disabled {
@@ -237,7 +262,7 @@ button.upload-animation:disabled {
     padding: 1rem;
     margin-bottom: 1rem;
     border-left: 4px solid var(--accent);
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    box-shadow: var(--shadow-panel);
 }
 
 .message-header {
@@ -315,7 +340,7 @@ button.upload-animation:disabled {
     padding: 0.5rem 1rem;
     color: var(--text-primary);
     margin-bottom: 20px;
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    box-shadow: var(--shadow-panel);
 }
 
 .navbar-brand {
@@ -448,7 +473,7 @@ ul#chat {
     box-sizing: border-box;
     background: var(--bg-panel);
     border: none;
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    box-shadow: var(--shadow-panel);
     scrollbar-width: thin;
     scrollbar-color: var(--border-subtle) var(--bg-page);
 }
@@ -516,7 +541,7 @@ ul#chat li.pending {
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    box-shadow: var(--shadow-panel);
 }
 
 .stat-label {
@@ -567,6 +592,153 @@ ul#chat li.pending {
 
 .home-status-line .conn-status-line {
     margin: 0;
+}
+
+/* Homepage clock (2026-12-04, includes/home_clock.php): a compact
+   <details> disclosure in the status line. The panel is positioned
+   under the summary on wide screens and becomes a full-width sheet
+   on narrow ones. */
+.home-clock {
+    position: relative;
+    display: inline-block;
+}
+
+.home-clock > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.25rem;
+    padding: 0 0.15rem;
+    cursor: pointer;
+    list-style: none;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.home-clock > summary::-webkit-details-marker {
+    display: none;
+}
+
+.home-clock > summary::after {
+    content: "";
+    width: 0.4rem;
+    height: 0.4rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    margin-left: 0.1rem;
+}
+
+.home-clock[open] > summary::after {
+    transform: translateY(2px) rotate(-135deg);
+}
+
+.home-clock > summary:hover,
+.home-clock[open] > summary {
+    color: var(--text-primary);
+}
+
+.home-clock-icon {
+    flex: none;
+    color: var(--accent);
+}
+
+.home-clock-time {
+    color: var(--text-primary);
+    font-weight: bold;
+    font-size: 0.95rem;
+    font-family: var(--font-mono);
+}
+
+.home-clock-zone {
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+}
+
+.home-clock-flag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: var(--color-warning);
+    color: var(--bg-page);
+    font-size: 0.7rem;
+    font-weight: bold;
+}
+
+.home-clock-panel {
+    position: absolute;
+    z-index: 60;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 19rem;
+    max-width: calc(100vw - 1.5rem);
+    margin-top: 0.25rem;
+    padding: 0.75rem 0.9rem;
+    background: var(--bg-panel);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel), 0 8px 24px rgba(0, 0, 0, .25);
+    text-align: left;
+    font-size: 0.85rem;
+}
+
+.home-clock-panel dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+}
+
+.home-clock-panel dt {
+    color: var(--text-muted);
+}
+
+.home-clock-panel dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.home-clock-synced .home-clock-conf {
+    color: var(--color-success);
+}
+
+.home-clock-unverified .home-clock-conf,
+.home-clock-unknown .home-clock-conf {
+    color: var(--color-warning);
+    font-weight: bold;
+}
+
+.home-clock-note {
+    margin: 0.6rem 0 0.4rem;
+    font-size: 0.78rem;
+}
+
+.home-clock-more {
+    margin: 0;
+}
+
+@media (max-width: 560px) {
+    .home-clock {
+        position: static;
+    }
+    .home-clock-date {
+        display: none;
+    }
+    .home-status-line {
+        position: relative;
+    }
+    .home-clock-panel {
+        left: 0.75rem;
+        right: 0.75rem;
+        width: auto;
+        max-width: none;
+        transform: none;
+    }
 }
 
 .power-status {
@@ -638,7 +810,7 @@ ul#chat li.pending {
     padding: 1rem;
     max-width: 900px;
     margin: 0 auto 1.5rem auto;
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    box-shadow: var(--shadow-panel);
 }
 
 .history-range-buttons {
@@ -817,7 +989,7 @@ img,
     padding: 1.25rem 1.5rem;
     background: var(--bg-panel);
     border-left: 4px solid var(--accent);
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    box-shadow: var(--shadow-panel);
 }
 
 .hero h1 {
@@ -879,7 +1051,7 @@ img,
 }
 
 .site-footer .footer-url {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     color: var(--accent);
 }
 
@@ -978,7 +1150,7 @@ img,
 
 .help-url {
     display: inline-block;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     background: var(--bg-input);
     color: var(--accent);
     padding: 0.25rem 0.5rem;
@@ -1176,7 +1348,7 @@ ul#chat li.empty-state {
     color: var(--text-primary);
     border-left: 4px solid var(--accent);
     padding: 1.5rem 1rem;
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    box-shadow: var(--shadow-panel);
     text-decoration: none;
     min-height: 8rem;
     justify-content: center;
@@ -1236,7 +1408,7 @@ ul#chat li.empty-state {
     background: var(--bg-panel);
     border-left: 4px solid var(--accent);
     padding: 1.25rem 1.5rem;
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    box-shadow: var(--shadow-panel);
     /* 2026-09-11 fix: .landing-sides-grid is a CSS Grid, whose default
        align-items:stretch already makes the two .landing-side panels
        equal overall height side by side - the bug was never unequal
@@ -1401,6 +1573,414 @@ ul#chat li.empty-state {
     color: var(--text-on-accent);
 }
 
+/* Map Library (2026-12-04, public/utility/maps/library/): an image
+   library of existing maps. Theme tokens only, so every theme styles it. */
+a.radio-chip {
+    display: inline-block;
+    text-decoration: none;
+}
+
+.maplib-search {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 1rem 0 1.25rem;
+}
+
+.maplib-search input[type="search"] {
+    flex: 1 1 18rem;
+    min-width: 0;
+}
+
+.maplib-search select {
+    flex: 0 1 12rem;
+}
+
+.maplib-btn,
+a.maplib-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.5rem;
+    padding: 0.45rem 1rem;
+    background: var(--accent);
+    color: var(--text-on-accent);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-control);
+    font: inherit;
+    font-weight: bold;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.maplib-btn:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+.maplib-btn-secondary,
+a.maplib-btn-secondary {
+    background: transparent;
+    color: var(--accent);
+}
+
+.maplib-btn-secondary:hover {
+    background: var(--bg-panel-hover);
+    color: var(--accent-hover);
+}
+
+.maplib-intro {
+    max-width: 52rem;
+}
+
+.maplib-heading {
+    margin-top: 1.75rem;
+}
+
+.maplib-subheading {
+    margin-top: 1.5rem;
+    font-size: 1rem;
+}
+
+.maplib-chips {
+    margin: 0.5rem 0 1rem;
+}
+
+.maplib-grid,
+.maplib-groups {
+    list-style: none;
+    margin: 0.75rem 0 1.5rem;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+    gap: 0.85rem;
+}
+
+.maplib-groups {
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+}
+
+.maplib-grid-small {
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+}
+
+.maplib-grid > li > a,
+.maplib-groups > li > a {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+    overflow: hidden;
+    color: var(--text-primary);
+    text-decoration: none;
+    transition: border-color 0.15s, transform 0.15s;
+}
+
+.maplib-grid > li > a:hover,
+.maplib-grid > li > a:focus-visible,
+.maplib-groups > li > a:hover,
+.maplib-groups > li > a:focus-visible {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+}
+
+.maplib-thumb {
+    display: block;
+    aspect-ratio: 4 / 3;
+    background: #e9e6dc;
+    overflow: hidden;
+}
+
+.maplib-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+}
+
+.maplib-card-title {
+    display: block;
+    padding: 0.5rem 0.65rem 0.15rem;
+    font-weight: bold;
+    font-size: 0.88rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.maplib-groups .maplib-card-title {
+    font-family: var(--font-heading);
+    font-size: 1rem;
+}
+
+.maplib-card-meta {
+    display: block;
+    padding: 0 0.65rem 0.6rem;
+    margin-top: auto;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.maplib-places {
+    list-style: none;
+    margin: 0.75rem 0 1.5rem;
+    padding: 0;
+    columns: 14rem auto;
+    column-gap: 1.5rem;
+}
+
+.maplib-places li {
+    break-inside: avoid;
+}
+
+.maplib-places a {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.4rem 0.5rem;
+    border-bottom: 1px solid var(--border-subtle);
+    text-decoration: none;
+    color: var(--text-primary);
+}
+
+.maplib-places a:hover {
+    background: var(--bg-panel-hover);
+    color: var(--accent);
+}
+
+.maplib-count {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.85em;
+}
+
+.maplib-pager {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0 0 1.5rem;
+}
+
+.maplib-pager a,
+.maplib-pager span {
+    min-width: 2.2rem;
+    padding: 0.35rem 0.5rem;
+    text-align: center;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+}
+
+.maplib-pager span {
+    background: var(--accent);
+    color: var(--text-on-accent);
+    border-color: var(--accent);
+}
+
+.maplib-empty {
+    padding: 1rem;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel);
+}
+
+.maplib-footnote {
+    margin-top: 2rem;
+    font-size: 0.82rem;
+}
+
+/* Viewer */
+.maplib-title {
+    margin-bottom: 0.75rem;
+}
+
+.maplib-viewer {
+    position: relative;
+    background: #d9d6cc;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel);
+    overflow: hidden;
+}
+
+.maplib-viewer > img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+.maplib-viewer.maplib-viewer-js {
+    height: min(78vh, 60rem);
+    min-height: 18rem;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.maplib-viewer.maplib-viewer-js.dragging {
+    cursor: grabbing;
+}
+
+.maplib-viewer.maplib-viewer-js > img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: none;
+    transform-origin: 0 0;
+    will-change: transform;
+}
+
+.maplib-viewer:fullscreen {
+    height: 100vh;
+    border: 0;
+    border-radius: 0;
+}
+
+.maplib-viewer:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.maplib-controls {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    z-index: 2;
+}
+
+.maplib-controls button {
+    width: 2.6rem;
+    height: 2.6rem;
+    min-height: 0;
+    padding: 0;
+    font-size: 1.05rem;
+    font-weight: bold;
+    background: rgba(20, 20, 28, 0.78);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: var(--radius-control);
+    cursor: pointer;
+}
+
+.maplib-controls button[data-zoom="fit"],
+.maplib-controls button[data-zoom="actual"] {
+    font-size: 0.72rem;
+}
+
+.maplib-controls button:hover {
+    background: var(--accent);
+    color: var(--text-on-accent);
+}
+
+.maplib-zoom-hint {
+    position: absolute;
+    left: 0.6rem;
+    bottom: 0.5rem;
+    margin: 0;
+    padding: 0.2rem 0.55rem;
+    font-size: 0.72rem;
+    background: rgba(20, 20, 28, 0.7);
+    color: #fff;
+    border-radius: 0.25rem;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.maplib-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.9rem 0;
+}
+
+.maplib-prevnext {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0.5rem 0 1rem;
+    font-size: 0.9rem;
+}
+
+.maplib-meta {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.4rem 1rem;
+    max-width: 60rem;
+    padding: 1rem;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel);
+}
+
+.maplib-meta dt {
+    color: var(--text-muted);
+    font-weight: bold;
+}
+
+.maplib-meta dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.maplib-src {
+    font-family: var(--font-mono);
+    font-size: 0.8em;
+}
+
+.maplib-feature {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    margin: 1rem 0 1.5rem;
+    padding: 1rem;
+    background: var(--bg-panel);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+}
+
+.maplib-feature p {
+    flex: 1 1 18rem;
+    margin: 0;
+}
+
+@media (max-width: 600px) {
+    .maplib-meta {
+        grid-template-columns: 1fr;
+    }
+
+    .maplib-meta dd {
+        margin-bottom: 0.4rem;
+    }
+
+    .maplib-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 0.6rem;
+    }
+
+    .maplib-viewer.maplib-viewer-js {
+        height: 70vh;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .maplib-grid > li > a,
+    .maplib-groups > li > a {
+        transition: none;
+    }
+
+    .maplib-grid > li > a:hover,
+    .maplib-groups > li > a:hover {
+        transform: none;
+    }
+}
+
 .radio-no-results {
     text-align: center;
     color: var(--text-muted);
@@ -1425,7 +2005,7 @@ ul#chat li.empty-state {
     background: var(--bg-panel);
     border-left: 4px solid var(--accent);
     margin-bottom: 0.6rem;
-    box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .075);
+    box-shadow: var(--shadow-panel);
 }
 
 .radio-entry summary {
@@ -1460,7 +2040,7 @@ ul#chat li.empty-state {
 }
 
 .radio-entry-freq {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     color: var(--accent);
     font-size: 0.9rem;
 }
@@ -2009,4 +2589,671 @@ select {
     --color-warning: #8f5814;
     --color-danger: #8b2e2e;
     --color-success: #4a6b3a;
+}
+/* ===================================================================
+   Expanded theme system (2026-12-04) - docs/THEME-SYSTEM-DESIGN.md
+   -------------------------------------------------------------------
+   1. Shape tokens applied to the shared panel/control selectors (once,
+      here, instead of per theme).
+   2. New colour themes: amethyst, rose, ocean, daylight, contrast.
+   3. Specialty themes - wired, sakura, fieldstation - each a colour
+      block plus a small html[data-theme] block of structural tokens
+      and decorative rules. Decorations are original inline SVG/CSS
+      gradients (no external images, fonts or network requests) and
+      never touch Emergency Mode's own warning styling.
+   4. Motion: every animation stops under prefers-reduced-motion or the
+      visitor's own "animations off" choice (html[data-motion="off"]).
+   =================================================================== */
+
+form, .message-card, .stat-card, .history-chart-panel, .hero, .utility-card,
+.landing-side, .radio-entry, .fieldtools-tool, .achievement-card, .help-note,
+.doc-figure, ul#chat, .identity-card, .radio-spectrum-wrap, .table-wrapper,
+.navbar, .site-footer, .theme-card, .atlas-card {
+    border-radius: var(--radius-panel);
+}
+
+button, input[type="text"], input[type="search"], textarea, select,
+#fileSearch, #radioSearch, .theme-switcher, .hero-actions a, .radio-chip {
+    border-radius: var(--radius-control);
+}
+
+.navbar-brand, .hero .hero-tagline {
+    font-family: var(--font-heading);
+}
+
+/* Amethyst - deep violet, soft lilac accents. */
+:root[data-theme="amethyst"] {
+    --bg-page: #17111f;
+    --bg-panel: #241a33;
+    --bg-panel-hover: #31234a;
+    --bg-input: #0d0913;
+    --text-primary: #ece4f8;
+    --text-on-accent: #1a0f26;
+    --text-muted: #a593c4;
+    --accent: #c7a2ff;
+    --accent-hover: #ddc6ff;
+    --border-subtle: #3d2e57;
+    --color-warning: #ffc46b;
+    --color-danger: #ff7093;
+    --color-success: #74e8ac;
+}
+
+/* Rose - dark rose and blush pink. */
+:root[data-theme="rose"] {
+    --bg-page: #1c1116;
+    --bg-panel: #2b1a22;
+    --bg-panel-hover: #3a2330;
+    --bg-input: #0f080b;
+    --text-primary: #f7e6ee;
+    --text-on-accent: #2a0f1b;
+    --text-muted: #c095a9;
+    --accent: #ff93bb;
+    --accent-hover: #ffb8d2;
+    --border-subtle: #4a2c3a;
+    --color-warning: #ffc061;
+    --color-danger: #ff7070;
+    --color-success: #7ee0a1;
+}
+
+/* Ocean - night-sea blue with a cyan accent. */
+:root[data-theme="ocean"] {
+    --bg-page: #0b1620;
+    --bg-panel: #13232f;
+    --bg-panel-hover: #1b3242;
+    --bg-input: #050c11;
+    --text-primary: #dbedf6;
+    --text-on-accent: #04141c;
+    --text-muted: #87a7bc;
+    --accent: #5cc8ea;
+    --accent-hover: #8fdaf3;
+    --border-subtle: #24404f;
+    --color-warning: #ffc15e;
+    --color-danger: #ff7a7a;
+    --color-success: #5be0a0;
+}
+
+/* Daylight - a plain, bright, neutral light theme for sunlight. */
+:root[data-theme="daylight"] {
+    --bg-page: #eef1f5;
+    --bg-panel: #ffffff;
+    --bg-panel-hover: #e5eaf1;
+    --bg-input: #ffffff;
+    --text-primary: #18212c;
+    --text-on-accent: #ffffff;
+    --text-muted: #56626f;
+    --accent: #1d5bb8;
+    --accent-hover: #164790;
+    --border-subtle: #c3ccd8;
+    --color-warning: #8a5a00;
+    --color-danger: #b3261e;
+    --color-success: #1e7a3c;
+}
+
+/* High Contrast - maximum legibility: white on black, yellow accents. */
+:root[data-theme="contrast"] {
+    --bg-page: #000000;
+    --bg-panel: #0a0a0a;
+    --bg-panel-hover: #262626;
+    --bg-input: #000000;
+    --text-primary: #ffffff;
+    --text-on-accent: #000000;
+    --text-muted: #d6d6d6;
+    --accent: #ffd400;
+    --accent-hover: #ffe866;
+    --border-subtle: #ffffff;
+    --color-warning: #ffd400;
+    --color-danger: #ff6b6b;
+    --color-success: #5cff95;
+}
+
+html[data-theme="contrast"] {
+    --shadow-panel: none;
+}
+
+html[data-theme="contrast"] :is(form, .message-card, .stat-card, .hero, .utility-card, .landing-side,
+    .radio-entry, .fieldtools-tool, .achievement-card, .help-note, .identity-card, .navbar, .theme-card, .atlas-card) {
+    border: 2px solid var(--border-subtle);
+}
+
+html[data-theme="contrast"] a {
+    text-decoration: underline;
+}
+
+html[data-theme="contrast"] :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+}
+
+/* -------------------------------------------------------------------
+   The Wired - an original late-90s network-terminal identity: dusk
+   purples and slate blues, CRT scanlines, terminal type, bracketed
+   panels, and a silhouette of telephone poles and sagging wires along
+   the bottom of the screen. Inspired by the mood of Serial Experiments
+   Lain and early-internet Japan; no artwork, logos or text from the
+   series is used.
+   ------------------------------------------------------------------- */
+:root[data-theme="wired"] {
+    --bg-page: #0d0b12;
+    --bg-panel: #16131e;
+    --bg-panel-hover: #221d2e;
+    --bg-input: #07060a;
+    --text-primary: #d3cce0;
+    --text-on-accent: #0d0b12;
+    --text-muted: #9389a6;
+    --accent: #b9a3e3;
+    --accent-hover: #dacdf5;
+    --border-subtle: #3a3348;
+    --color-warning: #e8c56c;
+    --color-danger: #e8698a;
+    --color-success: #8fd6b0;
+}
+
+html[data-theme="wired"] {
+    --font-body: "Segoe UI", "DejaVu Sans", Verdana, Arial, sans-serif;
+    --font-heading: "DejaVu Sans Mono", "Lucida Console", Consolas, ui-monospace, "Courier New", monospace;
+    --font-mono: "DejaVu Sans Mono", "Lucida Console", Consolas, ui-monospace, monospace;
+    --heading-transform: lowercase;
+    --heading-spacing: 0.22em;
+    --heading-weight: normal;
+    --radius-panel: 0;
+    --radius-control: 0;
+    --shadow-panel: 0 0 0 1px #2a2438, 0 0 18px rgba(120, 100, 180, .10);
+    --wired-blue: #6f84ba;
+    --page-texture:
+        linear-gradient(rgba(185, 163, 227, .035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(185, 163, 227, .035) 1px, transparent 1px);
+}
+
+html[data-theme="wired"] body {
+    background-size: 28px 28px;
+    padding-bottom: 7rem;
+}
+
+/* CRT scanlines over everything (static: no animation, no repaint cost) */
+html[data-theme="wired"] body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 50;
+    background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, .028) 0 1px, transparent 1px 3px);
+}
+
+/* Telephone poles and wires along the bottom edge (original SVG) */
+html[data-theme="wired"] body::before {
+    content: "";
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 150px;
+    pointer-events: none;
+    z-index: -1;
+    opacity: .9;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='150' viewBox='0 0 600 150'%3E%3Cg fill='none' stroke='%23272033' stroke-width='3'%3E%3Cpath d='M90 18V150M390 8V150'/%3E%3Cpath d='M66 26H114M72 40H108M366 16H414M372 30H408' stroke-width='4'/%3E%3C/g%3E%3Cg fill='none' stroke='%23231d2e' stroke-width='1.3'%3E%3Cpath d='M68 26Q228 70 368 16M112 26Q240 64 412 16M74 40Q232 82 374 30M106 40Q246 78 406 30'/%3E%3Cpath d='M368 16Q520 66 668 26M412 16Q548 60 712 26M374 30Q526 80 674 40M406 30Q556 76 706 40'/%3E%3Cpath d='M-232 16Q-80 66 68 26M-188 16Q-52 60 112 26M-226 30Q-74 80 74 40M-194 30Q-44 76 106 40'/%3E%3C/g%3E%3C/svg%3E") repeat-x left bottom / 600px 150px;
+}
+
+html[data-theme="wired"] :is(.hero, .utility-card, .radio-entry, .fieldtools-tool, .stat-card, .landing-side,
+    .message-card, .identity-card, .help-note, .history-chart-panel, .achievement-card, form, .theme-card, .atlas-card) {
+    border: 1px solid var(--border-subtle);
+    background-image:
+        linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent)),
+        linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent));
+    background-repeat: no-repeat;
+    background-size: 14px 1px, 1px 14px, 14px 1px, 1px 14px;
+    background-position: left top, left top, right bottom, right bottom;
+}
+
+html[data-theme="wired"] .hero {
+    border-left: 3px solid var(--wired-blue);
+}
+
+html[data-theme="wired"] .navbar {
+    border-bottom: 1px solid var(--border-subtle);
+    background-image: linear-gradient(90deg, rgba(111, 132, 186, .14), transparent 60%);
+}
+
+html[data-theme="wired"] .navbar-brand {
+    letter-spacing: 0.12em;
+    text-transform: lowercase;
+    font-weight: normal;
+}
+
+html[data-theme="wired"] .navbar-brand::after {
+    content: "// local node";
+    margin-left: .7rem;
+    font: 0.72rem var(--font-mono);
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+}
+
+html[data-theme="wired"] .hero .hero-tagline::before {
+    content: "> ";
+    color: var(--wired-blue);
+}
+
+html[data-theme="wired"] .hero .hero-tagline::after {
+    content: "_";
+    margin-left: .15em;
+    animation: wired-cursor 1.1s steps(1) infinite;
+}
+
+@keyframes wired-cursor {
+    50% { opacity: 0; }
+}
+
+html[data-theme="wired"] h1::before,
+html[data-theme="wired"] h2::before {
+    content: "[ ";
+    color: var(--wired-blue);
+}
+
+html[data-theme="wired"] h1::after,
+html[data-theme="wired"] h2::after {
+    content: " ]";
+    color: var(--wired-blue);
+}
+
+html[data-theme="wired"] a {
+    text-decoration-style: dotted;
+}
+
+html[data-theme="wired"] ::selection {
+    background: #b9a3e3;
+    color: #0d0b12;
+}
+
+html[data-theme="wired"] .hero-actions a {
+    font-family: var(--font-mono);
+    text-transform: lowercase;
+    letter-spacing: 0.06em;
+}
+
+@media (max-width: 560px) {
+    html[data-theme="wired"] .navbar-brand::after { content: none; }
+    html[data-theme="wired"] body::before { height: 90px; background-size: 360px 90px; opacity: .7; }
+}
+
+/* -------------------------------------------------------------------
+   Sakura - cherry blossom: blush, rose and cream, soft rounded panels,
+   a flowering branch on the hero card, a faint blossom pattern, and
+   optional slowly drifting petals (off under reduced motion).
+   ------------------------------------------------------------------- */
+:root[data-theme="sakura"] {
+    --bg-page: #fff4f6;
+    --bg-panel: #fffafb;
+    --bg-panel-hover: #ffe6ee;
+    --bg-input: #ffffff;
+    --text-primary: #3d2630;
+    --text-on-accent: #ffffff;
+    --text-muted: #85606e;
+    --accent: #c2416e;
+    --accent-hover: #9c2f57;
+    --border-subtle: #f0c3d1;
+    --color-warning: #94570a;
+    --color-danger: #b3261e;
+    --color-success: #2f7a4a;
+}
+
+html[data-theme="sakura"] {
+    --font-heading: Georgia, "Palatino Linotype", "Book Antiqua", "DejaVu Serif", serif;
+    --heading-transform: none;
+    --heading-spacing: 0.02em;
+    --radius-panel: 16px;
+    --radius-control: 999px;
+    --shadow-panel: 0 4px 16px rgba(194, 65, 110, .10), 0 1px 2px rgba(194, 65, 110, .08);
+    --page-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg fill='%23f5c2d1' fill-opacity='.35'%3E%3Cg transform='translate(40 46)'%3E%3Cellipse cy='-6' rx='4' ry='6.5'/%3E%3Cellipse cy='-6' rx='4' ry='6.5' transform='rotate(72)'/%3E%3Cellipse cy='-6' rx='4' ry='6.5' transform='rotate(144)'/%3E%3Cellipse cy='-6' rx='4' ry='6.5' transform='rotate(216)'/%3E%3Cellipse cy='-6' rx='4' ry='6.5' transform='rotate(288)'/%3E%3C/g%3E%3Cg transform='translate(132 128) scale(.7) rotate(20)'%3E%3Cellipse cy='-6' rx='4' ry='6.5'/%3E%3Cellipse cy='-6' rx='4' ry='6.5' transform='rotate(72)'/%3E%3Cellipse cy='-6' rx='4' ry='6.5' transform='rotate(144)'/%3E%3Cellipse cy='-6' rx='4' ry='6.5' transform='rotate(216)'/%3E%3Cellipse cy='-6' rx='4' ry='6.5' transform='rotate(288)'/%3E%3C/g%3E%3Cellipse cx='120' cy='40' rx='2.6' ry='4.2' transform='rotate(35 120 40)'/%3E%3Cellipse cx='58' cy='140' rx='2.6' ry='4.2' transform='rotate(-25 58 140)'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+html[data-theme="sakura"] body {
+    background-color: var(--bg-page);
+    background-image: var(--page-texture), linear-gradient(180deg, #ffe9ef 0%, #fff4f6 45%, #fffaf3 100%);
+    background-size: 180px 180px, 100% 100%;
+}
+
+html[data-theme="sakura"] :is(.hero, .utility-card, .radio-entry, .fieldtools-tool, .stat-card, .landing-side,
+    .message-card, .identity-card, .help-note, .history-chart-panel, .achievement-card, form, .theme-card, .atlas-card) {
+    border: 1px solid var(--border-subtle);
+}
+
+html[data-theme="sakura"] .hero {
+    position: relative;
+    border-left: 1px solid var(--border-subtle);
+    border-top: 4px solid #f3a9c0;
+    overflow: hidden;
+}
+
+html[data-theme="sakura"] .hero > * {
+    position: relative;
+    z-index: 1;
+}
+
+/* flowering branch, top-right of hero cards (original SVG) */
+html[data-theme="sakura"] .hero::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 150px;
+    height: 96px;
+    pointer-events: none;
+    z-index: 0;
+    opacity: .9;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 96'%3E%3Cpath d='M150 6C118 10 96 22 78 40S50 70 30 74' fill='none' stroke='%236b4436' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M96 26C100 40 98 52 90 62M120 12c4 10 2 20-4 28' fill='none' stroke='%236b4436' stroke-width='1.8' stroke-linecap='round'/%3E%3Cg fill='%23f7b3c7'%3E%3Cg transform='translate(80 38)'%3E%3Cellipse cy='-6' rx='4.5' ry='6.5'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(72)'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(144)'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(216)'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(288)'/%3E%3Ccircle r='2.2' fill='%23d95c84'/%3E%3C/g%3E%3Cg transform='translate(118 16) scale(.8)'%3E%3Cellipse cy='-6' rx='4.5' ry='6.5'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(72)'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(144)'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(216)'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(288)'/%3E%3Ccircle r='2.2' fill='%23d95c84'/%3E%3C/g%3E%3Cg transform='translate(44 66) scale(.9)'%3E%3Cellipse cy='-6' rx='4.5' ry='6.5'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(72)'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(144)'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(216)'/%3E%3Cellipse cy='-6' rx='4.5' ry='6.5' transform='rotate(288)'/%3E%3Ccircle r='2.2' fill='%23d95c84'/%3E%3C/g%3E%3Ccircle cx='92' cy='62' r='3.5' fill='%23f9c9d6'/%3E%3Ccircle cx='100' cy='24' r='3' fill='%23f9c9d6'/%3E%3C/g%3E%3C/svg%3E") no-repeat right top / contain;
+}
+
+html[data-theme="sakura"] .hero .hero-tagline {
+    letter-spacing: 0.12em;
+}
+
+html[data-theme="sakura"] h1::after,
+html[data-theme="sakura"] h2::after {
+    content: "";
+    display: block;
+    width: 64px;
+    height: 2px;
+    margin: .35rem auto 0;
+    background: linear-gradient(90deg, transparent, #e88aa8, transparent);
+}
+
+html[data-theme="sakura"] .hero h1::after {
+    margin-left: 0;
+}
+
+html[data-theme="sakura"] .navbar {
+    background: rgba(255, 250, 251, .92);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+html[data-theme="sakura"] .hero-actions a:hover,
+html[data-theme="sakura"] button:hover {
+    box-shadow: 0 2px 10px rgba(194, 65, 110, .25);
+}
+
+/* drifting petals: one composited layer, transform-only animation */
+html[data-theme="sakura"] body::after {
+    content: "";
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: -100vh;
+    height: 200vh;
+    pointer-events: none;
+    z-index: 50;
+    opacity: .55;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='520' viewBox='0 0 420 520'%3E%3Cg fill='%23f4a7bf'%3E%3Cellipse cx='40' cy='60' rx='4' ry='6.5' transform='rotate(30 40 60)'/%3E%3Cellipse cx='300' cy='120' rx='3.5' ry='6' transform='rotate(-40 300 120)'/%3E%3Cellipse cx='180' cy='260' rx='4' ry='6.5' transform='rotate(70 180 260)'/%3E%3Cellipse cx='380' cy='360' rx='3.2' ry='5.5' transform='rotate(15 380 360)'/%3E%3Cellipse cx='90' cy='440' rx='3.6' ry='6' transform='rotate(-60 90 440)'/%3E%3C/g%3E%3C/svg%3E") repeat 0 0 / 420px 520px;
+    animation: sakura-fall 38s linear infinite;
+    will-change: transform;
+}
+
+@keyframes sakura-fall {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(-60px, 520px, 0); }
+}
+
+@media (max-width: 560px) {
+    html[data-theme="sakura"] .hero::after { width: 100px; height: 64px; opacity: .7; }
+}
+
+/* -------------------------------------------------------------------
+   Field Station - rugged expedition kit: olive drab, khaki text, signal
+   amber, stencil-style headings, riveted plate panels, hazard-striped
+   hero cards and a faint topographic contour background.
+   ------------------------------------------------------------------- */
+:root[data-theme="fieldstation"] {
+    --bg-page: #1b1d16;
+    --bg-panel: #262a1f;
+    --bg-panel-hover: #32372a;
+    --bg-input: #11130e;
+    --text-primary: #e6e2cd;
+    --text-on-accent: #1b1d16;
+    --text-muted: #aaa68a;
+    --accent: #e3ab3e;
+    --accent-hover: #f2c66f;
+    --border-subtle: #4a4f3b;
+    --color-warning: #f2c23c;
+    --color-danger: #ff6f52;
+    --color-success: #a3d670;
+}
+
+html[data-theme="fieldstation"] {
+    --font-heading: "Arial Narrow", "Roboto Condensed", "DejaVu Sans Condensed", "Liberation Sans Narrow", Impact, sans-serif;
+    --font-mono: "DejaVu Sans Mono", Consolas, "Courier New", ui-monospace, monospace;
+    --heading-transform: uppercase;
+    --heading-spacing: 0.14em;
+    --radius-panel: 3px;
+    --radius-control: 2px;
+    --shadow-panel: 0 2px 0 #0f110c, 0 3px 8px rgba(0, 0, 0, .35);
+    --page-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cg fill='none' stroke='%23e6e2cd' stroke-opacity='.045' stroke-width='1.2'%3E%3Cpath d='M160 70c60 0 110 30 110 85s-50 95-110 95S40 215 45 160 100 70 160 70z'/%3E%3Cpath d='M160 100c40 0 78 22 78 58s-36 66-78 66-82-28-80-64 40-60 80-60z'/%3E%3Cpath d='M160 130c22 0 46 12 46 30s-20 36-46 36-48-14-46-34 24-32 46-32z'/%3E%3Cpath d='M0 40c50 20 90-10 140 4s80 40 180 16M0 300c60-30 120 10 170-6s90-30 150-4'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+html[data-theme="fieldstation"] body {
+    background-size: 320px 320px;
+}
+
+html[data-theme="fieldstation"] :is(.hero, .utility-card, .radio-entry, .fieldtools-tool, .stat-card, .landing-side,
+    .message-card, .identity-card, .help-note, .history-chart-panel, .achievement-card, form, .theme-card, .atlas-card) {
+    border: 2px solid var(--border-subtle);
+    background-image:
+        radial-gradient(circle at 9px 9px, #5d6349 2.6px, #15170f 3.2px, transparent 3.6px),
+        radial-gradient(circle at calc(100% - 9px) 9px, #5d6349 2.6px, #15170f 3.2px, transparent 3.6px),
+        radial-gradient(circle at 9px calc(100% - 9px), #5d6349 2.6px, #15170f 3.2px, transparent 3.6px),
+        radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #5d6349 2.6px, #15170f 3.2px, transparent 3.6px);
+    background-repeat: no-repeat;
+}
+
+html[data-theme="fieldstation"] .hero {
+    position: relative;
+    padding-top: calc(1.25rem + 8px);
+}
+
+html[data-theme="fieldstation"] .hero::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 8px;
+    background: repeating-linear-gradient(-45deg, #e3ab3e 0 10px, #1b1d16 10px 20px);
+}
+
+html[data-theme="fieldstation"] .navbar {
+    border-bottom: 3px solid var(--accent);
+}
+
+html[data-theme="fieldstation"] .navbar-brand {
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+}
+
+html[data-theme="fieldstation"] .hero .hero-tagline {
+    display: inline-block;
+    padding: .1rem .5rem;
+    background: var(--accent);
+    color: var(--text-on-accent);
+    letter-spacing: 0.16em;
+}
+
+html[data-theme="fieldstation"] .hero-actions a,
+html[data-theme="fieldstation"] button {
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+html[data-theme="fieldstation"] .stat-card,
+html[data-theme="fieldstation"] .fieldtools-tool {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Emergency Mode keeps its own warning treatment in every theme: the
+   hazard stripe and branch decorations stay off its hero card. */
+html[data-theme] .hero-emergency::after,
+html[data-theme] .hero-emergency .hero-tagline::after,
+html[data-theme] .hero-emergency .hero-tagline::before {
+    content: none;
+}
+
+html[data-theme="fieldstation"] .hero.hero-emergency::before {
+    content: none;
+}
+
+/* Specialty .hero rules outrank plain .hero-emergency, so restate the
+   warning edge and tagline colour for every theme. */
+html[data-theme] .hero.hero-emergency {
+    border-left: 4px solid var(--color-warning);
+}
+
+html[data-theme] .hero.hero-emergency .hero-tagline {
+    color: var(--color-warning);
+}
+
+html[data-theme="fieldstation"] .hero.hero-emergency {
+    padding-top: 1.25rem;
+}
+
+html[data-theme="fieldstation"] .hero.hero-emergency .hero-tagline {
+    background: var(--color-warning);
+    color: var(--bg-page);
+}
+
+/* Motion: theme animations stop for reduced-motion users and for
+   anyone who switched animations off on the themes page. Only the
+   theme system's own animations are targeted, so nothing else on the
+   site changes behaviour. Static decorations stay. */
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme="wired"] .hero .hero-tagline::after { animation: none; }
+    html[data-theme="sakura"] body::after { animation: none; display: none; }
+}
+
+html[data-motion="off"][data-theme="wired"] .hero .hero-tagline::after {
+    animation: none;
+}
+
+html[data-motion="off"][data-theme="sakura"] body::after {
+    animation: none;
+    display: none;
+}
+
+@media print {
+    html[data-theme] body::before,
+    html[data-theme] body::after,
+    html[data-theme] .hero::after {
+        display: none;
+    }
+}
+
+/* ------------------------------------------------- Theme gallery page */
+.theme-gallery {
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+.theme-group-heading {
+    margin-top: 2rem;
+}
+
+.theme-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 1rem;
+}
+
+.theme-card {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    padding: .75rem;
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+}
+
+.theme-card[aria-current="true"] {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.theme-card h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.theme-card p {
+    margin: 0;
+    font-size: .85rem;
+    color: var(--text-muted);
+}
+
+/* The preview reads the previewed theme's own tokens, inlined by
+   themes.php from styles.css itself, so it can never drift. */
+.theme-preview {
+    background: var(--bg-page);
+    background-image: var(--page-texture);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel);
+    padding: .6rem;
+    min-height: 120px;
+    overflow: hidden;
+}
+
+.theme-preview .tp-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--bg-panel);
+    padding: .3rem .5rem;
+    font: bold .8rem var(--font-heading);
+    letter-spacing: var(--heading-spacing);
+    text-transform: var(--heading-transform);
+    border-radius: var(--radius-panel);
+}
+
+.theme-preview .tp-dot {
+    width: .6rem;
+    height: .6rem;
+    border-radius: 50%;
+    background: var(--color-success);
+}
+
+.theme-preview .tp-panel {
+    margin-top: .5rem;
+    background: var(--bg-panel);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+    padding: .4rem .55rem;
+    font-size: .8rem;
+}
+
+.theme-preview .tp-panel .tp-muted {
+    color: var(--text-muted);
+}
+
+.theme-preview .tp-btn {
+    display: inline-block;
+    margin-top: .35rem;
+    padding: .15rem .6rem;
+    background: var(--accent);
+    color: var(--text-on-accent);
+    border-radius: var(--radius-control);
+    font-weight: bold;
+    font-size: .75rem;
+}
+
+.theme-preview .tp-swatches {
+    display: flex;
+    gap: .25rem;
+    margin-top: .45rem;
+}
+
+.theme-preview .tp-swatches span {
+    flex: 1;
+    height: .5rem;
+    border-radius: 2px;
+}
+
+.theme-motion {
+    max-width: 700px;
+    margin: 1rem auto;
 }

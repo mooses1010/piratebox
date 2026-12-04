@@ -33,7 +33,21 @@ declare(strict_types=1);
 // Display labels are translated via includes/i18n.php like every other
 // short UI string; the underlying theme ids themselves are plain
 // ASCII keys, not language-dependent.
-const PIRATEBOX_THEMES = ['default', 'terminal', 'amber', 'lowlight', 'pirate'];
+const PIRATEBOX_THEMES = [
+    'default', 'pirate', 'lowlight',
+    'amethyst', 'rose', 'ocean', 'daylight', 'contrast',
+    'terminal', 'amber', 'wired', 'sakura', 'fieldstation',
+];
+
+// Grouping for the selector's <optgroup>s and the themes page
+// (2026-12-04, docs/THEME-SYSTEM-DESIGN.md). Every id appears exactly
+// once, in the same order as PIRATEBOX_THEMES (tools/test_theme_system.php
+// checks both).
+const PIRATEBOX_THEME_GROUPS = [
+    'classic'   => ['default', 'pirate', 'lowlight'],
+    'colors'    => ['amethyst', 'rose', 'ocean', 'daylight', 'contrast'],
+    'specialty' => ['terminal', 'amber', 'wired', 'sakura', 'fieldstation'],
+];
 
 if (!function_exists('piratebox_render_theme_switcher')) {
     /**
@@ -47,19 +61,91 @@ if (!function_exists('piratebox_render_theme_switcher')) {
      */
     function piratebox_render_theme_switcher(): string
     {
-        $labels = [
-            'default'  => piratebox_t('theme.default'),
-            'terminal' => piratebox_t('theme.terminal'),
-            'amber'    => piratebox_t('theme.amber'),
-            'lowlight' => piratebox_t('theme.lowlight'),
-            'pirate'   => piratebox_t('theme.pirate'),
-        ];
         $options = '';
-        foreach (PIRATEBOX_THEMES as $id) {
-            $label = htmlspecialchars($labels[$id] ?? $id);
-            $options .= '<option value="' . htmlspecialchars($id) . '">' . $label . '</option>';
+        foreach (PIRATEBOX_THEME_GROUPS as $group => $ids) {
+            $options .= '<optgroup label="' . htmlspecialchars(piratebox_t('theme.group.' . $group)) . '">';
+            foreach ($ids as $id) {
+                $label = htmlspecialchars(piratebox_t('theme.' . $id));
+                $options .= '<option value="' . htmlspecialchars($id) . '">' . $label . '</option>';
+            }
+            $options .= '</optgroup>';
         }
+        // Not a theme: scripts.js navigates to the previews page instead
+        // of applying it (its value can never match a theme id).
+        $options .= '<option value="__gallery">' . htmlspecialchars(piratebox_t('theme.gallery_option')) . '</option>';
         $ariaLabel = htmlspecialchars(piratebox_t('theme.switcher_label'));
         return '<select id="themeSelect" class="theme-switcher" aria-label="' . $ariaLabel . '">' . $options . '</select>';
+    }
+}
+
+if (!function_exists('piratebox_theme_tokens')) {
+    /**
+     * Every theme's CSS custom properties, read from assets/styles.css
+     * itself (2026-12-04) - used only by the themes page to inline each
+     * preview card's tokens, so a preview can never drift from what the
+     * theme really looks like. Returns id => [token => value]; the
+     * 'default' entry merges both base :root blocks (colour + structure),
+     * and every other theme starts from 'default' and overlays its own
+     * :root[data-theme] colour block and html[data-theme] structure block.
+     */
+    function piratebox_theme_tokens(?string $cssPath = null): array
+    {
+        static $cache = [];
+        $cssPath = $cssPath ?? __DIR__ . '/../public/assets/styles.css';
+        if (isset($cache[$cssPath])) {
+            return $cache[$cssPath];
+        }
+        $css = @file_get_contents($cssPath);
+        if ($css === false) {
+            return $cache[$cssPath] = [];
+        }
+        $css = preg_replace('#/\*.*?\*/#s', '', $css);
+        $parse = static function (string $block): array {
+            $out = [];
+            // values may contain ; inside url("...") - split on ; that end a declaration line
+            if (preg_match_all('/(--[a-z0-9-]+)\s*:\s*(.*?);\s*(?=--|$)/s', $block . "\n", $m, PREG_SET_ORDER)) {
+                foreach ($m as $d) {
+                    $out[$d[1]] = trim(preg_replace('/\s+/', ' ', $d[2]));
+                }
+            }
+            return $out;
+        };
+        $base = [];
+        if (preg_match_all('/(?:^|\n):root\s*\{([^}]*)\}/', $css, $roots)) {
+            foreach ($roots[1] as $block) {
+                $base = array_merge($base, $parse($block));
+            }
+        }
+        $themes = ['default' => $base];
+        foreach (PIRATEBOX_THEMES as $id) {
+            if ($id === 'default') {
+                continue;
+            }
+            $t = $base;
+            $q = preg_quote($id, '/');
+            if (preg_match('/:root\[data-theme="' . $q . '"\]\s*\{([^}]*)\}/', $css, $m)) {
+                $t = array_merge($t, $parse($m[1]));
+            }
+            if (preg_match('/\nhtml\[data-theme="' . $q . '"\]\s*\{([^}]*)\}/', $css, $m)) {
+                $t = array_merge($t, $parse($m[1]));
+            }
+            $themes[$id] = $t;
+        }
+        return $cache[$cssPath] = $themes;
+    }
+}
+
+if (!function_exists('piratebox_theme_preview_style')) {
+    /** The inline style attribute value for one theme's preview card. */
+    function piratebox_theme_preview_style(string $id): string
+    {
+        $tokens = piratebox_theme_tokens()[$id] ?? [];
+        $parts = [];
+        foreach ($tokens as $k => $v) {
+            if (preg_match('/^--[a-z0-9-]+$/', $k) && !str_contains($v, '</')) {
+                $parts[] = $k . ':' . $v;
+            }
+        }
+        return implode(';', $parts);
     }
 }

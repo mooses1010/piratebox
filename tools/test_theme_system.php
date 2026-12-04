@@ -167,7 +167,12 @@ theme_assert('PIRATEBOX_THEME_KEY is referenced at exactly its one definition pl
 
 preg_match_all("/(?:setAttribute|removeAttribute)\('([a-z-]+)'/", $scriptsJs, $attrMatches);
 $dataAttrsUsed = array_unique(array_filter($attrMatches[1], fn($a) => str_starts_with($a, 'data-')));
-theme_assert('Exactly one data-* attribute name is used for theme application, consistently, everywhere scripts.js sets or removes it', array_values($dataAttrsUsed), ['data-theme']);
+sort($dataAttrsUsed);
+// data-motion (2026-12-04) is the separate, equally local "animations
+// off" preference - not a second theme attribute. Anything else would be.
+theme_assert('scripts.js sets/removes only data-theme (theme) and data-motion (animation preference) on elements, nothing else', array_values($dataAttrsUsed), ['data-motion', 'data-theme']);
+preg_match_all('/PIRATEBOX_MOTION_KEY\s*=\s*\'([a-z_]+)\'/', $scriptsJs, $motionKeyDefs);
+theme_assert('PIRATEBOX_MOTION_KEY is defined exactly once, to its own key distinct from the theme key', $motionKeyDefs[1], ['piratebox_motion']);
 
 // The early-restore IIFE must run BEFORE the DOMContentLoaded handler
 // is even registered - source position is what determines execution
@@ -189,6 +194,71 @@ $html = piratebox_render_theme_switcher();
 preg_match_all('/<option value="([a-z0-9]+)">/', $html, $optionMatches);
 theme_assert('piratebox_render_theme_switcher() emits exactly one <option> per PIRATEBOX_THEMES entry, in order, with matching values', $optionMatches[1], PIRATEBOX_THEMES);
 theme_assert_true('The rendered <select> carries id="themeSelect" (the exact id assets/scripts.js queries for)', str_contains($html, 'id="themeSelect"'));
+
+// --- 6. Expanded theme system (2026-12-04) ------------------------------
+
+$flat = array_merge(...array_values(PIRATEBOX_THEME_GROUPS));
+theme_assert('PIRATEBOX_THEME_GROUPS lists every theme exactly once, in PIRATEBOX_THEMES order', $flat, PIRATEBOX_THEMES);
+foreach (['default', 'terminal', 'amber', 'lowlight', 'pirate'] as $legacy) {
+    theme_assert_true("Pre-existing theme '$legacy' is preserved (saved preferences must keep working)", in_array($legacy, PIRATEBOX_THEMES, true));
+}
+theme_assert_true('The selector groups themes with <optgroup>', substr_count($html, '<optgroup ') === count(PIRATEBOX_THEME_GROUPS));
+theme_assert_true('The selector offers the previews page as a non-theme option scripts.js intercepts', str_contains($html, 'value="__gallery"') && str_contains($scriptsJs, "choice === '__gallery'"));
+
+foreach (['en', 'es'] as $loc) {
+    $dict = json_decode((string)file_get_contents($repoRoot . "/var/www/html/data/i18n/$loc.json"), true);
+    foreach (PIRATEBOX_THEMES as $id) {
+        theme_assert_true("i18n $loc has a label for theme '$id'", isset($dict["theme.$id"]));
+        theme_assert_true("i18n $loc has a description for theme '$id'", isset($dict["theme.desc.$id"]));
+    }
+    foreach (array_keys(PIRATEBOX_THEME_GROUPS) as $g) {
+        theme_assert_true("i18n $loc has a label for group '$g'", isset($dict["theme.group.$g"]));
+    }
+}
+
+// Previews are generated from styles.css itself, so they can't drift.
+$tokens = piratebox_theme_tokens();
+theme_assert('piratebox_theme_tokens() returns one token set per theme', array_keys($tokens), PIRATEBOX_THEMES);
+foreach ($tokens as $id => $t) {
+    foreach (['--bg-page', '--accent', '--text-primary', '--font-body', '--radius-panel', '--shadow-panel', '--page-texture'] as $tok) {
+        theme_assert_true("Preview tokens for '$id' include $tok", isset($t[$tok]) && $t[$tok] !== '');
+    }
+}
+theme_assert('The default preview uses the default page colour', $tokens['default']['--bg-page'] ?? null, '#181821');
+theme_assert('Sakura preview picks up its rounded panels', $tokens['sakura']['--radius-panel'] ?? null, '16px');
+theme_assert_true('The Wired preview picks up its terminal heading font', str_contains($tokens['wired']['--font-heading'] ?? '', 'Mono'));
+
+// Emergency Mode's warning edge survives every specialty theme's .hero override.
+theme_assert_true('Emergency hero warning border is restated at theme specificity', (bool)preg_match('/html\[data-theme\] \.hero\.hero-emergency \{\s*border-left: 4px solid var\(--color-warning\);/', $stylesCss));
+
+// Offline-only: no external fetches anywhere in the stylesheet.
+theme_assert_true('styles.css loads nothing from the network (no http(s):// URLs, @import or @font-face src)', !preg_match('#url\(\s*["\']?(https?:)?//|@import|@font-face#i', $stylesCss));
+
+// Motion: every theme animation has a reduced-motion stop.
+preg_match_all('/animation:\s*([a-z-]+)\s/', $stylesCss, $anims);
+$themeAnims = array_unique(array_filter($anims[1], fn($a) => in_array($a, ['wired-cursor', 'sakura-fall'], true)));
+theme_assert_true('Both theme animations exist', count($themeAnims) === 2);
+theme_assert_true('A prefers-reduced-motion block disables the theme animations', (bool)preg_match('/prefers-reduced-motion:\s*reduce\)\s*\{[^@]*wired[^@]*sakura/s', $stylesCss));
+
+// WCAG contrast for every theme's primary text, muted text and accent-button text.
+function theme_lum(string $hex): float {
+    $hex = ltrim($hex, '#');
+    if (strlen($hex) === 3) { $hex = $hex[0].$hex[0].$hex[1].$hex[1].$hex[2].$hex[2]; }
+    $c = array_map(fn($i) => hexdec(substr($hex, $i, 2)) / 255, [0, 2, 4]);
+    $c = array_map(fn($v) => $v <= 0.03928 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4, $c);
+    return 0.2126 * $c[0] + 0.7152 * $c[1] + 0.0722 * $c[2];
+}
+function theme_contrast(string $a, string $b): float {
+    $la = theme_lum($a); $lb = theme_lum($b);
+    return (max($la, $lb) + 0.05) / (min($la, $lb) + 0.05);
+}
+foreach (['amethyst', 'rose', 'ocean', 'daylight', 'contrast', 'wired', 'sakura', 'fieldstation'] as $id) {
+    $t = $tokens[$id];
+    foreach ([['--text-primary', '--bg-page', 7.0], ['--text-primary', '--bg-panel', 7.0], ['--text-muted', '--bg-panel', 4.5], ['--accent', '--bg-panel', 4.5], ['--accent', '--bg-page', 4.5], ['--color-warning', '--bg-panel', 4.5], ['--color-danger', '--bg-panel', 4.5], ['--color-success', '--bg-panel', 4.5], ['--text-on-accent', '--accent', 4.5]] as [$fg, $bg, $min]) {
+        $ratio = theme_contrast($t[$fg], $t[$bg]);
+        theme_assert_true(sprintf("New theme '%s': %s on %s contrast %.2f >= %.1f", $id, $fg, $bg, $ratio, $min), $ratio >= $min);
+    }
+}
 
 echo "Theme system tests: $passCount passed, " . count($failures) . " failed.\n";
 if ($failures) {

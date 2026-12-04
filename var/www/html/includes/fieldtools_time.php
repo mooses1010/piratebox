@@ -124,3 +124,69 @@ if (!function_exists('piratebox_get_time_source_status')) {
         ];
     }
 }
+
+if (!function_exists('piratebox_get_device_timezone')) {
+    /**
+     * The timezone this PirateBox is configured for (2026-12-04, homepage
+     * clock). PHP on this device has no date.timezone set, so PHP's own
+     * default is UTC - but the Pi itself is configured with a real zone
+     * (timedatectl / /etc/localtime). Order: an explicit php.ini
+     * date.timezone, then the /etc/localtime symlink target, then
+     * /etc/timezone, then UTC. Read-only; never changes any setting.
+     *
+     * @return array{name:string, source:string}
+     *   source is 'php', 'system' or 'default'.
+     */
+    function piratebox_get_device_timezone(?string $localtimePath = null, ?string $timezoneFile = null): array
+    {
+        $valid = static function (string $name): bool {
+            return $name !== '' && ($name === 'UTC' || in_array($name, DateTimeZone::listIdentifiers(), true));
+        };
+        // get_cfg_var() reads only what php.ini actually sets; ini_get()
+        // reports PHP 8.4's built-in "UTC" default even when nothing is
+        // configured, which would hide the system zone.
+        $ini = trim((string) get_cfg_var('date.timezone'));
+        if ($ini !== '' && $valid($ini)) {
+            return ['name' => $ini, 'source' => 'php'];
+        }
+        $localtimePath = $localtimePath ?? '/etc/localtime';
+        $link = @readlink($localtimePath);
+        if (is_string($link) && preg_match('#zoneinfo/(.+)$#', $link, $m) && $valid($m[1])) {
+            return ['name' => $m[1], 'source' => 'system'];
+        }
+        $timezoneFile = $timezoneFile ?? '/etc/timezone';
+        $file = trim((string) @file_get_contents($timezoneFile));
+        if ($file !== '' && $valid($file)) {
+            return ['name' => $file, 'source' => 'system'];
+        }
+        return ['name' => 'UTC', 'source' => 'default'];
+    }
+}
+
+if (!function_exists('piratebox_time_confidence')) {
+    /**
+     * One plain verdict on how far to trust this device's clock, from
+     * piratebox_get_time_source_status(). Never claims more than the
+     * status actually shows.
+     *
+     * @return array{level:string, label:string, detail:string}
+     *   level: 'synced' | 'rtc' | 'unverified' | 'unknown'
+     */
+    function piratebox_time_confidence(array $timeSource): array
+    {
+        if (empty($timeSource['available'])) {
+            return ['level' => 'unknown', 'label' => 'Time source not reporting',
+                'detail' => 'The status snapshot that reports the clock source is not available right now, so this time cannot be vouched for.'];
+        }
+        if (!empty($timeSource['ntp_synchronized'])) {
+            return ['level' => 'synced', 'label' => 'Synchronized with network time',
+                'detail' => 'The clock is currently synchronized with an Internet time server.'];
+        }
+        if (!empty($timeSource['rtc_detected'])) {
+            return ['level' => 'rtc', 'label' => 'Kept by the hardware clock (RTC)',
+                'detail' => 'No network time right now; the battery-backed hardware clock keeps time across power-offs. Usually within seconds, but not independently verified.'];
+        }
+        return ['level' => 'unverified', 'label' => 'Unverified - may be wrong',
+            'detail' => 'No network time and no hardware clock detected: after a power cut this time may be badly wrong.'];
+    }
+}
