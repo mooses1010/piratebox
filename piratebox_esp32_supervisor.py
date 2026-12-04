@@ -80,6 +80,19 @@ HEARTBEAT_TIMEOUT_S = 8.0
 RECONNECT_POLL_S = 2.0
 RECONNECT_MAX_BACKOFF_S = 10.0
 
+# get_info retry (2026-12-03). The daemon sends one get_info right after
+# opening the port. With the UPS HAT (D) the ESP32 now keeps running
+# while the Pi halts and reboots, so its own boot-time hello is never
+# seen. On the 23:42:50 boot that single request got no answer, and
+# fw/board/caps stayed empty for the whole boot: every sensor showed
+# NOT_INSTALLED while readings still arrived. Until a hello arrives,
+# repeat the request: every GET_INFO_RETRY_S for the first
+# GET_INFO_FAST_ATTEMPTS sends, then every GET_INFO_SLOW_RETRY_S. A
+# get_info costs the firmware one hello line and changes nothing else.
+GET_INFO_RETRY_S = 5.0
+GET_INFO_FAST_ATTEMPTS = 6
+GET_INFO_SLOW_RETRY_S = 60.0
+
 MAX_LINE_BYTES = 4096  # generous vs. the firmware's own 512-char cap; just a sanity ceiling
 
 log = logging.getLogger("piratebox_esp32_supervisor")
@@ -249,6 +262,18 @@ def handle_line(state: dict, raw: bytes, now: float) -> None:
     # DESIGN.md), not treated as malformed.
 
 
+def get_info_due(state: dict, now: float, last_sent, sent_count: int) -> bool:
+    """Pure. True when another get_info should go out: no hello since
+    this connection opened, and the retry interval since the last
+    request has passed (last_sent None = never sent)."""
+    if state.get("last_hello_monotonic") is not None:
+        return False
+    if last_sent is None:
+        return True
+    interval = GET_INFO_RETRY_S if sent_count < GET_INFO_FAST_ATTEMPTS else GET_INFO_SLOW_RETRY_S
+    return now - last_sent >= interval
+
+
 def check_staleness(state: dict, now: float) -> None:
     """Call every loop iteration regardless of whether a line was just
     read. A supervisor that stops sending heartbeats (crashed without
@@ -369,6 +394,8 @@ def run() -> None:
     last_export_publish = 0.0
     next_reconnect_attempt = 0.0
     backoff = RECONNECT_POLL_S
+    info_last_sent = None
+    info_sent_count = 0
 
     # DS18B20 probe naming (2026-09-07) - see piratebox_ds18b20_roles.py's
     # own header for the full request/apply design. Loaded once here;
@@ -393,11 +420,14 @@ def run() -> None:
                         state = fresh_state()
                         log.info("Connected to ESP32 supervisor at %s.", path)
                         # A fresh connection knows nothing yet - ask
-                        # immediately rather than waiting for the
-                        # firmware's own boot-time-only hello (which we
-                        # may have missed if the ESP32 was already
-                        # running before this daemon started/restarted).
-                        ser.write(json.dumps({"v": PROTOCOL_VERSION, "t": "get_info"}).encode("utf-8") + b"\n")
+                        # right away (below, via get_info_due) rather
+                        # than waiting for the firmware's own boot-time
+                        # hello, which we may have missed if the ESP32
+                        # was already running before this daemon
+                        # started/restarted. Repeated until a hello
+                        # arrives - see GET_INFO_RETRY_S.
+                        info_last_sent = None
+                        info_sent_count = 0
                         backoff = RECONNECT_POLL_S
                     except (OSError, serial.SerialException) as exc:
                         log.warning("Failed to open %s: %s", path, exc)
@@ -432,6 +462,17 @@ def run() -> None:
                 else:
                     if raw:
                         handle_line(state, raw, now)
+
+        if ser is not None and get_info_due(state, now, info_last_sent, info_sent_count):
+            try:
+                ser.write(json.dumps({"v": PROTOCOL_VERSION, "t": "get_info"}).encode("utf-8") + b"\n")
+            except (OSError, serial.SerialException) as exc:
+                log.warning("get_info write failed (%s) - will retry.", exc)
+            else:
+                if info_sent_count > 0:
+                    log.info("No hello yet - get_info resent (attempt %d).", info_sent_count + 1)
+            info_last_sent = now
+            info_sent_count += 1
 
         check_staleness(state, now)
         if ds18b20_roles_module is not None:

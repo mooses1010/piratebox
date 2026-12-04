@@ -190,6 +190,43 @@ class HandleLineTests(unittest.TestCase):
         self.assertEqual(self.state["last_hb_seq"], 1)
 
 
+class GetInfoRetryTests(unittest.TestCase):
+    """2026-12-03: one unanswered get_info left caps empty for a whole
+    boot once the UPS kept the ESP32 running across a Pi reboot."""
+
+    def test_first_request_goes_out_immediately(self):
+        self.assertTrue(sup.get_info_due(sup.fresh_state(), 100.0, None, 0))
+
+    def test_fast_retry_until_hello(self):
+        s = sup.fresh_state()
+        self.assertFalse(sup.get_info_due(s, 104.9, 100.0, 1))
+        self.assertTrue(sup.get_info_due(s, 105.0, 100.0, 1))
+
+    def test_slows_down_after_fast_attempts(self):
+        s = sup.fresh_state()
+        n = sup.GET_INFO_FAST_ATTEMPTS
+        self.assertFalse(sup.get_info_due(s, 100.0 + sup.GET_INFO_RETRY_S, 100.0, n))
+        self.assertTrue(sup.get_info_due(s, 100.0 + sup.GET_INFO_SLOW_RETRY_S, 100.0, n))
+
+    def test_stops_once_hello_received(self):
+        s = sup.fresh_state()
+        sup.handle_line(s, json.dumps({"v": 1, "t": "hello", "fw": "1.0.0", "board": "b",
+                                       "uptime_ms": 5, "caps": ["bh1750"]}).encode(), 101.0)
+        self.assertFalse(sup.get_info_due(s, 1000.0, 100.0, 1))
+
+    def test_heartbeats_and_sensors_do_not_count_as_hello(self):
+        s = sup.fresh_state()
+        sup.handle_line(s, b'{"v":1,"t":"hb","seq":1,"uptime_ms":9}', 101.0)
+        sup.handle_line(s, b'{"v":1,"t":"sensors","seq":1,"readings":{}}', 101.5)
+        self.assertTrue(sup.get_info_due(s, 106.0, 100.0, 1))
+
+    def test_reconnect_state_asks_again(self):
+        s = sup.fresh_state()
+        sup.handle_line(s, b'{"v":1,"t":"hello","uptime_ms":5,"caps":[]}', 101.0)
+        s = sup.fresh_state()  # what run() does on reconnect
+        self.assertTrue(sup.get_info_due(s, 200.0, None, 0))
+
+
 class StalenessTests(unittest.TestCase):
     def test_not_connected_never_flagged_stale(self):
         state = sup.fresh_state()

@@ -902,3 +902,80 @@ full. From ~30 % the box would run ~3 h and then shut itself down.
 After an automatic shutdown, PirateBox stays off until the HAT is
 switched off and on, even after the cable is reconnected, and the
 halted Pi keeps slowly draining the pack. Recharge promptly.
+
+### 13b. §13a progress (2026-12-03, boot of 23:42:50 PST)
+
+**Steps 1-3 done. Step 4 stopped early. Step 5 (enable) not done: mode stays `dry-run`.**
+
+**Step 3, real shutdown path: passed, as far as retained evidence can show.**
+The journal is volatile on this image
+(`/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`:
+`Storage=volatile`) and there is no syslog, so the previous boot's
+per-service stop log no longer exists. What survives:
+- `device-history.json`: `autoshutdown_test` at 23:41:04 (3.708 V), and
+  no `autoshutdown_poweroff_failed` after it. The code writes that event
+  when `systemctl --no-block poweroff` returns non-zero.
+- `/var/lib/systemd/timesync/clock` was stamped 23:41:08, 4 s after the
+  request. `systemd-timesyncd` writes it when it is stopped. This boot
+  restored "System time advanced to timestamp on .../clock: 23:41:08",
+  so the orderly stop sequence was running.
+- Filesystems: no ext4 journal replay at mount (`recovering journal`
+  absent), only the routine `orphan cleanup on readonly fs` every boot
+  prints (POWER-INTEGRITY-DIAGNOSIS.md §7). `/sys/fs/ext4/mmcblk0p2/errors_count`
+  = 0. `fsck.fat` on the boot partition: clean (434 files, no dirty bit).
+- No leftovers: `ups-state.json` `phase: idle`, 0 attempts, no pending or
+  triggered time. The one-shot request lives in tmpfs, so a reboot clears it.
+- **Not provable:** the per-service stop order and the final unmount
+  lines. The clean filesystem is strong indirect evidence, not a log.
+- The real power-off lasted about 1.7 min (23:41:08 → boot 23:42:50).
+- The fans and the ESP32 stayed powered through the halt. ESP32
+  `uptime_ms` continued from the 22:58 boot, so the HAT's 5 V output (or
+  the USB hub's own supply) kept it running. This exposed a supervisor
+  gap, now fixed: see ESP32-SUPERVISOR-DESIGN.md §25.
+
+**Post-reboot health: passed.**
+- I2C 0x2d/0x3c/0x43/0x57/0x68 `UU`; UPS `AVAILABLE`, autoshutdown
+  `dry-run`/`armed`.
+- `get_throttled` `0x0`, 0 undervoltage events, `systemctl --failed` empty.
+- HTTP smoke test 45/45; ALFA `pb-ap` AP up on channel 6; OLED active.
+- ESP32 connected with all 5 DS18B20 probes + BH1750 fresh (identity
+  missing, see above).
+- RTC: `SET TIME!` recurred, time correct (RTC-TIME-READINESS-DESIGN.md §13a).
+
+**Step 4, on battery: stopped after ~68 s, at the low-warning threshold.**
+Unplugged 23:49:24, reconnected 23:50:32. Results:
+- Transition clean. Loaded voltage dropped at once from 3.73 V (charging)
+  to **3.50-3.54 V**: raw 2 s samples went as low as 3.48 V, status ticks
+  read 3.512 and 3.528 V.
+- `flow` `discharging` / source `battery` within one sample, current
+  −0.28 to −0.42 A on the unverified scale.
+- Autoshutdown `dry-run` `monitoring`, `low_now` 0, never `pending`.
+  Debounced alert stayed `normal`.
+- Homepage indicator: "Running on battery · ~12 %" / "~13 %".
+  The load-voltage curve reads low under load, so the true charge is
+  probably somewhat higher, but well below the charging estimate.
+- `0x0` throughout, every UPS read ok, USB tree and I2C unchanged,
+  no failed units.
+- On reconnect: `charging` within one 2 s sample; published state
+  `armed`/`external` by 23:51:13.
+
+This was stopped deliberately: the stop rule was "approaching the
+existing 3.50 V low warning", and it was there within a minute.
+**Finding: the pack is much less charged than the indicator implies.**
+"~43-45 %" was estimated from the charging voltage, which reads high
+(§12, as documented). Loaded on battery the same pack sits at ~3.52 V,
+about 10-15 % on the same generic curve, only ~0.12 V above the 3.40 V
+shutdown threshold. On this pack, a real outage today would raise the
+LOW warning within minutes and approach the shutdown threshold soon after.
+
+**Before repeating step 4:** charge until the charge current tapers
+(several hours or overnight; the charge rate is unknown while the shunt
+scale is unverified), then rerun the 10-min observation. Whole run (958 s,
+480 samples at 2 s: ~2 min external, 68 s battery, ~13 min back on
+external): `get_throttled` `0x0` 480/480, UPS reads ok 480/480,
+`AVAILABLE` 480/480, 1 USB tree variant, 0 RTC errors, voltage range
+3.48-3.756 V. 30 s sampler (34 samples): I2C 5/5 every sample, 6/6
+watched services active, AP up, 0 failed units, 0 kernel undervoltage
+lines, debounced alert `normal`, `low_now` max 0, never pending or
+triggered. Files: 2 s run `~/run-battery-dryrun-20261203.jsonl`, 30 s sampler:
+`~/run-battery-dryrun-20261203-companion.jsonl` (both outside the repo).
