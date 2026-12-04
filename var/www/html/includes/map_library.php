@@ -44,6 +44,18 @@ if (!function_exists('piratebox_maplib_catalog')) {
             'United States', 'Canada', 'Pacific Northwest'];
     }
 
+    /** Places a group page should also point to (they live in another group). */
+    function piratebox_maplib_related_places(string $group): array
+    {
+        $related = [
+            'Pacific Northwest' => [['United States', 'Oregon'], ['United States', 'Washington'],
+                ['United States', 'Idaho'], ['Canada', 'British Columbia']],
+            'United States' => [['Pacific Northwest', 'Pacific Northwest']],
+            'Canada' => [['Pacific Northwest', 'Pacific Northwest']],
+        ];
+        return $related[$group] ?? [];
+    }
+
     function piratebox_maplib_kind_labels(): array
     {
         return [

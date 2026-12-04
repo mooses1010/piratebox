@@ -181,6 +181,33 @@ for m in load("maps", "us-reference-map.json"):
         m.get("summary", ""), m.get("keywords"),
     ))
 
+# --- Map Library (2026-12-04, docs/MAP-LIBRARY-DESIGN.md) ------------
+# One entry per place (not per map) keeps this index small even with
+# thousands of maps; the library's own search covers individual maps.
+# Universal reference: not flagged regional.
+_maplib = load("maps", "library.json")
+if isinstance(_maplib, dict) and _maplib.get("maps"):
+    from urllib.parse import urlencode
+    _places = {}
+    for m in _maplib["maps"]:
+        key = (m.get("group", ""), m.get("place", ""))
+        _places.setdefault(key, []).append(m)
+    index.append(entry(
+        "Map Library", "maps", "Maps & Location Reference", "/utility/maps/library/",
+        f"{len(_maplib['maps'])} offline map images of {len(_places)} places - browse, zoom and download.",
+        ["map library", "atlas", "maps", "world map", "country maps", "download maps"],
+    ))
+    _labels = {"political": "political", "physical": "physical/relief", "administrative": "administrative",
+               "city": "city", "thematic": "thematic", "historical": "historical", "time-zones": "time zone"}
+    for (group, place), maps in sorted(_places.items()):
+        kinds = sorted({_labels.get(m.get("kind"), m.get("kind", "")) for m in maps})
+        index.append(entry(
+            f"Maps of {place}", "maps", "Maps & Location Reference",
+            "/utility/maps/library/?" + urlencode({"group": group, "place": place}),
+            f"{len(maps)} map{'s' if len(maps) != 1 else ''} ({', '.join(kinds)}) in the Map Library - {group}.",
+            [place.lower(), group.lower(), "map", "maps"] + [k for k in kinds],
+        ))
+
 # --- Local Information ------------------------------------------------
 local_info = load("local", "info.json")
 if isinstance(local_info, dict):

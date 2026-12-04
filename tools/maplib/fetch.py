@@ -39,7 +39,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from maplib_common import http_get, load_json, save_json, slug  # noqa: E402
-from places import normalise_place  # noqa: E402
+from places import normalise_place, remap_commons  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
@@ -311,6 +311,7 @@ def main():
         cands += from_pcl(load_json(os.path.expanduser(a.pcl), []))
     for cp in a.commons:
         for c in load_json(os.path.expanduser(cp), []):
+            c = remap_commons(c)
             c["_gap"] = 2.0
             cands.append(c)
     # Unique ids (two PCL dirs can hold the same file name).

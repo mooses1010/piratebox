@@ -97,3 +97,32 @@ def normalise_place(page_place, region):
             place, group = "The Americas", "North America"
         return {"group": group, "place": place, "type": ptype, "country": None}
     return {"group": group, "place": place, "type": "country", "country": place}
+
+
+# Commons entries named a PNW place; file them where the same place's PCL
+# maps already are, so one place never splits across two groups.
+COMMONS_REMAP = {
+    "Oregon": ("United States", "Oregon", "state"),
+    "Portland, Oregon": ("United States", "Oregon", "state"),
+    "Willamette Valley": ("United States", "Oregon", "state"),
+    "Oregon Coast": ("United States", "Oregon", "state"),
+    "Mount Hood": ("United States", "Oregon", "state"),
+    "Crater Lake": ("United States", "Oregon", "state"),
+    "Washington": ("United States", "Washington", "state"),
+    "Seattle": ("United States", "Washington", "state"),
+    "Puget Sound": ("United States", "Washington", "state"),
+    "Mount St. Helens": ("United States", "Washington", "state"),
+    "Mount Rainier": ("United States", "Washington", "state"),
+    "Idaho": ("United States", "Idaho", "state"),
+    "British Columbia": ("Canada", "British Columbia", "province"),
+    "Lake Tahoe": ("Mountains, Rivers & Lakes", "Lake Tahoe", "feature"),
+}
+
+
+def remap_commons(c):
+    r = COMMONS_REMAP.get(c.get("place"))
+    if r:
+        c = dict(c, group=r[0], place=r[1], place_type=r[2])
+        if r[2] in ("state", "province"):
+            c["country"] = "United States" if r[0] == "United States" else "Canada"
+    return c

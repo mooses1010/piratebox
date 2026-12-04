@@ -101,6 +101,10 @@ foreach ($groups as $g) $placeCount += count($g['places']);
 
         <?php if ($results !== null): ?>
             <h2 class="maplib-heading"><?= $h($heading) ?> <span class="muted">(<?= $total ?> map<?= $total === 1 ? '' : 's' ?>)</span></h2>
+            <?php if ($place !== '' && $q === '' && $group !== 'Pacific Northwest' && isset($groups['Pacific Northwest'])
+                && in_array($place, ['Oregon', 'Washington', 'Idaho', 'British Columbia'], true)): ?>
+                <p class="maplib-related">See also: <a href="<?= $h($link(['group' => 'Pacific Northwest'])) ?>">Pacific Northwest</a> <span class="muted">(<?= (int) $groups['Pacific Northwest']['count'] ?> regional maps)</span></p>
+            <?php endif; ?>
             <?php if ($place !== '' && $q === ''): ?>
                 <?php
                 $kindsHere = [];
@@ -144,9 +148,18 @@ foreach ($groups as $g) $placeCount += count($g['places']);
                 </ul>
             <?php endif; ?>
             <?php
+            $related = array_values(array_filter(piratebox_maplib_related_places($group),
+                static fn($r) => isset($groups[$r[0]]['places'][$r[1]])));
+            ?>
+            <?php if ($related): ?>
+                <p class="maplib-related">See also:
+                    <?php foreach ($related as $i => $r): ?><?= $i ? ' &middot; ' : '' ?><a href="<?= $h($link(['group' => $r[0], 'place' => $r[1]])) ?>"><?= $h($r[1]) ?></a> <span class="muted">(<?= (int) $groups[$r[0]]['places'][$r[1]] ?>)</span><?php endforeach; ?>
+                </p>
+            <?php endif; ?>
+            <?php
             // Maps of the group as a whole (e.g. "Africa" on the Africa page).
             $own = array_values(array_filter($maps, static fn($m) => ($m['group'] ?? '') === $group
-                && (count($g['places']) === 1 || ($m['place'] ?? '') === $group || in_array($m['place_type'] ?? '', ['world', 'region', 'continent'], true) && ($m['place'] ?? '') === $group)));
+                && (count($g['places']) === 1 || ($m['place'] ?? '') === $group)));
             ?>
             <?php if ($own): ?>
                 <h3 class="maplib-subheading">Maps of <?= $h($group) ?> as a whole</h3>
