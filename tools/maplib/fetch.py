@@ -285,16 +285,12 @@ def process(c, site, store):
 
 
 def finish_plain(rec, raw, tmp, w, h, mid, kind, files, thumbs, site):
-    if True:
-        img = open_limited(tmp)
-        rec["width_original"], rec["height_original"] = w, h
-        if w * h <= VIEW_MAX_PIXELS and len(raw) <= VIEW_MAX_BYTES:
-            vpath = os.path.join(files, mid + "." + kind)
-            os.replace(tmp, vpath)
-            rec["file"] = "files/" + mid + "." + kind
-            img = Image.open(vpath)
-        else:
-            raise AssertionError("big images go through finish_big")
+    # Only called for images already known to be under the viewing limits.
+    rec["width_original"], rec["height_original"] = w, h
+    vpath = os.path.join(files, mid + "." + kind)
+    os.replace(tmp, vpath)
+    rec["file"] = "files/" + mid + "." + kind
+    img = Image.open(vpath)
     return finish(rec, img, mid, thumbs, site)
 
 
@@ -350,6 +346,7 @@ def main():
         seen[base] = n + 1
         if n:
             c["id"] = f"{base}-{n + 1}"
+    all_cands = cands  # the catalog always covers every candidate, --only or not
     if a.only:
         cands = [c for c in cands if re.search(a.only, c["id"])]
 
@@ -398,7 +395,7 @@ def main():
     file_keys = ("file", "original", "thumb", "width", "height", "bytes", "bytes_original",
                  "format_original", "width_original", "height_original", "fetched")
     maps = []
-    for c in cands:
+    for c in all_cands:
         st = state.get(c["id"])
         if not st or not st.get("ok"):
             continue

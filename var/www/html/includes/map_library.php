@@ -10,6 +10,8 @@ declare(strict_types=1);
 // they are rebuilt). Universal reference: not gated by Travel Mode.
 
 const PIRATEBOX_MAPLIB_WEB = '/utility/maps/library';
+// Where the image files live on disk (the web path's filesystem twin).
+const PIRATEBOX_MAPLIB_DIR = __DIR__ . '/../public/utility/maps/library';
 
 if (!function_exists('piratebox_maplib_catalog')) {
     function piratebox_maplib_catalog(?string $path = null): array
@@ -167,6 +169,20 @@ if (!function_exists('piratebox_maplib_catalog')) {
         return PIRATEBOX_MAPLIB_WEB . '/' . $rel;
     }
 
+    /**
+     * Is a catalog file actually on this box? Images are not in git and
+     * a copy can be partial (interrupted rebuild, card swap), so pages
+     * check before linking rather than showing a broken image.
+     */
+    function piratebox_maplib_has(string $rel, ?string $dir = null): bool
+    {
+        if (piratebox_maplib_url($rel) === '') {
+            return false;
+        }
+        $path = ($dir ?? PIRATEBOX_MAPLIB_DIR) . '/' . $rel;
+        return is_file($path) && filesize($path) > 0;
+    }
+
     function piratebox_maplib_bytes(int $b): string
     {
         if ($b >= 1073741824) return number_format($b / 1073741824, 1) . ' GB';
@@ -181,16 +197,17 @@ if (!function_exists('piratebox_maplib_catalog')) {
         return trim(substr((string) $base, 0, 90), '-') . '.' . $ext;
     }
 
-    function piratebox_maplib_card(array $m): string
+    function piratebox_maplib_card(array $m, ?string $dir = null): string
     {
         $h = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
-        $thumb = piratebox_maplib_url((string) ($m['thumb'] ?? ''));
+        $thumbRel = (string) ($m['thumb'] ?? '');
+        $thumb = piratebox_maplib_has($thumbRel, $dir) ? piratebox_maplib_url($thumbRel) : '';
         $meta = $h(piratebox_maplib_kind_label((string) ($m['kind'] ?? '')));
         if (!empty($m['year'])) $meta .= ' &middot; ' . (int) $m['year'];
         $o = '<li class="maplib-card"><a href="' . PIRATEBOX_MAPLIB_WEB . '/view.php?id=' . rawurlencode((string) $m['id']) . '">';
         $o .= '<span class="maplib-thumb">' . ($thumb !== ''
             ? '<img src="' . $h($thumb) . '" alt="" loading="lazy" decoding="async">'
-            : '') . '</span>';
+            : '<span class="maplib-thumb-missing">No preview</span>') . '</span>';
         $o .= '<span class="maplib-card-title">' . $h($m['title']) . '</span>';
         $o .= '<span class="maplib-card-meta">' . $h($m['place'] ?? '') . ' &middot; ' . $meta . '</span>';
         // ($meta is already escaped above.)

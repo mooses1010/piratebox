@@ -4,8 +4,10 @@
 images - browse, search, view with zoom/pan, download - at
 `/utility/maps/library/`, linked from the top of `/utility/maps/`.
 Counts, sizes and coverage of the live collection: see
-`docs/OPERATIONAL-DECISIONS.md` → "Map Library" (they change as it grows;
-the catalog itself is the exact record).
+`docs/OPERATIONAL-DECISIONS.md` → "Map Library: collection finalised"
+(678 maps, 851 MB at 2026-12-04 PM; the catalog itself is the exact record).
+**Acquisition is paused by operator direction**; grow it in small, bounded
+increments only (see §6).
 
 ## 1. Direction (operator, 2026-12-04)
 
@@ -93,3 +95,17 @@ fetch.py          -> site/{files,orig,thumbs}/ + state.json + library.json
 Tests: `php tools/test_map_library.php [--files DIR]` (helpers, search,
 path safety, escaping, and the real catalog's completeness/licences; with
 `--files` every referenced file must exist).
+
+## 6. Growing it later (bounded increments)
+
+- Always pass **every** candidate file (`--pcl` and each `--commons`) on any
+  run, including `--catalog-only`: the catalog is built from the candidates
+  given. `--only REGEX` limits what is *fetched*, never what is catalogued.
+- Use `--workers 1` and `--limit N` on the Pi 3 B+, and run it while
+  nothing else heavy is running. Even single large Commons images can
+  exhaust RAM (2026-12-04: ~370 MB for one decode); the fetcher marks itself
+  the OOM victim so services survive, but the run dies.
+- Before the next Commons increment: read width/height from the image
+  header first and refuse (or externally downscale) anything over ~25 MP.
+- The resolved, licence-checked PNW/Canada list (80 maps) is at
+  `~/piratebox-map-library/pnw/commons-candidates.json`.

@@ -80,6 +80,16 @@ ml_assert('search: no match', piratebox_maplib_search($cat['maps'], 'atlantis') 
 ml_assert('url: normal file', piratebox_maplib_url('files/a.jpg') === '/utility/maps/library/files/a.jpg');
 ml_assert('url: thumbs ok', piratebox_maplib_url('thumbs/a.jpg') !== '');
 ml_assert('url: orig ok', piratebox_maplib_url('orig/a.pdf') !== '');
+// Missing/partial files are detected, never linked (2026-12-04 PM).
+$hasDir = sys_get_temp_dir() . '/maplib-has-' . getmypid();
+@mkdir($hasDir . '/files', 0700, true);
+file_put_contents($hasDir . '/files/ok.jpg', 'x');
+touch($hasDir . '/files/empty.jpg');
+ml_assert('has: present file', piratebox_maplib_has('files/ok.jpg', $hasDir));
+ml_assert('has: zero-byte (incomplete) file is missing', !piratebox_maplib_has('files/empty.jpg', $hasDir));
+ml_assert('has: absent file', !piratebox_maplib_has('files/nope.jpg', $hasDir));
+ml_assert('has: unsafe path refused even if it exists', !piratebox_maplib_has('../' . basename($hasDir) . '/files/ok.jpg', $hasDir . '/files'));
+unlink($hasDir . '/files/ok.jpg'); unlink($hasDir . '/files/empty.jpg'); rmdir($hasDir . '/files'); rmdir($hasDir);
 foreach (['../includes/VERSION', 'files/../../x', '/etc/passwd', 'files/a b.jpg', 'other/a.jpg', 'files/', 'files/a.jpg?x', "files/a.jpg\n", 'files/..', 'thumbs/.hidden'] as $bad) {
     ml_assert('url: rejects ' . json_encode($bad), piratebox_maplib_url($bad) === '');
 }
@@ -87,7 +97,13 @@ foreach (['../includes/VERSION', 'files/../../x', '/etc/passwd', 'files/a b.jpg'
 $card = piratebox_maplib_card($cat['by_id']['e']);
 ml_assert('card: title escaped', !str_contains($card, '<script>') && str_contains($card, '&lt;script&gt;'));
 ml_assert('card: links to viewer', str_contains($card, '/utility/maps/library/view.php?id=e'));
-ml_assert('card: lazy thumbnail', str_contains($card, 'loading="lazy"'));
+ml_assert('card: thumbnail missing on disk shows a placeholder, not a broken image', !str_contains($card, '<img') && str_contains($card, 'No preview'));
+$thumbDir = sys_get_temp_dir() . '/maplib-card-' . getmypid();
+$thumbRel = (string) $cat['by_id']['e']['thumb'];
+@mkdir(dirname($thumbDir . '/' . $thumbRel), 0700, true);
+file_put_contents($thumbDir . '/' . $thumbRel, 'x');
+ml_assert('card: lazy thumbnail when present', str_contains(piratebox_maplib_card($cat['by_id']['e'], $thumbDir), 'loading="lazy"'));
+unlink($thumbDir . '/' . $thumbRel); rmdir(dirname($thumbDir . '/' . $thumbRel)); rmdir($thumbDir);
 $cardA = piratebox_maplib_card($cat['by_id']['a']);
 ml_assert('card: middot not double-escaped', str_contains($cardA, '&middot; 1996') && !str_contains($cardA, '&amp;middot;'));
 $cardF = piratebox_maplib_card($cat['by_id']['f']);
