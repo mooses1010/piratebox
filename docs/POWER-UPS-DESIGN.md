@@ -567,6 +567,101 @@ Not yet proven durable: round 1's reseat also looked fine until the HAT
 was handled again. See OPERATIONAL-DECISIONS.md "UPS HAT (D) round 3"
 for next steps.
 
+### 10c. Round 4 (2026-12-03, boot of 22:58:34 PST): OLED/RTC reconnected - full hardware configuration validated
+
+**Physical work (operator):** safe shutdown; the four OLED/RTC wires
+(VCC, GND, SDA, SCL) reconnected; boot. The HAT, its mounting and the
+pogo pins were not touched.
+
+**Detection:** `i2cdetect -y 1` shows all five expected addresses
+together - **0x2d** (HAT MCU), **0x3c** (OLED), **0x43** (INA219),
+**0x57** (RTC EEPROM), **0x68** (`UU`, RTC bound to `rtc-ds1307`).
+
+**Stability (5-min run, `tools/monitor_power_stability.py`, 150
+samples at 2 s; full table in `docs/POWER-INTEGRITY-DIAGNOSIS.md`
+§17):** `get_throttled` `0x0` throughout, 0 kernel undervoltage events;
+INA219 150/150 reads ok; `status.json` `AVAILABLE` 150/150; battery
+3.592-3.648 V; shunt -4.8 to -10.6 mV (derived 0.10-0.21 A charging,
+**unverified scale**); estimate 21-30 % (voltage curve, moves with the
+charge current - expected); RTC read 150/150; USB tree unchanged. Equal
+to round 3 (§10b) with the extra bus traffic.
+
+**Downstream (live, read-only):** status page "Battery (UPS) 3.64 V
+(measured), ~29% (estimate), external power, charging (inferred)";
+`?format=json` `state AVAILABLE`, `calibration_verified: false`,
+`runtime_hours_estimate: null`; `?format=csv` row present; history
+sampler recording `ups_battery_*` (0 skipped) and the Environment
+`?history=1&group=ups_voltage|ups_current` API returning them (the
+current series is labelled "derived"); admin data source
+(`piratebox_get_ups_status()`) returns the same block and the panel
+marks the current "scale unverified" (page itself auth-gated, 401, not
+viewed); OLED Health line `UPS 3.58V ~19% CHG` and BATTERY glance page
+`~19%` (eligible, weight 6) rendered from live data with the deployed
+code - the physical panel was not looked at by Claude. OLED daemon,
+ESP32 supervisor (5/5 probes) and HTTP smoke test (45/45) healthy; no
+failed units. Power events: none this boot (the last are round 2's
+`ups_monitor_restored`/`lost` at 22:01:56/22:03:04).
+
+**Still withheld, correctly:** calibrated current, runtime, automatic
+shutdown. No register write, no config change.
+
+**Side observation (RTC, not UPS):** the kernel logged `rtc-ds1307:
+SET TIME!` at boot again, though the time it supplied was correct - see
+`docs/RTC-TIME-READINESS-DESIGN.md` §13.
+
+### 10d. Next operator-assisted tests (prepared 2026-12-03, not yet run)
+
+Run in this order; each needs the operator present. Use
+`tools/monitor_power_stability.py` in its own SSH window (on `eth0`)
+for every one - it prints a line the moment `get_throttled` leaves
+`0x0` or a UPS read fails, and summarizes at the end:
+
+```
+python3 ~/piratebox/tools/monitor_power_stability.py --samples 450 --out ~/run-<name>.jsonl   # 15 min
+```
+
+1. **Realistic Wi-Fi client activity (external power).** Phone (and a
+   laptop if available) joined to `PirateBox`: captive portal, browse
+   several pages, download the large library PDF, upload a small test
+   file. Pass: `0x0` throughout, every UPS read ok, SSH and
+   AP unaffected. This is the load-step class that undervolted in
+   round 2 (POWER-INTEGRITY-DIAGNOSIS.md §15). The test upload becomes
+   real community content - remove it afterwards through the normal
+   admin UI, not by hand-editing data files.
+2. **External -> battery transition, then 3. calibration, then 4. back
+   to external, then 5. stability on external:** follow the
+   operator-assisted procedure in `docs/CHECKPOINTS.md` (2026-12-03
+   entry) steps 0-6; it is not repeated here. One change to its
+   calibration check - **use a defensible reference rather than the
+   "expected 2.5-5 W" plausibility band.** Recommended, without touching
+   the HAT's board: while on battery, plug a USB **constant-current
+   load tester** (with its own display) set to **0.5 A** into the HAT's
+   USB-A output (H1, same 5 V rail as the Pi; hold the HAT so the pogo
+   contacts don't take the insertion force). Record the INA219-derived
+   battery current for 60 s before, 60 s with, and 60 s after. The step
+   in battery current should be ≈ 5.2 V x 0.5 A / (η ≈ 0.85-0.92) /
+   battery V ≈ **0.75-0.85 A** if the shunt really is 0.05 Ω, or
+   ≈ **0.15-0.17 A** if it is the vendor demo's 0.01 Ω. The 5x gap is
+   far larger than the efficiency uncertainty, so the result is
+   unambiguous; the baseline load cancels out. Sign: on battery the
+   derived current must be **negative** (raw shunt positive). Keep the
+   load at 0.5 A (the 5 V output budget is ~2.5 A shared with Pi +
+   ALFA), and stop if the battery drops below 3.5 V. Only after a clear
+   result may an operator-approved code change set `SHUNT_OHMS` /
+   `SHUNT_SCALE_VERIFIED` / `SIGN_CONVENTION_VERIFIED` - not before.
+   Then run the realistic outage variant (hub adapter unplugged too)
+   as that entry describes.
+6. **Extended battery endurance (supervised).** On battery with normal
+   load and a phone connected, 30-60 min minimum (§8 prerequisite 3),
+   monitor running (`--samples 1800` = 1 h). Stop and restore external
+   power at the first debounced `low` alert or 3.5 V, whichever is
+   first - this is a non-destructive run, not a full discharge. Record
+   voltage-vs-time to replace the generic curve later (§11).
+7. **Safe automatic shutdown and recovery - not ready to test.** Needs
+   all four §8 prerequisites, including an operator decision on the
+   undocumented MCU auto-restore write and a new narrow sudoers grant.
+   Nothing to run until then; listed here only so the order is clear.
+
 ## 11. Future improvements (not started)
 
 - Flip `SHUNT_SCALE_VERIFIED` / `SIGN_CONVENTION_VERIFIED` after §10;

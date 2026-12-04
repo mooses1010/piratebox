@@ -957,3 +957,37 @@ section to reflect VALIDATED battery-backed RTC retention.** The
 failed first test (§9) and its confirmed root cause - reversed CR2032
 polarity, not the R4 modification (§10) - remain recorded in full as
 real project history, not superseded or deleted.
+
+## 13. Oscillator-stop flag latched again after the 2026-12-03 disconnect/reconnect
+
+For UPS HAT (D) bus isolation (`docs/POWER-UPS-DESIGN.md` §10a-§10c),
+the OLED/RTC distribution board's four wires were disconnected and then
+reconnected with the Pi powered down. On the next boot (22:58:34 PST):
+
+```
+[Thu Dec  3 22:58:46 2026] rtc-ds1307 1-0068: SET TIME!
+[Thu Dec  3 22:58:46 2026] rtc-ds1307 1-0068: registered as rtc0
+[Thu Dec  3 22:58:46 2026] rtc-ds1307 1-0068: setting system clock to 2026-12-04T06:58:45 UTC
+```
+
+**The time was correct.** Boot started 22:58:34 local (`uptime -s`);
+the RTC supplied 22:58:45 at +12 s - so it kept time across the
+disconnection on its CR2032, and the system clock was right before NTP
+synced (22:59:16). What latched is the DS3231's oscillator-stop flag
+(OSF), which the driver reports as `SET TIME!` and clears at probe. The
+same warning appeared once before, after the board transfer to the
+replacement Pi (`docs/CHECKPOINTS.md` 2026-12-03). Both times followed
+physical handling of the module or its wiring. A brief VBAT contact
+interruption (coin cell shifting in its holder) or a glitch while the
+wires were reconnected would fit. The CR2032's voltage was not measured,
+and the cause is not established.
+
+**Not an operational problem today** - time is right and NTP is also
+available. **Follow-up (read-only, operator):** after the next ordinary
+reboot *without* handling the module, check
+`journalctl -k -b | grep rtc-ds1307`. No `SET TIME!` would mean handling
+triggers it. If it recurs without handling, run
+`sudo tools/diagnose_rtc_ds3231.sh` (includes `hwclock --vl-read`)
+before anything else, then check the coin-cell voltage and seating.
+Don't clear any flag, and don't rewrite the RTC, before that evidence
+is captured.

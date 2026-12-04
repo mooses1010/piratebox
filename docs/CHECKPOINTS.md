@@ -1599,7 +1599,10 @@ should show flow `discharging`, and within ~60 s of that,
 `status.json`'s `ups.inferred.power_source` = `battery` and an
 `on_battery` event in `data/device-history.json`.
 
-**Calibration check (settles the two unverified flags):** with Wi-Fi up
+**Calibration check (settles the two unverified flags):** *(2026-12-03
+round 4: prefer the differential USB-load reference in
+`docs/POWER-UPS-DESIGN.md` §10d step 2. The band below is only a
+plausibility check.)* with Wi-Fi up
 and the phone connected, battery-side power should be roughly
 **2.5-5 W** (~0.7-1.3 A at 3.7-3.9 V).
 - About 1/5 of that (~0.15-0.25 A) -> the shunt is really 0.01 Ω, not
@@ -1639,3 +1642,27 @@ honestly either way).
 
 Stop immediately and reconnect power if: SSH drops, the OLED goes
 blank, or the watcher shows voltage below 3.5 V.
+
+## UPS HAT (D) round 4: OLED/RTC reconnected, full hardware configuration validated (2026-12-03)
+
+**No code or configuration deployed** - documentation plus one new
+read-only tool (`tools/monitor_power_stability.py` + its test). The
+live code rollback point stays **`d663ee2`** (entry above). The live web
+tree is unchanged since then: `VERSION` `d663ee2`, and every commit
+after it touches only `docs/` and `tools/`.
+
+**State recorded (boot of 22:58:34 PST):** operator reconnected the
+OLED/RTC distribution board (HAT untouched). `i2cdetect -y 1`: 0x2d,
+0x3c, 0x43, 0x57, 0x68 `UU`. 5-min run (150 samples, 2 s):
+`get_throttled` `0x0` throughout, 0 kernel undervoltage events, INA219
+150/150 ok, `status.json` `AVAILABLE` 150/150, battery 3.59-3.65 V
+charging, RTC reads 150/150, USB tree unchanged. ESP32 CONNECTED (5/5
+probes), HTTP 45/45, `systemctl --failed` empty, OLED daemon no errors.
+UPS surfaces (status page/JSON/CSV, history, admin data, OLED Health +
+BATTERY) verified, current still marked unverified, runtime withheld.
+One RTC note: `SET TIME!` at boot with correct time
+(`docs/RTC-TIME-READINESS-DESIGN.md` §13).
+
+**Next:** `docs/POWER-UPS-DESIGN.md` §10d - operator-assisted Wi-Fi load
+test, then this file's on-battery procedure above with the §10d
+differential calibration reference, then a supervised endurance run.
