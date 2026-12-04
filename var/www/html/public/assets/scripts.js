@@ -16,7 +16,15 @@
 // PirateBox appearance is always the safe fallback, never a broken or
 // blank page. See docs/OPERATIONAL-DECISIONS.md "Lightweight Theme
 // System" for the full design.
-var PIRATEBOX_THEMES = ['default', 'terminal', 'amber', 'lowlight', 'pirate'];
+var PIRATEBOX_THEMES = [
+    'default', 'pirate', 'lowlight',
+    'amethyst', 'rose', 'ocean', 'daylight', 'contrast',
+    'terminal', 'amber', 'wired', 'sakura', 'fieldstation'
+];
+// Separate, equally local preference (2026-12-04): "off" stops theme
+// animations (e.g. Sakura's drifting petals). prefers-reduced-motion
+// already stops them regardless of this setting (styles.css).
+var PIRATEBOX_MOTION_KEY = 'piratebox_motion';
 var PIRATEBOX_THEME_KEY = 'piratebox_theme';
 
 (function () {
@@ -28,6 +36,13 @@ var PIRATEBOX_THEME_KEY = 'piratebox_theme';
     } catch (e) {
         // Fall back to the default theme silently - never break the page
         // over a cosmetic preference.
+    }
+    try {
+        if (localStorage.getItem(PIRATEBOX_MOTION_KEY) === 'off') {
+            document.documentElement.setAttribute('data-motion', 'off');
+        }
+    } catch (e) {
+        // Storage unavailable: animations follow the OS preference only.
     }
 })();
 
@@ -54,6 +69,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
         themeSelect.addEventListener('change', function () {
             var choice = themeSelect.value;
+            if (choice === '__gallery') {
+                // "Preview all themes..." is a link, not a theme.
+                themeSelect.value = document.documentElement.getAttribute('data-theme') || 'default';
+                window.location.href = '/themes.php';
+                return;
+            }
             if (PIRATEBOX_THEMES.indexOf(choice) === -1) {
                 choice = 'default';
             }
@@ -69,6 +90,49 @@ document.addEventListener('DOMContentLoaded', function () {
                 // choice still applies for the rest of this page view,
                 // it just won't be remembered on the next one.
             }
+            var cards = document.querySelectorAll('[data-theme-card]');
+            for (var i = 0; i < cards.length; i++) {
+                cards[i].setAttribute('aria-current', cards[i].getAttribute('data-theme-card') === choice ? 'true' : 'false');
+            }
+        });
+
+        // Themes page (/themes.php): "Use this theme" buttons drive the
+        // same <select>, so there is exactly one code path that applies
+        // and saves a theme.
+        var useButtons = document.querySelectorAll('[data-theme-use]');
+        for (var b = 0; b < useButtons.length; b++) {
+            useButtons[b].addEventListener('click', function () {
+                themeSelect.value = this.getAttribute('data-theme-use');
+                themeSelect.dispatchEvent(new Event('change'));
+            });
+        }
+        var cardsNow = document.querySelectorAll('[data-theme-card]');
+        for (var c = 0; c < cardsNow.length; c++) {
+            cardsNow[c].setAttribute('aria-current', cardsNow[c].getAttribute('data-theme-card') === current ? 'true' : 'false');
+        }
+    }
+
+    var motionToggle = document.getElementById('motionToggle');
+    if (motionToggle) {
+        var syncMotion = function () {
+            var off = document.documentElement.getAttribute('data-motion') === 'off';
+            motionToggle.setAttribute('aria-pressed', off ? 'false' : 'true');
+            motionToggle.textContent = off ? motionToggle.getAttribute('data-label-off') : motionToggle.getAttribute('data-label-on');
+        };
+        syncMotion();
+        motionToggle.addEventListener('click', function () {
+            var turnOff = document.documentElement.getAttribute('data-motion') !== 'off';
+            if (turnOff) {
+                document.documentElement.setAttribute('data-motion', 'off');
+            } else {
+                document.documentElement.removeAttribute('data-motion');
+            }
+            try {
+                localStorage.setItem(PIRATEBOX_MOTION_KEY, turnOff ? 'off' : 'on');
+            } catch (e) {
+                // Not remembered, but applies for this page view.
+            }
+            syncMotion();
         });
     }
 
