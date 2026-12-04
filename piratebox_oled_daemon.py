@@ -410,6 +410,12 @@ import piratebox_hardware_health
 # Reads /var/www/html/data/temp-unit.json, the SAME file the admin
 # page's settings form writes - see that module's own header.
 import piratebox_temp_unit
+# FieldSync view (2026-12-04, docs/FIELDSYNC-DESIGN.md §11). Optional: if the
+# module is missing or broken the display behaves exactly as before.
+try:
+    import piratebox_fieldsync_oled
+except Exception:  # noqa: BLE001
+    piratebox_fieldsync_oled = None
 
 I2C_PORT = 1
 I2C_ADDRESS = 0x3C
@@ -1706,6 +1712,32 @@ def render_achievement(draw, font, font_small, name: str) -> None:
 PAGE_ORDER = ["status", "time", "network", "health"]
 
 
+def page_rotation(fs_view) -> list:
+    """The serious rotation, plus a FieldSync page whenever FieldSync is
+    installed and running (it is information, not a warning, so it rotates
+    in every tier, including Emergency)."""
+    return PAGE_ORDER + ["fieldsync"] if fs_view else PAGE_ORDER
+
+
+def render_fieldsync(draw, font, font_small, v: dict, alive_on: bool) -> None:
+    header_bar(draw, "FIELDSYNC", font_small, icon_network, alive_on)
+    if not v:
+        draw.text((0, 20), "FieldSync not running", font=font, fill="white")
+        return
+    draw.text((0, 14), str(v.get("title", ""))[:21], font=font, fill="white")
+    draw.text((0, 26), str(v.get("line1", ""))[:21], font=font, fill="white")
+    if v.get("progress") is not None:
+        draw_bar(draw, 0, 40, 127, 8, float(v["progress"]))
+    line2 = str(v.get("line2", ""))[:21]
+    if v.get("busy"):
+        # Inverted so "keep plugged in" can't be missed at a glance.
+        bbox = draw.textbbox((0, 52), line2, font=font_small)
+        draw.rectangle((bbox[0], bbox[1] - 1, bbox[2] + 2, bbox[3] + 1), fill="white")
+        draw.text((1, 52), line2, font=font_small, fill="black")
+    else:
+        draw.text((0, 52 if v.get("progress") is not None else 40), line2, font=font_small if v.get("progress") is not None else font, fill="white")
+
+
 def build_frame(
     device, page: str, font, font_small, font_big, status, stale: bool, mode: str,
     alive_on: bool = True, pulse: bool = False, extra=None, hardware_warning_text: str = None,
@@ -1730,6 +1762,8 @@ def build_frame(
         render_network(draw, font, font_small, status, stale, alive_on)
     elif page == "health":
         render_health(draw, font, font_small, status, stale, alive_on, hardware_warning_text, temp_unit)
+    elif page == "fieldsync":
+        render_fieldsync(draw, font, font_small, (extra or {}).get("view"), alive_on)
     elif page == "silly":
         render_silly(draw, font, font_small, extra["render"], extra["tier"], alive_on)
     elif page == "level_up":
@@ -1924,6 +1958,7 @@ def main() -> int:
     )
 
     page_index = 0
+    fs_tracker = piratebox_fieldsync_oled.EventTracker() if piratebox_fieldsync_oled is not None else None
     seconds_on_current_page = 0.0
     device = None
     last_image = None  # previous displayed frame, for the slide transition
@@ -2228,6 +2263,15 @@ def main() -> int:
             oled_contrast = new_contrast
 
         silly_enabled = read_silly_enabled()
+        fs_view, fs_takeover = None, False
+        if piratebox_fieldsync_oled is not None:
+            try:
+                fs_view = piratebox_fieldsync_oled.view(piratebox_fieldsync_oled.read_status(now=now), now)
+                fs_takeover = fs_tracker.update(fs_view, now)
+            except Exception as exc:  # noqa: BLE001 - optional page, never fatal
+                log.warning("FieldSync view failed (%s) - continuing without it.", exc)
+                fs_view, fs_takeover = None, False
+        fs_rotation = page_rotation(fs_view)
         ssh_active = read_ssh_established()
         status_check_active = read_status_check_active(now)
         status_check_just_started = status_check_active and not status_check_was_active
@@ -2339,7 +2383,7 @@ def main() -> int:
             # level-up/achievement reveals are simply left queued - they
             # surface the next time this branch isn't taken, never
             # interrupting a fault/emergency.
-            page, extra = PAGE_ORDER[page_index], None
+            page, extra = fs_rotation[page_index % len(fs_rotation)], None
             transition_wipe = seconds_on_current_page == 0.0 and last_image is not None
         elif silly_toggle_just_happened:
             # Explicit temporary control confirmation - a double tap
@@ -2363,6 +2407,14 @@ def main() -> int:
             # trade-off the status-check banner immediately above it
             # already makes for its own one-shot tick.
             page, extra = "silly_toggle_banner", {"new_state": silly_enabled}
+        elif fs_takeover and tier == "ok":
+            # FieldSync event (2026-12-04): a sync in progress, or for
+            # EVENT_HOLD_SECONDS after the cable/internet/completion state
+            # changes - so the operator can tell when to unplug without
+            # the website. Only in tier "ok": never above Emergency, a
+            # fault, or a battery/hardware warning (those tiers keep the
+            # FieldSync page in the ordinary rotation instead).
+            page, extra = "fieldsync", None
         elif glance_preview_active:
             # Operator-only "show me the ordinary glance pages" demo
             # (Distance/Glance Display physical-validation aid, see
@@ -2424,7 +2476,7 @@ def main() -> int:
                 }
             else:
                 offline_glance_was_active = False
-                page, extra = PAGE_ORDER[page_index], None
+                page, extra = fs_rotation[page_index % len(fs_rotation)], None
                 transition_wipe = seconds_on_current_page == 0.0 and last_image is not None
         elif status_check_active:
             # Explicit temporary override (a short press on the physical
@@ -2438,7 +2490,7 @@ def main() -> int:
             if status_check_just_started:
                 page, extra = "status_check_banner", {}
             else:
-                page, extra = PAGE_ORDER[page_index], None
+                page, extra = fs_rotation[page_index % len(fs_rotation)], None
                 transition_wipe = seconds_on_current_page == 0.0 and last_image is not None
         elif preview_active:
             # Operator-only "show me common expressions" demo
@@ -2575,7 +2627,7 @@ def main() -> int:
                 # - this happens every ~30-45s forever as part of normal
                 # operation, and a banner every cycle would become noise
                 # rather than a helpful cue.
-                page, extra = PAGE_ORDER[page_index], None
+                page, extra = fs_rotation[page_index % len(fs_rotation)], None
                 transition_wipe = seconds_on_current_page == 0.0 and last_image is not None
             else:
                 expression = compute_silly_expression(
@@ -2647,6 +2699,8 @@ def main() -> int:
                         render = final_render
                 page, extra = "silly", {"render": render, "tier": tier}
 
+        if page == "fieldsync":
+            extra = {"view": fs_view}
         try:
             new_image = build_frame(
                 device, page, font, font_small, font_big, status, stale, mode,
@@ -2670,7 +2724,7 @@ def main() -> int:
         time.sleep(REFRESH_SECONDS)
         seconds_on_current_page += REFRESH_SECONDS
         if seconds_on_current_page >= PAGE_SECONDS:
-            page_index = (page_index + 1) % len(PAGE_ORDER)
+            page_index = (page_index + 1) % len(fs_rotation)
             seconds_on_current_page = 0.0
 
     return 0
