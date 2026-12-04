@@ -35,6 +35,13 @@ if (!function_exists('piratebox_maplib_catalog')) {
         return $cache[$path] = $data;
     }
 
+    /** A query-string parameter as a string; arrays (?q[]=) and absence give ''. */
+    function piratebox_maplib_param(string $name): string
+    {
+        $v = $_GET[$name] ?? '';
+        return is_string($v) ? $v : '';
+    }
+
     /** Browsing order of the top-level groups; unknown groups sort after, A-Z. */
     function piratebox_maplib_group_order(): array
     {

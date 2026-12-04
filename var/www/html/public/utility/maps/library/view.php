@@ -11,7 +11,7 @@ session_start();
 require_once __DIR__ . '/../../../../includes/map_library.php';
 
 $cat = piratebox_maplib_catalog();
-$id = (string) ($_GET['id'] ?? '');
+$id = piratebox_maplib_param('id');
 $m = $cat['by_id'][$id] ?? null;
 if ($m === null) {
     http_response_code(404);

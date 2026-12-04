@@ -13,11 +13,11 @@ $maps = $cat['maps'];
 $groups = piratebox_maplib_groups($maps);
 $kinds = piratebox_maplib_kind_labels();
 
-$q = trim((string) ($_GET['q'] ?? ''));
+$q = trim(piratebox_maplib_param('q'));
 $q = mb_substr($q, 0, 100);
-$group = (string) ($_GET['group'] ?? '');
-$place = (string) ($_GET['place'] ?? '');
-$kind = (string) ($_GET['kind'] ?? '');
+$group = piratebox_maplib_param('group');
+$place = piratebox_maplib_param('place');
+$kind = piratebox_maplib_param('kind');
 if (!isset($kinds[$kind])) $kind = '';
 if ($group !== '' && !isset($groups[$group])) $group = '';
 if ($place !== '' && ($group === '' || !isset($groups[$group]['places'][$place]))) {
@@ -31,7 +31,7 @@ if ($place !== '' && ($group === '' || !isset($groups[$group]['places'][$place])
 }
 
 $PER_PAGE = 120;
-$pageNo = max(1, (int) ($_GET['page'] ?? 1));
+$pageNo = max(1, (int) piratebox_maplib_param('page'));
 
 $results = null;
 $heading = '';
