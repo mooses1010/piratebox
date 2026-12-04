@@ -1,0 +1,62 @@
+# /etc/systemd/system/piratebox-mesh.service
+# PirateBox Mesh Communications (docs/MESH-DESIGN.md). Installed by
+# setup_piratebox_mesh.sh.
+#
+# Unprivileged. Needs exactly one extra permission: the `dialout` group, to
+# open the ONE USB serial device the operator selected on /admin/mesh.php.
+# It never opens anything unselected and never the ESP32 supervisor's port.
+# Idle cost with no radio selected: a /dev/serial/by-id listing every 3 s.
+[Unit]
+Description=PirateBox Mesh Communications (bring-your-own LoRa radio)
+After=local-fs.target
+
+[Service]
+Type=simple
+User=piratebox-mesh
+Group=piratebox-mesh
+SupplementaryGroups=dialout
+ExecStart=/usr/bin/python3 -I /usr/local/bin/piratebox_mesh.py daemon
+Restart=on-failure
+RestartSec=15
+
+StateDirectory=piratebox-mesh
+StateDirectoryMode=0700
+RuntimeDirectory=piratebox-mesh
+RuntimeDirectoryMode=0750
+WorkingDirectory=/var/lib/piratebox-mesh
+UMask=0027
+
+MemoryMax=64M
+CPUQuota=30%
+Nice=10
+IOSchedulingClass=idle
+TasksMax=8
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+# No network at all: the radio is reached over USB serial only.
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+# Serial devices only (PrivateDevices would hide them).
+DevicePolicy=closed
+DeviceAllow=char-ttyACM rw
+DeviceAllow=char-ttyUSB rw
+
+[Install]
+WantedBy=multi-user.target
