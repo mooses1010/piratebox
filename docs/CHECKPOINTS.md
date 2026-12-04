@@ -1836,3 +1836,46 @@ UPS hardware output cutoff, automatic restart on power return.
 9. **Optional:** a probe on the cells, for real battery temperature
    (item above); and making the journal persistent (decision log
    2026-12-04: more SD writes, a system-config change, operator's call).
+
+## Morning 2026-12-04: assessment, charging investigation, battery test deferred
+
+**No code or configuration deployed.** One repo-only tool fix:
+`tools/diagnose_rtc_ds3231.sh` now reports OSF from the driver's probe
+log. It is run by hand, not installed anywhere. The live rollback
+points are unchanged (entries above). Web `VERSION` is still `301933d`.
+
+**What actually happened overnight (POWER-UPS-DESIGN.md §13c):** an
+orderly shutdown at ~00:17:05, right after the end-of-session
+checkpoint. Then **off until 10:07:33**, with the hub supply off too
+(ESP32 power-on reset). **No overnight charging happened.** Battery
+3.748 V → 3.756 V (both while charging). Uptime at assessment: 5 min.
+
+**Health at 10:12-10:19 (all pass):** `0x0`, 0 undervoltage lines; I2C
+5/5; USB 7 devices unchanged; ESP32 CONNECTED with identity, BH1750 and
+5/5 probes (25.8-26.1 °C), die 38.5 °C; Pi 45 °C; OLED ok; AP ch 6;
+HTTP 45/45; homepage "External power · Battery charging · ~51 %"; 0
+failed units; autoshutdown `dry-run`/`armed`. RTC `SET TIME!` again,
+time kept (−0.39 s).
+
+**Battery now:** 3.76 V charging, +0.17-0.20 A derived (0.05 Ω scale,
+unverified); estimate "~50-51 %" is the charging-voltage reading and
+reads high. By last night's loaded behaviour the real state is
+probably **~15-25 %**. Not terminated; not tapering.
+
+**Measured this morning:** a 60 s CPU load step cut the derived charge
+current from +0.178 to +0.056 A, and it fully recovered afterwards.
+System load comes straight out of the charge current.
+
+**Shunt 0.01 vs 0.05 Ω:** power balance, path resistance and voltage-rise
+rate all point to **0.01 Ω** (real currents ~5x the displayed values).
+This is not settled and **calibration is unchanged.** It still needs
+§10d step 2 (0.5 A load tester) or a marking check on R20/R21.
+
+**Battery test (§13a step 4): deferred**, the pack is at last night's
+state. Rerun at **≥ ~3.95 V charging**. Keep the box up and on USB-C
+meanwhile: the 5-min history store is now the charging log.
+
+**Open, carried forward:** ESP32 `get_info` retry still not exercised
+live (both ends were power-cycled this time, so identity came normally).
+Coin cell measurement. Current calibration. Endurance run. Output
+cutoff/auto-restart (investigation only). Cell-temperature probe.

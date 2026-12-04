@@ -979,3 +979,127 @@ watched services active, AP up, 0 failed units, 0 kernel undervoltage
 lines, debounced alert `normal`, `low_now` max 0, never pending or
 triggered. Files: 2 s run `~/run-battery-dryrun-20261203.jsonl`, 30 s sampler:
 `~/run-battery-dryrun-20261203-companion.jsonl` (both outside the repo).
+
+### 13c. Morning assessment + charging investigation (2026-12-04, boot of 10:07:33 PST)
+
+**The box did not run, and the pack did not charge, overnight.** The
+evidence comes from retained files only. The journal is volatile, so it
+holds nothing from the previous boot.
+- History store (5-min tier): last sample of the previous boot **00:14:54**,
+  next sample 10:09:24. Nothing in between.
+- `wtmp.db`: an SSH session from the operator's workstation opened
+  00:17:03 and closed 00:17:05, the same second every other session
+  logged out. `timesyncd`'s clock file was stamped 00:17:08. This is
+  the same signature as the 23:41 `test-shutdown`: **an orderly
+  shutdown at ~00:17:05**, not a power loss (no `on_battery` event, no
+  `autoshutdown_*` event). The command itself isn't recorded; the
+  operator is asked to confirm.
+- This boot started 10:07:33 (RTC). The ESP32 reports `reset_reason:
+  poweron` with uptime matching this boot, so the USB hub's own supply
+  was also off overnight. During the 23:41 halt the ESP32 had stayed
+  up.
+- Battery 3.748 V (charging, 00:14:54) → 3.756 V (charging, 10:09:24).
+  Ten hours of charging at any of the candidate rates would have raised
+  this far more. Charging time since last night's checkpoint is
+  therefore ~1.5 h last night (22:42-00:17, minus 68 s on battery)
+  plus this boot. **The overnight charge did not happen.**
+
+**Morning health (all confirmed):** `0x0`, no kernel undervoltage
+lines; I2C 0x2d/0x3c/0x43/0x57/0x68 `UU`; USB 7 devices, same tree as
+last night; ESP32 CONNECTED, fw 0.2.0, identity + caps present, BH1750
++ 5/5 DS18B20 AVAILABLE (25.8-26.1 °C), die 38.5 °C; Pi SoC 45 °C;
+OLED initialized, no errors; `pb-ap` AP on ch 6; HTTP 45/45; homepage
+`/?fetch=power` "External power · Battery charging · ~51 %"; 0 failed
+units; autoshutdown `dry-run`/`armed`; NTP synced. RTC `SET TIME!`
+recurred, time kept (RTC-TIME-READINESS-DESIGN.md §13b).
+
+**Charging investigation.** *Measured:* INA219 bus voltage and shunt
+voltage. *Derived:* current, using the unverified 0.05 Ω scale. *Everything else
+below is an estimate or inference.*
+
+1. **PirateBox's own load comes straight out of the charge current
+   (measured, 2026-12-04 10:16).** A 60 s 4-core CPU load on external
+   power (`python3` busy loops; `~/run-loadstep-external-20261204.jsonl`):
+
+   | | derived current | battery V | CPU busy |
+   |---|---|---|---|
+   | before (60 s) | +0.178 A | 3.763 | 8 % |
+   | under load | **+0.056 A** | 3.714 | 100 % |
+   | after | +0.175 A | 3.762 | 8 % |
+
+   The charger is input/power-limited, not running at a fixed charge
+   current: extra system load is taken from the battery's share. At
+   heavier load (ALFA transmitting, many clients) the pack would barely
+   charge, or could discharge slowly while still on external power. The
+   reading returned to baseline afterwards, so the input source is
+   steady. `0x0` throughout.
+2. **The 0.01 vs 0.05 Ω question: the evidence leans toward 0.01 Ω.
+   Not settled, and calibration is unchanged.** Three consistency
+   checks, none of them a calibrated reference:
+   - *Power balance on battery* (last night's 2 s log): −0.324 A mean at
+     3.52 V = **1.1 W from the pack** at 0.05 Ω, i.e. ~1.0 W delivered
+     at 5 V. That is less than a bare Pi 3B+ at idle, before the ALFA,
+     Ethernet and OLED are counted. At 0.01 Ω it is ~5.7 W from the
+     pack (~5 W delivered), high but physically plausible. *Confound:*
+     if the USB hub back-feeds 5 V into the Pi from its own adapter,
+     part of the load bypasses the battery. Not checked.
+   - *Path resistance:* the charging→battery step (+0.196 → −0.324 A
+     derived, 3.726 → 3.523 V) and this morning's load step (−0.122 A,
+     −49 mV) both imply **~0.40 Ω** at the 0.05 Ω scale, or **~0.08 Ω**
+     at 0.01 Ω. Two 53G cells in parallel, plus holders, PTCs and shunt,
+     are on the order of 0.05-0.1 Ω. 0.4 Ω would need a poor contact
+     somewhere. Both steps give the same ratio, so the measurement
+     chain is self-consistent.
+   - *Charging voltage rise:* 23:00 → 23:40 last night rose +84 mV in
+     40 min (3.624 → 3.708 V). At 0.19 A that is ~1 % of the pack, too
+     little to move a 21700's voltage that far in this range. At ~0.95 A
+     it is ~6 %, which fits much better.
+   - So **probably ~0.8-1 A actually flows into the pack at idle**, and
+     every displayed current is ~5x low. But this rests on assumed
+     loads and cell curves. The user brief and §10d both require a
+     defensible reference before changing `SHUNT_OHMS` or the verified
+     flags. The §10d step 2 differential 0.5 A USB load-tester test
+     remains that reference. A faster physical check, if visible
+     without disturbing the HAT: read the marking on R20/R21 (2512
+     resistors), `R100` = 0.1 Ω (the schematic) vs `R020` = 0.02 Ω
+     (2x 0.02 in parallel = 0.01 Ω).
+3. **Expected charge current (unknown, not documented).** The ETA6953's
+   charge current and input limit are set by the onboard MCU over its
+   private bus. Waveshare doesn't document them, and the Pi can't read
+   them (§9). The USB-C input is a plain 5 V sink (5.1k CC pull-downs),
+   so a PD charger's 60-80 W rating is irrelevant: it delivers 5 V at
+   up to 3 A at most (or whatever its default Type-C current
+   advertisement allows). The observation that system load reduces
+   charge current is consistent with an input limit somewhere around
+   5-10 W, but that's an inference.
+4. **Is charging normal?** No fault signature: smooth rise while
+   charging, no read errors, no undervoltage, current steady at a given
+   load, recovers after load steps. **Has it terminated? No, clearly
+   not.** 3.76 V is far from the ~4.1-4.2 V constant-voltage region,
+   and the current hasn't tapered. It only changes with system load.
+5. **Physical verification worth doing (not urgent, nothing is
+   wrong):** an inline USB-C power meter between the charger and the
+   HAT would show the input V and A directly. That is the cheapest way
+   to confirm whether the adapter/cable path is the limit, with no
+   change to the HAT.
+6. **How long to charge:** if ~0.9 A (0.01 Ω case), roughly 8-10 h
+   from here to termination at idle. If 0.19 A, about 2 days. Today's
+   5-min voltage history will discriminate: at ~0.9 A the charging
+   voltage should climb noticeably (tens of mV per hour) through the
+   afternoon. At 0.19 A it should barely move.
+
+**§13a step 4 (10 min on battery): deferred.** At 3.76 V charging the
+pack is at about the same state as last night's 68 s attempt (3.73 V).
+That attempt sagged to 3.50-3.54 V under load within seconds and hit
+the 3.50 V stop rule. A 10-minute run now would most likely stop early
+again. That gives no new information and drains the little charge we
+have. **Rerun when the charging voltage reaches ≥ ~3.95 V** (expected
+loaded ≈ 3.75 V, about 0.25 V of headroom above the stop rule).
+
+**Shutdown readiness, as of this morning:** the trigger is voltage-only
+(3.40 V, 5 of 6 readings, §13), so it **does not depend on the shunt
+question.** It is validated in parts: 41 simulated tests, the real
+poweroff path (`test-shutdown`), and the on-battery transition and
+monitoring (68 s). What the 10-min run adds is evidence that a
+sustained, ordinary battery load produces no false `pending`. That is
+the remaining operator decision; see CHECKPOINTS.md 2026-12-04.
