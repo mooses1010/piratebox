@@ -236,9 +236,20 @@ theme_assert_true('styles.css loads nothing from the network (no http(s):// URLs
 
 // Motion: every theme animation has a reduced-motion stop.
 preg_match_all('/animation:\s*([a-z-]+)\s/', $stylesCss, $anims);
-$themeAnims = array_unique(array_filter($anims[1], fn($a) => in_array($a, ['wired-cursor', 'sakura-fall'], true)));
-theme_assert_true('Both theme animations exist', count($themeAnims) === 2);
+$themeAnims = array_unique(array_filter($anims[1], fn($a) => in_array($a, ['wired-cursor', 'sakura-fall', 'nightsakura-fall', 'mariner-swell', 'neotokyo-rain', 'neotokyo-flicker', 'cascadia-fog', 'magi-pulse'], true)));
+theme_assert_true('All eight theme animations exist', count($themeAnims) === 8);
 theme_assert_true('A prefers-reduced-motion block disables the theme animations', (bool)preg_match('/prefers-reduced-motion:\s*reduce\)\s*\{[^@]*wired[^@]*sakura/s', $stylesCss));
+
+// Every animated theme stops under reduced motion AND under the visitor's
+// own "Animations: off" switch (2026-12-04 PM: five more animated themes).
+if (preg_match('/@media \(prefers-reduced-motion: reduce\) \{(\s*html\[data-theme.*?)\n\}/s', $stylesCss, $rm)) {
+    foreach (['wired', 'sakura', 'nightsakura', 'mariner', 'neotokyo', 'cascadia', 'magi'] as $id) {
+        theme_assert_true("Reduced motion stops theme '$id'", (bool)preg_match('/data-theme="' . $id . '"\][^{]*\{[^}]*animation: none/', $rm[1]));
+        theme_assert_true("Animations-off switch stops theme '$id'", (bool)preg_match('/html\[data-motion="off"\][^{]*data-theme="' . $id . '"\][^{]*\{[^}]*animation: none/s', $stylesCss));
+    }
+} else {
+    theme_assert_true('Reduced-motion block found', false);
+}
 
 // WCAG contrast for every theme's primary text, muted text and accent-button text.
 function theme_lum(string $hex): float {
@@ -252,7 +263,7 @@ function theme_contrast(string $a, string $b): float {
     $la = theme_lum($a); $lb = theme_lum($b);
     return (max($la, $lb) + 0.05) / (min($la, $lb) + 0.05);
 }
-foreach (['amethyst', 'rose', 'ocean', 'daylight', 'contrast', 'wired', 'sakura', 'fieldstation'] as $id) {
+foreach (['amethyst', 'rose', 'ocean', 'daylight', 'contrast', 'wired', 'sakura', 'fieldstation', 'nightsakura', 'mariner', 'neotokyo', 'cascadia', 'magi'] as $id) {
     $t = $tokens[$id];
     foreach ([['--text-primary', '--bg-page', 7.0], ['--text-primary', '--bg-panel', 7.0], ['--text-muted', '--bg-panel', 4.5], ['--accent', '--bg-panel', 4.5], ['--accent', '--bg-page', 4.5], ['--color-warning', '--bg-panel', 4.5], ['--color-danger', '--bg-panel', 4.5], ['--color-success', '--bg-panel', 4.5], ['--text-on-accent', '--accent', 4.5]] as [$fg, $bg, $min]) {
         $ratio = theme_contrast($t[$fg], $t[$bg]);

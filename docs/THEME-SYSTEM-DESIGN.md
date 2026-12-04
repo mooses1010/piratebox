@@ -1,6 +1,7 @@
 # Theme System Design
 
-**Status (2026-12-04):** implemented. 13 themes in three groups, structural
+**Status (2026-12-04, updated PM):** implemented. 18 themes in three groups
+(five specialty themes added in the afternoon: §3d-3h), structural
 tokens, a theme previews page and an animation preference. Supersedes the
 "how it works" part of `docs/OPERATIONAL-DECISIONS.md` → "Lightweight Theme
 System" (round 8) and "Round 9: Theme Selector Regression"; those entries
@@ -50,7 +51,12 @@ Specialty decoration (scanlines, petals, rivets, brackets) lives in a short
 | Retro & Specialty | `amber` | Amber CRT | amber phosphor (unchanged) |
 | Retro & Specialty | `wired` | The Wired | see §3a |
 | Retro & Specialty | `sakura` | Sakura | see §3b |
+| Retro & Specialty | `nightsakura` | Midnight Sakura | see §3d |
 | Retro & Specialty | `fieldstation` | Field Station | see §3c |
+| Retro & Specialty | `mariner` | Mariner | see §3e |
+| Retro & Specialty | `neotokyo` | Neo Tokyo | see §3f |
+| Retro & Specialty | `cascadia` | Cascadia | see §3g |
+| Retro & Specialty | `magi` | MAGI | see §3h |
 
 All five pre-existing ids are kept, so saved preferences keep working. The
 gap analysis that chose the new solid themes: the set had no purple, pink,
@@ -91,6 +97,36 @@ condensed uppercase stencil-style headings; riveted plate panels (radial
 gradients, no images); a hazard-stripe band on hero cards; amber tagline
 badge; faint topographic contour texture; tabular numerals on readouts.
 
+### 3d-3h. Second specialty set (2026-12-04 PM)
+
+The operator named Sakura and The Wired as the quality bar: a distinct
+palette *and* type, shape, a signature decoration and at most one restrained
+motion. Each theme below follows that recipe. Concepts offered and not built:
+**Amber Terminal** (the existing Amber CRT already covers it; a second amber
+phosphor theme would be a near-duplicate). Artwork is original; readable SVG
+sources and the encoder are in `tools/theme_art.py` (`--check` verifies
+styles.css carries the current art).
+
+| Theme | Palette | Type and shape | Signature decoration | Motion |
+|---|---|---|---|---|
+| **Midnight Sakura** (`nightsakura`) | plum-black page, aubergine panels, luminous pink accent | Sakura's serif headings, 16 px panels, pill controls, glowing heading rule | pale moon with halo (fixed, upper right), faint star field + plum blossom tile, moonlit branch whose blossoms glow on hero cards | petals drift 46 s, the other way from Sakura's, 42% opacity |
+| **Mariner** (`mariner`) | deep ocean blue, brass/antique gold accent, warm chart-paper text | serif uppercase headings with a brass diamond rule, italic gold tagline, chart **neatline** panels (hairline + inner brass rule), "· chart room" brand tag | chart grid with italic soundings and a depth contour; large brass compass rose (fixed, lower right); small rose on hero cards | a slow swell along the bottom (32 s, translate only) |
+| **Neo Tokyo** (`neotokyo`) | deep indigo-black, neon cyan accent, magenta secondary | wide-tracked uppercase sans with glow, square panels with a magenta top-left notch and cyan bottom-right notch, skewed two-tone heading bar, "// 電脳 net" brand tag | night skyline with lit windows, a broadcast tower and neon signs (fixed, bottom); dot-matrix page texture | faint digital rain behind panels (16 s, 9% opacity); the magenta tagline "sign" stutters twice every 11 s |
+| **Cascadia** (`cascadia`) | forest-night green, fog-white text, lichen accent, cedar trim | serif uppercase headings each led by a small fir, cedar top edge on panels, routed-cedar trail-sign tagline, "· ranger station" brand tag | three ridgelines of firs below a snow-capped volcanic peak (fixed, bottom); topographic contours | fog banks drift across the trees (100 s, alternate) |
+| **MAGI** (`magi`) | black, industrial orange accent, signal red | heavy serif uppercase "command" headings with a tick-scale rule, mono tagline/buttons/readouts; panels with an orange tab, red corner lamp and a tick-rail along the bottom edge; "// command terminal" brand tag | hex lattice texture, instrument arcs (fixed, lower left), vignette, hex cluster on hero cards | the red status lamp before the tagline pulses (2.6 s) |
+
+MAGI is Evangelion-*inspired* in mood only: no logos, names, text or artwork
+from the series. Its lamp is decorative and says nothing about system state
+(the theme deliberately shows no "nominal"/"online" text that could be
+mistaken for a real status readout).
+
+All five: every animation is `transform`/`opacity` on one layer, stops under
+`prefers-reduced-motion` and under the themes page's "Animations: off"
+(test-enforced per theme); decorations hide in print; the Emergency hero
+override (§5) suppresses hero decorations; mobile breakpoints shrink or hide
+corner art and brand tags. New pages' cards (`.sit-card`, `.mesh-card`) are
+included in each theme's panel selectors.
+
 ## 4. Selector, previews page and motion preference
 
 - The navbar `<select>` groups themes with `<optgroup>` and ends with
@@ -123,7 +159,7 @@ petals) animates `transform` on one composited layer; the Wired cursor is a
 
 ## 7. Tests
 
-`php tools/test_theme_system.php` (264 assertions): PHP/JS/CSS id lists
+`php tools/test_theme_system.php` (383 assertions as of 2026-12-04 PM): PHP/JS/CSS id lists
 agree; every theme defines all 13 colour tokens; groups cover each id once;
 legacy ids preserved; `<optgroup>` and gallery option rendered; en/es labels
 and descriptions; preview token extraction; offline-only stylesheet;

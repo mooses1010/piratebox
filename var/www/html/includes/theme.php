@@ -36,7 +36,7 @@ declare(strict_types=1);
 const PIRATEBOX_THEMES = [
     'default', 'pirate', 'lowlight',
     'amethyst', 'rose', 'ocean', 'daylight', 'contrast',
-    'terminal', 'amber', 'wired', 'sakura', 'fieldstation',
+    'terminal', 'amber', 'wired', 'sakura', 'nightsakura', 'fieldstation', 'mariner', 'neotokyo', 'cascadia', 'magi',
 ];
 
 // Grouping for the selector's <optgroup>s and the themes page
@@ -46,7 +46,7 @@ const PIRATEBOX_THEMES = [
 const PIRATEBOX_THEME_GROUPS = [
     'classic'   => ['default', 'pirate', 'lowlight'],
     'colors'    => ['amethyst', 'rose', 'ocean', 'daylight', 'contrast'],
-    'specialty' => ['terminal', 'amber', 'wired', 'sakura', 'fieldstation'],
+    'specialty' => ['terminal', 'amber', 'wired', 'sakura', 'nightsakura', 'fieldstation', 'mariner', 'neotokyo', 'cascadia', 'magi'],
 ];
 
 if (!function_exists('piratebox_render_theme_switcher')) {
