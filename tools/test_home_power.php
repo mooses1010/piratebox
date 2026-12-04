@@ -136,6 +136,25 @@ hp_eq('unreliable: no percent', $v['percent'], null);
 $v = hp_view(hp_block(['monitor' => 'DEGRADED', 'measured' => ['battery_voltage_v' => null]]));
 hp_eq('no voltage -> unreliable', $v['state'], 'unreliable');
 
+// --- autoshutdown (2026-12-03) ----------------------------------------------
+
+$autoBlock = fn(string $state, string $mode = 'enabled', bool $dry = false, ?string $kind = null) => hp_block([
+    'alert' => ['level' => 'low'], 'estimated' => ['percent' => 6],
+    'autoshutdown' => ['mode' => $mode, 'state' => $state, 'dry_run' => $dry, 'trigger_kind' => $kind],
+]);
+$v = hp_view($autoBlock('pending'));
+hp_eq('autoshutdown pending -> shutdown_pending', $v['state'], 'shutdown_pending');
+hp_eq('pending text', hp_text($v), 'Low battery · Preparing to shut down safely');
+hp_eq('pending tone bad', $v['tone'], 'bad');
+$v = hp_view($autoBlock('triggered', 'enabled', false, 'sustained'));
+hp_eq('triggered text', hp_text($v), 'Shutting down safely · Low battery');
+$v = hp_view($autoBlock('triggered', 'disabled', false, 'test'));
+hp_eq('operator test text', hp_text($v), 'Shutting down safely · Planned test');
+hp_eq('dry-run pending stays a plain low-battery state', hp_view($autoBlock('pending', 'dry-run', true))['state'], 'low');
+hp_eq('dry-run trigger never says shutting down', hp_view($autoBlock('triggered', 'dry-run', true, 'dry-run'))['state'], 'low');
+hp_eq('monitoring is not shown specially', hp_view($autoBlock('monitoring'))['state'], 'low');
+hp_eq('pending but stale -> stale wins', hp_view(array_replace_recursive($autoBlock('pending'), ['read_at' => NOW - 500]))['state'], 'stale');
+
 // --- honesty rules across every state --------------------------------------
 
 $all = [

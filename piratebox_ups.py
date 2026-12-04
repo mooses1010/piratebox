@@ -69,6 +69,15 @@ import os
 import sys
 import time
 
+# Low-battery graceful shutdown (2026-12-03, docs/POWER-UPS-DESIGN.md
+# §13) - a separate module so a fault there can never take UPS
+# monitoring down with it: if it's missing or broken, the "ups" block is
+# published exactly as before, plus an honest autoshutdown "error" state.
+try:
+    import piratebox_ups_shutdown as autoshutdown
+except Exception:  # pragma: no cover - exercised by absence on old installs
+    autoshutdown = None
+
 I2C_BUS = 1
 INA219_ADDRESS = 0x43
 MCU_ADDRESS = 0x2D            # documented only - never read or written here
@@ -101,7 +110,8 @@ VALID_VOLTAGE_RANGE_V = (2.0, 4.40)
 CHARGING_THRESHOLD_A = 0.05   # matches the vendor demo's 50mA
 DISCHARGING_THRESHOLD_A = 0.15
 
-# Warnings only - nothing here ever shuts anything down. Rationale in
+# Warnings only - these levels never shut anything down themselves (the
+# separate, voltage-based autoshutdown has its own threshold, §13). Rationale in
 # docs/POWER-UPS-DESIGN.md §8: 3.30V keeps clear margin above the
 # vendor demo's own 3.15V shutdown point, the 3.0V cycle-life floor,
 # and the protection IC's (variant-unknown) over-discharge trip.
@@ -449,28 +459,74 @@ def append_power_events(events, now: float, path: str = DEVICE_HISTORY_FILE) -> 
         pass
     existing = data.get("power_events")
     existing = [e for e in existing if isinstance(e, dict)] if isinstance(existing, list) else []
-    existing += [{"t": int(now), "type": e} for e in events]
+    for e in events:
+        # Plain string events, or {"type", "v"} dicts from the autoshutdown
+        # module (voltage kept for the record; never anything else).
+        if isinstance(e, dict) and isinstance(e.get("type"), str):
+            entry = {"t": int(now), "type": e["type"]}
+            if isinstance(e.get("v"), (int, float)):
+                entry["v"] = round(float(e["v"]), 3)
+            existing.append(entry)
+        elif isinstance(e, str):
+            existing.append({"t": int(now), "type": e})
     data["power_events"] = existing[-POWER_EVENTS_MAX:]
     data.setdefault("history_started_at", int(now))
     data["updated_at"] = int(now)
     _atomic_write_json(path, data)
 
 
+def autoshutdown_reading(block: dict) -> dict:
+    """What the shutdown decision may use from this tick's block: the
+    MEASURED voltage only when the monitor produced a valid one, plus the
+    inferred flow. No reading -> voltage None (never a guess)."""
+    voltage = (block.get("measured") or {}).get("battery_voltage_v")
+    valid = block.get("monitor") in ("AVAILABLE", "DEGRADED") and isinstance(voltage, (int, float))
+    return {"voltage": float(voltage) if valid else None,
+            "flow": (block.get("inferred") or {}).get("flow") or "unknown"}
+
+
 def poll(now: float = None, state_path: str = STATE_FILE, history_path: str = DEVICE_HISTORY_FILE,
-         smbus_module=None) -> dict:
+         smbus_module=None, shutdown_module="default", config_path: str = None,
+         test_request_path: str = None, uptime_s="default", poweroff_runner=None) -> dict:
     """One status-timer tick: read, publish, persist debounce state,
-    record events. Returns the "ups" block."""
+    record events, then (only if the autoshutdown module decides so)
+    request a clean poweroff. Returns the "ups" block. Every injectable
+    argument exists for tests; production uses the defaults."""
     now = now if now is not None else time.time()
     block, state, events = build_status(read_raw(smbus_module=smbus_module), load_state(state_path), now)
+    shutdown = autoshutdown if shutdown_module == "default" else shutdown_module
+    shutdown_events, do_poweroff = [], False
+    if shutdown is None:
+        block["autoshutdown"] = {"mode": "unknown", "state": "error", "note": "autoshutdown module not installed"}
+    else:
+        try:
+            cfg = shutdown.load_config(config_path or shutdown.CONFIG_FILE)
+            test = shutdown.consume_test_request(test_request_path or shutdown.TEST_REQUEST_FILE, now)
+            up = shutdown.read_uptime_s() if uptime_s == "default" else uptime_s
+            sd_state, shutdown_events, do_poweroff, sd_status = shutdown.evaluate(
+                state.get("shutdown"), cfg, autoshutdown_reading(block), now, up, test)
+            state["shutdown"] = sd_state
+            block["autoshutdown"] = sd_status
+        except Exception as e:
+            block["autoshutdown"] = {"mode": "unknown", "state": "error", "note": f"internal: {type(e).__name__}"}
     try:
         _atomic_write_json(state_path, state)
     except Exception:
         pass
     try:
-        append_power_events(events, now, history_path)
+        # Persist BEFORE any poweroff, so the record survives the shutdown.
+        append_power_events(events + shutdown_events, now, history_path)
     except Exception:
         pass
-    block["events_this_poll"] = events
+    if do_poweroff:
+        result = shutdown.request_poweroff(**({"runner": poweroff_runner} if poweroff_runner else {}))
+        block["autoshutdown"]["poweroff"] = result
+        if result != "requested":
+            try:
+                append_power_events([{"type": "autoshutdown_poweroff_failed", "v": None}], now, history_path)
+            except Exception:
+                pass
+    block["events_this_poll"] = events + [e["type"] for e in shutdown_events]
     return block
 
 

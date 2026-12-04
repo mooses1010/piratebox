@@ -14,6 +14,70 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/metrics.php';
 
+if (!function_exists('piratebox_parse_autoshutdown_block')) {
+    /**
+     * Pure. status.json's ups.autoshutdown block (piratebox_ups_shutdown.py,
+     * 2026-12-03, docs/POWER-UPS-DESIGN.md §13) -> normalised array.
+     * `published` false = an older piratebox_ups.py without autoshutdown
+     * (or no ups block at all): protection status genuinely unknown.
+     *
+     * state: disabled | no_data | armed | monitoring | pending | triggered
+     *        | error | unknown
+     *
+     * @return array<string, mixed>
+     */
+    function piratebox_parse_autoshutdown_block($a): array
+    {
+        $out = [
+            'published' => false, 'mode' => 'unknown', 'state' => 'unknown', 'dry_run' => false,
+            'threshold_v' => null, 'floor_v' => null, 'pending_since' => null, 'triggered_at' => null,
+            'trigger_kind' => null, 'note' => null, 'config_error' => null, 'boot_grace_remaining_s' => null,
+        ];
+        if (!is_array($a)) {
+            return $out;
+        }
+        $num = static fn($v) => (is_int($v) || is_float($v)) ? (float) $v : null;
+        $int = static fn($v) => is_int($v) ? $v : null;
+        $str = static fn($v) => is_string($v) ? $v : null;
+        $out['published'] = true;
+        $mode = $str($a['mode'] ?? null);
+        $out['mode'] = in_array($mode, ['disabled', 'dry-run', 'enabled'], true) ? $mode : 'unknown';
+        $state = $str($a['state'] ?? null);
+        $out['state'] = in_array($state, ['disabled', 'no_data', 'armed', 'monitoring', 'pending', 'triggered', 'error'], true) ? $state : 'unknown';
+        $out['dry_run'] = ($a['dry_run'] ?? false) === true;
+        $out['threshold_v'] = $num($a['threshold_v'] ?? null);
+        $out['floor_v'] = $num($a['floor_v'] ?? null);
+        $out['pending_since'] = $int($a['pending_since'] ?? null);
+        $out['triggered_at'] = $int($a['triggered_at'] ?? null);
+        $out['trigger_kind'] = $str($a['trigger_kind'] ?? null);
+        $out['note'] = $str($a['note'] ?? null);
+        $out['config_error'] = $str($a['config_error'] ?? null);
+        $out['boot_grace_remaining_s'] = $int($a['boot_grace_remaining_s'] ?? null);
+        return $out;
+    }
+}
+
+if (!function_exists('piratebox_autoshutdown_label')) {
+    /** Plain-language protection status for the Stats/admin pages. */
+    function piratebox_autoshutdown_label(array $a): string
+    {
+        if (!$a['published']) {
+            return 'Status unknown (protection not reporting)';
+        }
+        $dry = $a['dry_run'] ? ' (dry run - would not power off)' : '';
+        return match ($a['state']) {
+            'disabled' => 'Disabled',
+            'armed' => 'Armed - on external power' . $dry,
+            'monitoring' => 'Monitoring battery voltage' . $dry,
+            'pending' => 'Low battery - shutdown pending' . $dry,
+            'triggered' => ($a['trigger_kind'] === 'test' ? 'Test shutdown in progress' : ($a['dry_run'] || $a['trigger_kind'] === 'dry-run' ? 'Would have shut down (dry run)' : 'Shutting down - low battery')),
+            'no_data' => 'No battery reading - cannot protect right now' . $dry,
+            'error' => 'Error - protection not running',
+            default => 'Status unknown',
+        };
+    }
+}
+
 if (!function_exists('piratebox_parse_ups_block')) {
     /**
      * Pure. `$ups` is status.json's "ups" value (array, or null when
@@ -48,6 +112,7 @@ if (!function_exists('piratebox_parse_ups_block')) {
             'calibration_verified' => false,
             'problems' => [],
             'read_at' => null,
+            'autoshutdown' => piratebox_parse_autoshutdown_block(null),
         ];
 
         if (!$helperAvailable) {
@@ -83,6 +148,7 @@ if (!function_exists('piratebox_parse_ups_block')) {
             && ($calibration['sign_convention_verified'] ?? false) === true;
         $out['problems'] = is_array($ups['problems'] ?? null) ? array_values(array_filter($ups['problems'], 'is_string')) : [];
         $out['read_at'] = is_int($ups['read_at'] ?? null) ? $ups['read_at'] : null;
+        $out['autoshutdown'] = piratebox_parse_autoshutdown_block($ups['autoshutdown'] ?? null);
 
         if (in_array($monitor, ['AVAILABLE', 'DEGRADED', 'UNAVAILABLE', 'UNKNOWN'], true)) {
             $out['state'] = $monitor;

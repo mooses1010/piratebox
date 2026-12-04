@@ -1443,6 +1443,17 @@ def compute_ups_warning_text(status, stale: bool) -> str:
     Running on battery by itself is information, not a warning - it's
     shown on the Health page line and the glance page instead."""
     ups = _ups_block(status, stale)
+    # Low-battery graceful shutdown (2026-12-03, POWER-UPS-DESIGN.md
+    # §13) outranks the battery warnings: it's what's about to happen.
+    # Dry-run states never show here - nothing is really shutting down.
+    auto = (ups.get("autoshutdown") or {}) if ups else {}
+    if isinstance(auto, dict) and not auto.get("dry_run") and auto.get("mode") == "enabled":
+        if auto.get("state") == "triggered":
+            return "SHUTTING DOWN"
+        if auto.get("state") == "pending":
+            return "LOW BATT: SHUTDOWN"
+    if isinstance(auto, dict) and auto.get("state") == "triggered" and auto.get("trigger_kind") == "test":
+        return "SHUTTING DOWN"
     level = (ups.get("alert") or {}).get("level") if ups else None
     if level == "critical":
         return "BATTERY CRITICAL"

@@ -6,6 +6,38 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Low-battery graceful shutdown: implemented, deployed DISABLED (2026-12-03, ~23:50)
+
+**What:** a clean `systemctl poweroff` on sustained low battery voltage,
+separate from (and not dependent on) UPS hardware cutoff/recovery.
+Design, thresholds and safeguards: `docs/POWER-UPS-DESIGN.md` §13;
+the prerequisite split: §8.
+
+**Decisions:**
+- **Prerequisites split.** Shunt calibration and the MCU write were
+  prerequisites for *hardware* cutoff/recovery and runtime, not for a
+  voltage-based Linux halt. The measured voltage is enough. Current
+  direction may only stand protection down (charging + non-falling
+  voltage), never trigger it.
+- **3.40 V loaded, 5 of 6 readings over ≥ 2 min, 3.25 V ×2 fast path,
+  cancel at 3.45 V ×2 or real charging.** It deliberately does not reuse
+  the 3.30 V critical warning: too little assessed margin on the knee.
+- **Runs in the existing root status tick.** No new service and no new
+  sudoers grant. A fault in the module never takes UPS monitoring down.
+- **Missing data is never evidence.** `no_data` never counts as low,
+  and a > 90 s gap restarts detection. The accepted residual risk:
+  if the INA219 vanished exactly at end of discharge, no automatic
+  shutdown would happen. Shown as NO DATA in the admin card.
+- **Ships disabled; enabling is one root command** after a short
+  supervised procedure (§13a) that includes an end-to-end test of the
+  real poweroff path (`test-shutdown`). Claude has no grant for either.
+- **No auto-restart.** After a battery shutdown the HAT keeps powering
+  the halted Pi; the operator switches the HAT off and on. Auto-restart
+  waits for the MCU decision.
+
+**Not changed:** calibration flags, warning thresholds (3.50/3.30),
+MCU registers, RTC, hardware.
+
 ## Homepage power indicator (2026-12-03, ~23:30)
 
 **What:** a compact power line on the public homepage, inline with the

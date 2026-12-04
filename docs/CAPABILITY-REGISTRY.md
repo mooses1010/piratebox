@@ -514,9 +514,10 @@ it is.**
   the GPIO header - `docs/HARDWARE-INTEGRATION-DESIGN.md` §2.
 - **Core dependency:** No.
 - **Notes:** current calibration, on-battery transition and endurance
-  are still operator-assisted tests; automatic shutdown stays off until
-  `docs/POWER-UPS-DESIGN.md` §8's prerequisites are met (§10c lists the
-  next tests).
+  are still operator-assisted tests (§10d). Low-battery graceful Linux
+  shutdown is implemented and ships disabled until the operator
+  procedure in `docs/POWER-UPS-DESIGN.md` §13a. Hardware cutoff /
+  auto-restart is not implemented (§8).
 
 ### RTC (Real-Time Clock)
 

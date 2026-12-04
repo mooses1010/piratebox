@@ -10,10 +10,19 @@
 #   piratebox_history_sampler.py  records UPS voltage/current/power
 #   piratebox_oled_daemon.py    Health-page battery line + battery alerts
 #   piratebox_glance.py         "BATTERY" glance page
+#   piratebox_ups_shutdown.py   low-battery graceful shutdown logic (2026-12-03,
+#                               POWER-UPS-DESIGN.md §13), imported by piratebox_ups.py
+#   set_piratebox_ups_autoshutdown.sh  operator control: status / disabled /
+#                               dry-run / enabled / test-shutdown
+# and, ONLY IF ABSENT, /etc/piratebox/ups-autoshutdown.conf with
+# mode=disabled. An existing config (e.g. already enabled) is never
+# overwritten, so reinstalling never silently changes protection.
 #
 # Deliberately does NOT: add a service, timer, user, group, sudoers rule,
 # or php.ini change; touch networking; write any I2C register; enable
-# any automatic shutdown. piratebox_ups.py runs inside the existing root
+# automatic shutdown (it installs DISABLED; enabling is a separate,
+# explicit `sudo set_piratebox_ups_autoshutdown.sh enabled`), or write
+# anything to the HAT's MCU. piratebox_ups.py runs inside the existing root
 # piratebox-status.timer tick (30s), the sampler and OLED daemon keep
 # their existing accounts and only read status.json.
 #
@@ -34,14 +43,15 @@ fi
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_DIR="/home/moose/piratebox-backups/ups-hat-d-pre-$(date +%Y%m%d-%H%M%S)"
 
-FILES_0755="piratebox_ups.py piratebox_status_helper.sh piratebox_history_sampler.py piratebox_oled_daemon.py"
-FILES_0644="piratebox_glance.py"
+FILES_0755="piratebox_ups.py piratebox_status_helper.sh piratebox_history_sampler.py piratebox_oled_daemon.py set_piratebox_ups_autoshutdown.sh"
+FILES_0644="piratebox_glance.py piratebox_ups_shutdown.py"
 
 echo "== Pre-flight: syntax-check every file before installing anything =="
-for f in piratebox_ups.py piratebox_history_sampler.py piratebox_oled_daemon.py piratebox_glance.py; do
+for f in piratebox_ups.py piratebox_ups_shutdown.py piratebox_history_sampler.py piratebox_oled_daemon.py piratebox_glance.py; do
     python3 -m py_compile "$REPO_DIR/$f"
 done
 bash -n "$REPO_DIR/piratebox_status_helper.sh"
+bash -n "$REPO_DIR/set_piratebox_ups_autoshutdown.sh"
 echo "  ok"
 
 echo
@@ -67,13 +77,22 @@ for f in $FILES_0644; do
 done
 
 echo
+echo "== Autoshutdown config =="
+if [ -f /etc/piratebox/ups-autoshutdown.conf ]; then
+    echo "  kept existing /etc/piratebox/ups-autoshutdown.conf: $(grep -E '^\s*mode\s*=' /etc/piratebox/ups-autoshutdown.conf || echo 'no mode line (= disabled)')"
+else
+    install -d -m 0755 -o root -g root /etc/piratebox
+    install -m 0644 -o root -g root "$REPO_DIR/etc/piratebox/ups-autoshutdown.conf" /etc/piratebox/ups-autoshutdown.conf
+    echo "  installed /etc/piratebox/ups-autoshutdown.conf (mode=disabled)"
+fi
+echo
 echo "== Read-only UPS probe (no register writes) =="
 python3 /usr/local/bin/piratebox_ups.py || echo "  (battery monitor not answering - see docs/POWER-UPS-DESIGN.md §10)"
 
 echo
 echo "== Publishing a fresh status.json now (instead of waiting up to 30s) =="
 systemctl start piratebox-status.service
-python3 -c "import json; d=json.load(open('/run/piratebox/status.json')); u=d.get('ups'); print('  ups.monitor =', u.get('monitor') if isinstance(u, dict) else u)"
+python3 -c "import json; d=json.load(open('/run/piratebox/status.json')); u=d.get('ups'); print('  ups.monitor =', u.get('monitor') if isinstance(u, dict) else u); print('  autoshutdown =', (u or {}).get('autoshutdown'))"
 
 echo
 echo "== Restarting the OLED daemon to load the new display code =="
@@ -85,7 +104,8 @@ echo
 echo "== Verifying =="
 ls -la /usr/local/bin/piratebox_ups.py /usr/local/bin/piratebox_status_helper.sh \
        /usr/local/bin/piratebox_history_sampler.py /usr/local/bin/piratebox_oled_daemon.py \
-       /usr/local/bin/piratebox_glance.py
+       /usr/local/bin/piratebox_glance.py /usr/local/bin/piratebox_ups_shutdown.py \
+       /usr/local/bin/set_piratebox_ups_autoshutdown.sh /etc/piratebox/ups-autoshutdown.conf
 systemctl --failed --no-pager
 
 echo

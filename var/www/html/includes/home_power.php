@@ -58,7 +58,8 @@ if (!function_exists('piratebox_home_power_view')) {
      *
      * Returns:
      *   state    charging | battery | low | critical | full | uncertain
-     *            | unreliable | stale | unavailable
+     *            | unreliable | stale | unavailable | shutdown_pending
+     *            | shutting_down
      *   tone     ok | neutral | warn | bad | muted
      *   icon     charging | plug | battery | unknown
      *   primary  short headline
@@ -91,6 +92,28 @@ if (!function_exists('piratebox_home_power_view')) {
         $readAt = $ups['read_at'] ?? null;
         if (!is_int($readAt) || $now - $readAt > PIRATEBOX_HOME_POWER_STALE_SECONDS || $readAt - $now > 60) {
             return array_merge($view, ['state' => 'stale', 'detail' => 'Reading out of date']);
+        }
+        // Low-battery graceful shutdown (2026-12-03, POWER-UPS-DESIGN.md
+        // §13): when a real (not dry-run) shutdown is pending or under
+        // way, that is the one thing a visitor needs to know.
+        $auto = is_array($ups['autoshutdown'] ?? null) ? $ups['autoshutdown'] : [];
+        $autoState = $auto['state'] ?? null;
+        $autoReal = ($auto['published'] ?? false) && !($auto['dry_run'] ?? false)
+            && (($auto['mode'] ?? null) === 'enabled' || ($auto['trigger_kind'] ?? null) === 'test');
+        if ($autoReal && $autoState === 'triggered') {
+            return array_merge($view, [
+                'state' => 'shutting_down', 'tone' => 'bad', 'icon' => 'battery',
+                'primary' => 'Shutting down safely',
+                'detail' => ($auto['trigger_kind'] ?? null) === 'test' ? 'Planned test' : 'Low battery',
+                'percent' => null,
+            ]);
+        }
+        if ($autoReal && $autoState === 'pending' && ($auto['mode'] ?? null) === 'enabled') {
+            return array_merge($view, [
+                'state' => 'shutdown_pending', 'tone' => 'bad', 'icon' => 'battery',
+                'primary' => 'Low battery', 'detail' => 'Preparing to shut down safely',
+                'percent' => null,
+            ]);
         }
         if (($ups['voltage_v'] ?? null) === null || ($ups['problems'] ?? []) !== []) {
             return array_merge($view, [
