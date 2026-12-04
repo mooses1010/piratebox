@@ -6,6 +6,104 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Replacement Pi 3B+ and Waveshare UPS HAT (D): read-only battery monitoring, warnings only (2026-12-03)
+
+**What changed physically (operator, before this session):** the Pi 3B+
+was replaced by a spare Pi 3B+ (SD card, fans transferred); a Waveshare
+**UPS HAT (D)** was installed (the E was too large for the enclosure);
+four Samsung 53G 21700 cells were bought. The Pi and the power path
+changed **at the same time**, so nothing below attributes an
+improvement to either one alone.
+
+**Decisions, and why:**
+
+1. **Hardware facts come only from the D's own official sources** - the
+   D schematic PDF and the D demo archive from Waveshare's file host
+   (their wiki/product pages returned HTTP 403 to automated fetches;
+   not worked around). Nothing from the UPS HAT (E) was reused: its MCU
+   register map and battery layout belong to a different board.
+2. **Read-only monitoring, no register writes - ever, in this round.**
+   The INA219's shunt- and bus-voltage registers have fixed LSBs and are
+   valid at power-on defaults, so current can be computed in software
+   from the shunt voltage without the vendor demo's calibration write.
+   The MCU at 0x2D is never touched; the demo's `0x55 -> reg 0x01`
+   "cut output, restore on charge" write is undocumented beyond that
+   one use and is left for a future operator decision.
+3. **Calibration doubts are carried as explicit flags, not resolved by
+   assumption.** The schematic shows two 0.1 Ω shunts in parallel
+   (0.05 Ω); the vendor demo's calibration comment says 0.01 Ω. 0.05 Ω
+   is used, every current/power value is labelled "derived, scale
+   unverified", and runtime is not estimated at all until the
+   operator-assisted on-battery check settles it
+   (`SHUNT_SCALE_VERIFIED`, `SIGN_CONVENTION_VERIFIED` in
+   `piratebox_ups.py`).
+4. **Measured / derived / inferred / estimated stay separate end to
+   end** - in the status.json block itself, so no consumer (OLED, admin,
+   Stats export, graphs) can present an estimate as a measurement.
+   External-power presence is *inferred* from current direction: the D
+   routes no power-present signal to the Pi.
+5. **No new service.** `piratebox_ups.py --status` runs inside the
+   existing root `piratebox-status.timer` tick; the history sampler and
+   OLED daemon only read status.json; PHP only reads status.json.
+   A UPS failure publishes `"ups": null` and cannot corrupt status.json.
+6. **Warnings only; automatic shutdown deliberately not enabled.**
+   Debounced (3 polls), hysteretic low (3.50 V) / critical (3.30 V)
+   warnings; a charging battery never alerts. Shutdown has four written
+   prerequisites (`docs/POWER-UPS-DESIGN.md` §8) - none of which can be
+   met while the battery monitor isn't answering.
+7. **OLED personality preserved.** Battery information fills the Health
+   page's otherwise-empty warning slot and adds one glance page; a
+   debounced battery LOW/CRITICAL uses the existing warning channel
+   (same tier as - and ranked just below - the established
+   undervoltage warning). With no UPS block, every page renders exactly
+   as before.
+8. **Only two of the four cells can be used.** The D takes exactly two
+   21700s in parallel. Samsung's own warnings against mixing old/new
+   cells, plus parallel cells equalising through each other, mean the
+   pair must be matched and voltage-checked before insertion
+   (`docs/POWER-UPS-DESIGN.md` §6).
+
+**Real findings this round:**
+- **The UPS's INA219 (0x43) and MCU (0x2D) did not answer on I2C1**
+  (`i2cdetect -y 1` plus targeted read-only probes: no ACK). Both are
+  powered from the HAT's 3.3V LDO on the same 5V net the pogo pins
+  share with the Pi, so either the SDA/SCL pogo pins aren't making
+  contact or the HAT isn't electrically connected to the Pi's 5V.
+  Physical checks: `docs/POWER-UPS-DESIGN.md` §10.
+- **Review caught a real debounce bug before deploy:** a single shared
+  "pending level" counter meant a voltage oscillating across the
+  critical threshold (target low/critical/low/...) reset every poll and
+  never alerted at all, despite being continuously below the low
+  threshold. Replaced with independent per-level counters; regression
+  test added.
+- **The ESP32 is not on the UPS-backed rail:** it hangs off the USB hub
+  that has its own wall adapter (`docs/ESP32-SUPERVISOR-DESIGN.md` §13).
+  The operator test procedure observes what happens when that adapter
+  also loses power.
+- Undervoltage on the replacement hardware: see
+  `docs/POWER-INTEGRITY-DIAGNOSIS.md` §14.
+
+- **The box ran on battery alone for its first ~45 minutes** without the
+  operator or the software knowing the state of charge - exactly the
+  blind spot this monitoring exists to close, and why the I2C contact
+  fix matters. A charger was connected on request; the handover was
+  clean. With the hub's adapter also unplugged, the ESP32 stayed up on
+  bus power from the Pi.
+
+**Deployment:** web tree deployed via `piratebox_deploy.sh` (a read-only
+rsync comparison beforehand showed exactly the 8 changed files) and
+verified live through nginx/FPM. Root-side files (`piratebox_ups.py`,
+status helper, history sampler, OLED daemon, glance module) installed
+by the operator with `sudo ./setup_piratebox_ups.sh` (no sudo grant
+exists for this, by design) and verified byte-identical. Rollback:
+`docs/CHECKPOINTS.md` 2026-12-03 entry.
+
+**Tests:** `tools/test_ups.py` (39, fake SMBus encoding registers
+exactly as the chip sends them, asserting zero bus writes),
+`tools/test_ups_web.php` (26), plus additions to the sampler, OLED,
+glance, device-memory, history-catalog and capability suites. Full
+Python (708) and PHP (15 suites) runs green.
+
 ## PHP security update: CVE-2026-109618 / CVE-2026-109619 ("php2shell"), applied and live-verified (2026-10-21)
 
 **What:** two critical PHP core vulnerabilities disclosed 2026-10-21,

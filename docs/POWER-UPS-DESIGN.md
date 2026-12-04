@@ -454,7 +454,7 @@ same SDA/SCL lines work fine, so the Pi side of the bus is healthy.
    it prints the raw registers and decoded values, or why it can't.
 
 **Operator-assisted power test (once the monitor answers):** see
-`docs/CHECKPOINTS.md`'s 2026-12-03 entry for the step-by-step script.
+`docs/CHECKPOINTS.md`'s 2026-12-03 entry ("Operator-assisted test procedure") for the step-by-step script.
 Its readings settle the two calibration flags: on battery with Wi-Fi
 up, the battery-side draw should be roughly 2.5-5 W (~0.7-1.3 A at
 3.7-3.9 V). A reading near 1/5 of that means the shunt is really

@@ -1519,3 +1519,123 @@ all 4 required services); `hostapd`, `dnsmasq`, the `pb-ap` visitor AP,
 unaffected; `systemctl --failed` empty throughout. 36 new Python
 regression tests (1 of them a live, read-only check against the real
 box), full suite clean.
+
+## Replacement Pi 3B+ + Waveshare UPS HAT (D): migration validated, UPS monitoring deployed and live-verified (2026-12-03)
+
+**`d663ee2`** on `main` (merge of `02ec247`) - rollback point for the
+UPS integration. Web tree deployed and live-verified (`VERSION` stamped
+`d663ee2`, clean). Root side installed by the operator at 21:48
+(`sudo ./setup_piratebox_ups.sh`; previous files backed up to
+`~/piratebox-backups/ups-hat-d-pre-20261203-214803/`) and verified: all
+five `/usr/local/bin` files byte-identical to the repo, `status.json`
+carries the `ups` block, OLED restarted cleanly, HTTP 45/45, no failed
+units. Because the battery monitor isn't answering on I2C yet, every
+surface shows `UNAVAILABLE` / `UPS: NO DATA` - honestly, never a
+fabricated reading. **Rollback:** copy the backup directory's files back
+into `/usr/local/bin` and `systemctl restart piratebox-oled` (or just
+delete `/usr/local/bin/piratebox_ups.py`: the helper then publishes
+`"ups": null` and everything reverts to pre-UPS behaviour); web side,
+redeploy `fcac104`'s tree. Design record:
+`docs/POWER-UPS-DESIGN.md` §5-§11; decision record:
+`docs/OPERATIONAL-DECISIONS.md` (2026-12-03 entry); undervoltage
+findings: `docs/POWER-INTEGRITY-DIAGNOSIS.md` §14.
+
+**Hardware migration - validated over SSH:** replacement Pi 3B+ Rev 1.3
+(serial `…62a5ebf4`) boots the transferred SD card cleanly; zero failed
+units; `hostapd`/`dnsmasq`/`nginx`/`php8.4-fpm`/`piratebox-oled`/
+`piratebox-button`/`piratebox-esp32-supervisor` and all three timers
+active; ALFA AWUS036ACM (`0e8d:7612`, mt76x2u) enumerated and renamed
+`pb-ap` by its VID:PID udev rule (MAC-independent), AP up on ch 6;
+ESP32 supervisor connected with all 5 DS18B20 probes reading; RTC
+DS3231 present and agreeing with NTP to the second; HTTP smoke test
+45/45. Nothing on the box was keyed to the old board's MACs/serial
+(device ID is random by design). Two notes, neither a fault: eth0 has a
+new DHCP lease (`192.168.1.94`; earlier docs show `.187`) because its
+MAC changed with the board; and the kernel logged `rtc-ds1307: SET
+TIME!` at boot - the DS3231's oscillator-stop flag was set at some
+earlier moment (likely during the transfer), cleared by the driver, and
+the time it held was correct. Worth a glance at the next reboot's
+kernel log: it should not recur.
+
+**Power, measured (details `docs/POWER-INTEGRITY-DIAGNOSIS.md` §14):**
+`get_throttled` stayed `0x0` - sticky undervoltage bit never latched -
+across ~45 min on battery alone, the operator plugging a charger into
+the HAT's USB-C (~21:48-21:50; no reboot, AP/ESP32/SSH unaffected), and
+then a 5-min 4-core 100% CPU load, which only set the soft temperature
+limit (60 °C, 1400 -> 1200 MHz). Steps 1-2 and 4-6 of the procedure
+below have therefore effectively been seen once already, but without
+UPS telemetry; the procedure is still needed once the monitor answers,
+mainly for the calibration check.
+
+### Operator-assisted test procedure (do NOT run without coordinating)
+
+Prerequisite: the battery monitor answers -
+`python3 /usr/local/bin/piratebox_ups.py` prints a voltage (if not,
+do `docs/POWER-UPS-DESIGN.md` §10's physical checks first). Then, from
+an SSH session on **eth0** (the wired link stays up on battery - the
+switch/router are on their own power), with a phone joined to
+`PirateBox`:
+
+**0. Baseline, on external power (~2 min).**
+```
+vcgencmd get_throttled
+python3 /usr/local/bin/piratebox_ups.py
+python3 -c "import json;print(json.load(open('/run/piratebox/status.json'))['ups'])"
+```
+Expect: `throttled=0x0`; flow `charging` or `idle`; source `external`.
+Note the voltage and the current.
+
+**1. Disconnect external power at the UPS HAT's USB-C only.** Leave the
+USB hub's own adapter plugged in for this first run, so only the UPS
+transition is being tested. Start a watcher first, in its own SSH
+window:
+```
+while :; do date +%T; vcgencmd get_throttled; python3 /usr/local/bin/piratebox_ups.py | sed -n 3,5p; sleep 5; done
+```
+
+**2. Confirm uninterrupted operation (watch ~5-10 min).** SSH session
+must not drop; `uptime` must not reset. Within ~1 min the watcher
+should show flow `discharging`, and within ~60 s of that,
+`status.json`'s `ups.inferred.power_source` = `battery` and an
+`on_battery` event in `data/device-history.json`.
+
+**Calibration check (settles the two unverified flags):** with Wi-Fi up
+and the phone connected, battery-side power should be roughly
+**2.5-5 W** (~0.7-1.3 A at 3.7-3.9 V).
+- About 1/5 of that (~0.15-0.25 A) -> the shunt is really 0.01 Ω, not
+  0.05 Ω: set `SHUNT_OHMS = 0.01` in `piratebox_ups.py`.
+- Current **positive** while discharging -> sign inverted: flip the sign
+  in `interpret_registers()`.
+- If it looks right: set `SHUNT_SCALE_VERIFIED` and
+  `SIGN_CONVENTION_VERIFIED` to `True`. (Runtime estimates then appear
+  automatically.)
+
+**3. Check services while on battery.**
+- Phone: still associated; `http://piratebox/` loads (captive portal
+  path); upload page loads.
+- `tools/verify_piratebox_http.sh` -> 45/45.
+- OLED: Health page shows `UPS x.xxV ~NN% ON BAT`; a BATTERY glance page
+  appears more often.
+- ESP32: `python3 tools/diagnose_esp32_supervisor.py` -> CONNECTED.
+- `vcgencmd get_throttled` -> record the value.
+
+**4. Reconnect USB-C.** Within ~1 min: flow `charging` (or `idle` if
+full), `external_power_restored` event, SSH still up, no reboot.
+
+**5. Confirm charging and stability (~5 min).** Current positive (into
+the battery) and roughly steady; `systemctl --failed` empty;
+`journalctl -k --since "-15 min" | grep -iE "voltage|usb .*(disconnect|reset)"`
+empty.
+
+**6. Flags.** `vcgencmd get_throttled` should still be `0x0`. Any
+non-zero value: record it with the timestamp from the watcher - bit 16
+(`0x10000`) set means undervoltage happened during a transition.
+
+**Optional second run - the realistic outage:** repeat 1-5 but also
+unplug the **USB hub's adapter**. This tells whether the ESP32 stays up
+when the hub loses its own supply (it may reset or drop - that's what
+this run is for; the supervisor's staleness handling reports it
+honestly either way).
+
+Stop immediately and reconnect power if: SSH drops, the OLED goes
+blank, or the watcher shows voltage below 3.5 V.
