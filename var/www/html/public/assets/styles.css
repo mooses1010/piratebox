@@ -783,6 +783,34 @@ ul#chat li.pending {
     color: var(--text-muted);
 }
 
+
+/* FieldSync chip in the homepage status line (2026-12-04 PM) - same quiet
+   style as the power indicator; links to the Situation Room. */
+.fs-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--text-muted);
+    text-decoration: none;
+}
+
+.fs-status:hover,
+.fs-status:focus-visible {
+    color: var(--text-primary);
+}
+
+.fs-status-icon {
+    flex: none;
+}
+
+.fs-tone-ok .fs-status-icon { color: var(--color-success); }
+.fs-tone-active .fs-status-icon,
+.fs-tone-active .fs-status-text { color: var(--accent); }
+.fs-tone-warn .fs-status-icon,
+.fs-tone-warn .fs-status-text { color: var(--color-warning); }
+.fs-tone-alert .fs-status-icon,
+.fs-tone-alert .fs-status-text { color: var(--color-danger); font-weight: bold; }
+
 /* Screen-reader-only text (standard clip pattern). */
 .visually-hidden {
     position: absolute !important;
@@ -3973,6 +4001,374 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
     html[data-theme] .hero::after {
         display: none;
     }
+}
+
+/* ===================================================================
+   Situation Room (2026-12-04 PM) - /situation/, docs/FIELDSYNC-DESIGN.md §7.
+   Built only from theme tokens, so every theme styles it.
+   =================================================================== */
+.sit-page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 1rem 2rem;
+}
+
+.sit-hero h1 {
+    margin-bottom: .2rem;
+}
+
+.sit-loc-line {
+    margin: 0 0 .6rem;
+    color: var(--text-muted);
+}
+
+.sit-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .35rem;
+    margin: .4rem 0;
+}
+
+.sit-dot {
+    display: inline-block;
+    width: .65rem;
+    height: .65rem;
+    border-radius: 50%;
+    background: var(--text-muted);
+    align-self: center;
+}
+
+.sit-status-ok .sit-dot { background: var(--color-success); }
+.sit-status-active .sit-dot { background: var(--accent); }
+.sit-status-warn .sit-dot { background: var(--color-warning); }
+
+.sit-small {
+    font-size: .82rem;
+}
+
+.sit-scopes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    margin: 1rem 0;
+}
+
+.sit-scopes a {
+    padding: .3rem .8rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    color: var(--text-primary);
+    text-decoration: none;
+    background: var(--bg-panel);
+}
+
+.sit-scopes a.active,
+.sit-scopes a:hover {
+    background: var(--accent);
+    color: var(--text-on-accent);
+    border-color: var(--accent);
+}
+
+.sit-card {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+    padding: 1rem 1.1rem;
+    margin: 0 0 1rem;
+}
+
+.sit-card h2 {
+    margin: 0;
+    font-size: 1.25rem;
+}
+
+.sit-card h3 {
+    font-size: 1rem;
+    margin: .2rem 0 .5rem;
+}
+
+.sit-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: .4rem 1rem;
+    margin-bottom: .7rem;
+}
+
+/* themes that decorate h2::after / ::before keep their look, but the
+   card head stays left-aligned */
+.sit-card-head h2::after {
+    margin-left: 0;
+}
+
+.sit-official,
+.sit-unofficial {
+    font-size: .75rem;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    padding: .1rem .5rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-success);
+    color: var(--color-success);
+}
+
+.sit-unofficial {
+    border-color: var(--text-muted);
+    color: var(--text-muted);
+}
+
+.sit-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 1rem;
+}
+
+.sit-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1rem 1.5rem;
+}
+
+@media (max-width: 760px) {
+    .sit-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.sit-fresh {
+    display: inline-block;
+    font-size: .75rem;
+    padding: .05rem .45rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    margin: .15rem .2rem 0 0;
+}
+
+.sit-fresh-fresh { border-color: var(--color-success); color: var(--color-success); }
+.sit-fresh-stale,
+.sit-fresh-failing { border-color: var(--color-warning); color: var(--color-warning); }
+
+.sit-foot {
+    margin: .6rem 0 0;
+}
+
+.sit-warning {
+    border-left: 4px solid var(--color-warning);
+    padding: .4rem .7rem;
+    background: var(--bg-panel-hover);
+    margin: .5rem 0;
+}
+
+.sit-none {
+    margin: .3rem 0;
+}
+
+.sit-alerts-active {
+    border-color: var(--color-danger);
+}
+
+.sit-alert {
+    border: 1px solid var(--border-subtle);
+    border-left: 5px solid var(--color-warning);
+    border-radius: var(--radius-panel);
+    margin: .5rem 0;
+    padding: .5rem .75rem;
+    background: var(--bg-panel-hover);
+}
+
+.sit-alert.sit-sev-extreme,
+.sit-alert.sit-sev-severe {
+    border-left-color: var(--color-danger);
+}
+
+.sit-alert.sit-sev-minor,
+.sit-alert.sit-sev-unknown {
+    border-left-color: var(--text-muted);
+}
+
+.sit-alert summary {
+    cursor: pointer;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .2rem .8rem;
+    align-items: baseline;
+}
+
+.sit-alert-event {
+    font-weight: bold;
+    font-size: 1.05rem;
+}
+
+.sit-sev-extreme .sit-alert-event,
+.sit-sev-severe .sit-alert-event {
+    color: var(--color-danger);
+}
+
+.sit-alert-meta,
+.sit-alert-times {
+    font-size: .85rem;
+    color: var(--text-muted);
+}
+
+.sit-alert-headline {
+    font-weight: bold;
+    margin: .6rem 0 .2rem;
+}
+
+.sit-alert-text {
+    margin: .5rem 0;
+    line-height: 1.45;
+}
+
+.sit-alert-instruction {
+    border-left: 3px solid var(--accent);
+    padding-left: .6rem;
+}
+
+.sit-expired summary {
+    cursor: pointer;
+    color: var(--text-muted);
+}
+
+.sit-now {
+    display: flex;
+    align-items: baseline;
+    gap: .8rem;
+    flex-wrap: wrap;
+}
+
+.sit-now-temp {
+    font-size: 2.6rem;
+    font-weight: bold;
+    line-height: 1;
+}
+
+.sit-now-text {
+    font-size: 1.1rem;
+}
+
+.sit-facts {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: .2rem .8rem;
+    margin: .8rem 0 .4rem;
+}
+
+.sit-facts dt {
+    color: var(--text-muted);
+}
+
+.sit-facts dd {
+    margin: 0;
+}
+
+.sit-periods {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: .6rem;
+}
+
+.sit-periods li {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel);
+    padding: .5rem .6rem;
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+}
+
+.sit-periods .sit-night {
+    background: var(--bg-panel-hover);
+}
+
+.sit-p-name {
+    font-weight: bold;
+}
+
+.sit-p-temp {
+    font-size: 1.4rem;
+}
+
+.sit-p-detail {
+    font-size: .8rem;
+    display: none;
+}
+
+.sit-periods li:first-child .sit-p-detail,
+.sit-periods li:nth-child(2) .sit-p-detail {
+    display: block;
+}
+
+.sit-list {
+    margin: 0;
+    padding-left: 1.1rem;
+}
+
+.sit-list li {
+    margin: .3rem 0;
+}
+
+.sit-headlines li {
+    margin: .45rem 0;
+}
+
+.sit-mag {
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+}
+
+.sit-level {
+    font-size: .72rem;
+    font-weight: bold;
+    padding: 0 .35rem;
+    border-radius: var(--radius-control);
+    border: 1px solid currentColor;
+}
+
+.sit-level-red { color: var(--color-danger); }
+.sit-level-orange { color: var(--color-warning); }
+.sit-level-green { color: var(--color-success); }
+
+.sit-scales {
+    display: flex;
+    flex-direction: column;
+    gap: .2rem;
+}
+
+.sit-scale {
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+}
+
+.sit-scale-up {
+    color: var(--color-warning);
+}
+
+.sit-src {
+    font-size: .75rem;
+    color: var(--text-muted);
+    word-break: break-all;
+}
+
+.sit-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .88rem;
+}
+
+.sit-table th,
+.sit-table td {
+    text-align: left;
+    padding: .35rem .5rem;
+    border-bottom: 1px solid var(--border-subtle);
+    vertical-align: top;
 }
 
 /* ------------------------------------------------- Theme gallery page */
