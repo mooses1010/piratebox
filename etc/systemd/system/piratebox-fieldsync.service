@@ -1,0 +1,64 @@
+# /etc/systemd/system/piratebox-fieldsync.service
+# PirateBox FieldSync (docs/FIELDSYNC-DESIGN.md). Installed by
+# setup_piratebox_fieldsync.sh.
+#
+# One small, unprivileged, always-on daemon (a 5 s carrier check is a file
+# read; probes and syncs happen only when the cable is in). It needs no
+# privileges at all: reading /sys and iproute2 state is unprivileged, and
+# it changes no network, firewall or time setting. Visitors are unaffected:
+# hostapd/dnsmasq/nginx are never touched and ip_forward stays 0.
+[Unit]
+Description=PirateBox FieldSync (offline information refresh over Ethernet)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=piratebox-fieldsync
+Group=piratebox-fieldsync
+ExecStart=/usr/bin/python3 -I /usr/local/bin/piratebox_fieldsync.py daemon
+Restart=on-failure
+RestartSec=30
+
+# Durable cache (world-readable so PHP can show it) and live status (tmpfs).
+StateDirectory=piratebox-fieldsync
+StateDirectoryMode=0755
+RuntimeDirectory=piratebox-fieldsync
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+WorkingDirectory=/var/lib/piratebox-fieldsync
+UMask=0022
+
+# Gentle on a Pi 3 B+ (1 GB): measured ~30 MB peak RSS during a full sync.
+MemoryMax=96M
+CPUQuota=60%
+Nice=10
+IOSchedulingClass=idle
+TasksMax=16
+
+# Sandbox: ProtectSystem=strict leaves everything read-only except its own
+# State/Runtime directories (config + requests are read from data/fieldsync/).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+# AF_NETLINK: iproute2 (address/route/neighbour reads). No raw sockets.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

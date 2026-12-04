@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""
+FieldSync tests (docs/FIELDSYNC-DESIGN.md §9). No real network: a local
+HTTP server stands in for providers where real sockets matter (caps, gzip,
+redirects), and fake probes/HTTP objects drive the engine.
+
+Run: python3 tools/test_fieldsync.py
+"""
+import gzip
+import http.server
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import piratebox_fieldsync as fs  # noqa: E402
+import piratebox_fieldsync_net as net  # noqa: E402
+import piratebox_fieldsync_providers as prov  # noqa: E402
+
+
+# ------------------------------------------------------------------ fakes
+class FakeProvider(prov.Provider):
+    def __init__(self, pid, tier=5, result=None, error=None, official=False, needs=(), on_collect=None):
+        self.id, self.name, self.source, self.tier = pid, pid, "test", tier
+        self.result, self.error, self.official, self.needs = result, error, official, needs
+        self.on_collect = on_collect
+        self.calls = 0
+
+    def collect(self, loc, http, prev):
+        self.calls += 1
+        if self.on_collect:
+            self.on_collect()
+        if self.error:
+            raise prov.FetchError(self.error)
+        return self.result
+
+
+class FakeHttp:
+    def __init__(self, budget, validators, abort):
+        self.used, self.server_dates, self.abort = 0, [], abort
+
+
+def internet_probe(iface, trusted=None, salt="", deep=True):
+    return {"state": "internet", "carrier": True, "trusted": False, "trust_label": None,
+            "_fingerprint_private": "fp-test", "checked_at": 0}
+
+
+class EngineCase(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="fstest-")
+        self.cfg = os.path.join(self.dir, "config.json")
+        self.req = os.path.join(self.dir, "requests.json")
+        with open(self.cfg, "w") as f:
+            json.dump({"location": {"home": {"country": "US", "subdivision": "OR", "lat": 45.5, "lon": -122.4}},
+                       "news_feeds": []}, f)
+        self.carrier = True
+        fs.net.carrier = lambda iface, sysfs=None: self.carrier
+        self.eng = fs.Engine(self.cfg, os.path.join(self.dir, "state"), os.path.join(self.dir, "run"), self.req,
+                             iface="eth9", probe_fn=internet_probe, http_factory=FakeHttp, log=lambda m: None)
+        self.eng.do_probe()
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def use(self, *provs):
+        self.eng.providers = lambda: list(provs)
+
+    def data(self, pid):
+        return fs.load_json(os.path.join(self.dir, "state", "data", f"{pid}.json"), None)
+
+
+# ------------------------------------------------------------------ engine
+class TestEngine(EngineCase):
+    def test_success_writes_cache_and_meta(self):
+        self.use(FakeProvider("a", result={"items": [{"id": 1, "title": "x"}]}))
+        s = self.eng.run_session()
+        self.assertEqual(s["result"], "complete")
+        self.assertEqual(self.data("a")["items"][0]["title"], "x")
+        st = fs.load_json(os.path.join(self.dir, "state", "state.json"), {})
+        self.assertTrue(st["providers"]["a"]["last_success"])
+        self.assertEqual(st["stats"]["sessions_complete"], 1)
+
+    def test_failure_keeps_previous_good_copy(self):
+        good = FakeProvider("a", result={"items": [{"id": 1, "title": "good"}]})
+        self.use(good)
+        self.eng.run_session()
+        bad = FakeProvider("a", error="HTTP 500")
+        self.use(bad)
+        s = self.eng.run_session("manual")
+        self.assertEqual(s["result"], "partial")
+        self.assertEqual(self.data("a")["items"][0]["title"], "good")
+        meta = self.eng.state["providers"]["a"]
+        self.assertEqual(meta["failures"], 1)
+        self.assertGreater(meta["next_retry"], meta["last_attempt"])
+
+    def test_providers_fail_independently_in_priority_order(self):
+        order = []
+        a = FakeProvider("alerts", tier=1, result={"items": []}, on_collect=lambda: order.append("alerts"))
+        b = FakeProvider("broken", tier=2, error="boom", on_collect=lambda: order.append("broken"))
+        c = FakeProvider("news", tier=5, result={"items": [{"id": 2, "title": "n"}]}, on_collect=lambda: order.append("news"))
+        self.use(c, b, a)
+        s = self.eng.run_session()
+        self.assertEqual(order, ["alerts", "broken", "news"])
+        self.assertEqual(s["results"]["news"], "updated")
+        self.assertTrue(s["results"]["broken"].startswith("failed"))
+
+    def test_uplink_lost_midway_preserves_completed_and_old(self):
+        first = FakeProvider("one", tier=1, result={"items": [{"id": 1, "title": "new"}]})
+        self.use(first, FakeProvider("two", tier=2, result={"items": [{"id": 1, "title": "old"}]}))
+        self.eng.run_session()
+
+        def unplug():
+            self.carrier = False
+        first2 = FakeProvider("one", tier=1, result={"items": [{"id": 1, "title": "newer"}]}, on_collect=unplug)
+        second2 = FakeProvider("two", tier=2, result={"items": [{"id": 1, "title": "SHOULD NOT APPEAR"}]})
+        self.use(first2, second2)
+        s = self.eng.run_session("manual")
+        self.assertEqual(s["result"], "aborted")
+        self.assertEqual(second2.calls, 0)
+        self.assertEqual(self.data("two")["items"][0]["title"], "old")
+        self.assertIn("uplink", s["results"]["two"])
+
+    def test_backoff_grows_and_blocks_auto_but_not_manual(self):
+        p = FakeProvider("a", error="down")
+        self.use(p)
+        self.eng.run_session("manual")
+        self.eng.run_session("manual")
+        m = self.eng.state["providers"]["a"]
+        self.assertEqual(m["failures"], 2)
+        self.assertGreaterEqual(m["next_retry"] - m["last_attempt"], 2 * fs.BACKOFF_BASE_S - 2)
+        self.assertFalse(self.eng.due(p, self.eng.now())[0])
+        self.assertTrue(self.eng.due(p, self.eng.now(), manual=True)[0])
+
+    def test_unchanged_content_does_not_rewrite(self):
+        self.use(FakeProvider("a", result={"items": [{"id": 1, "title": "same"}]}))
+        self.eng.run_session()
+        path = os.path.join(self.dir, "state", "data", "a.json")
+        m1 = os.stat(path).st_mtime_ns
+        s = self.eng.run_session("manual")
+        self.assertEqual(s["results"]["a"], "unchanged")
+        self.assertEqual(os.stat(path).st_mtime_ns, m1)
+
+    def test_storage_quota_refuses_and_keeps_old(self):
+        with open(self.cfg) as f:
+            c = json.load(f)
+        c["budgets"] = {"storage_mb": 5}
+        with open(self.cfg, "w") as f:
+            json.dump(c, f)
+        self.eng.reload_config_if_changed()
+        self.use(FakeProvider("big", result={"items": [{"id": 1, "title": "x" * 6_000_000}]}))
+        s = self.eng.run_session()
+        self.assertIn("quota", s["results"]["big"])
+        self.assertIsNone(self.data("big"))
+
+    def test_bulk_disabled_by_default_and_never_auto(self):
+        b = prov.BulkPlaceholder()
+        enabled, _ = self.eng.provider_settings(b)
+        self.assertFalse(enabled)
+        self.assertFalse(self.eng.due(b, self.eng.now())[0])
+
+    def test_location_requirements(self):
+        self.assertIsNone(prov.NwsAlertsLocal().available({"country": "US", "lat": 1, "lon": 2}))
+        self.assertIn("coordinates", prov.NwsAlertsLocal().available({"country": "US"}))
+        self.assertIn("United States", prov.NwsForecast().available({"country": "CA", "lat": 1, "lon": 2}))
+        self.assertIn("state", prov.NifcFires().available({"country": "US", "subdivision": "Oregon"}))
+
+    def test_manual_request_file_and_trust(self):
+        self.use(FakeProvider("a", result={"items": []}))
+        with open(self.req, "w") as f:
+            json.dump({"sync_now": self.eng.now() - 1, "trust_current": {"at": self.eng.now() - 1, "label": "Home"}}, f)
+        st = {}
+        self.eng.tick(st)
+        self.assertEqual(self.eng.state["trusted"], {"fp-test": "Home"})
+        self.assertIsNotNone(self.eng.state["providers"]["a"].get("last_success"))
+        self.assertEqual(self.eng.pending_requests(), {})  # handled, not repeated
+
+    def test_status_is_publishable(self):
+        self.use(FakeProvider("a", result={"items": []}))
+        self.eng.run_session()
+        self.eng.write_status()
+        st = fs.load_json(os.path.join(self.dir, "run", "status.json"), {})
+        self.assertTrue(st["safe_to_disconnect"])
+        self.assertNotIn("_fingerprint_private", st["uplink"])
+        self.assertIn(st["phase"], ("complete", "internet"))
+
+    def test_trust_word_published(self):
+        with open(os.path.join(self.dir, "run", "trust")) as f:
+            self.assertEqual(f.read().strip(), "untrusted")
+        self.eng.state["trusted"] = {"fp-test": "Home"}
+        self.eng.probe_fn = lambda *a, **k: dict(internet_probe(*a, **k), trusted=True, trust_label="Home")
+        self.eng.do_probe()
+        with open(os.path.join(self.dir, "run", "trust")) as f:
+            self.assertEqual(f.read().strip(), "trusted")
+
+    def test_stopped_phase_is_published(self):
+        self.eng.phase = "stopped"
+        self.assertEqual(self.eng.status()["phase"], "stopped")
+
+    def test_config_validation(self):
+        with open(self.cfg, "w") as f:
+            json.dump({"uplink_interface": "eth0; rm -rf /", "budgets": {"session_mb": 99999},
+                       "news_feeds": [["news_x", "X", "X", "http://insecure.example/feed", "global"],
+                                      ["news_y", "Y", "Y", "https://ok.example/feed", "global"]],
+                       "location": {"home": {"lat": 999, "lon": -122, "country": "usa"}}}, f)
+        c = fs.load_config(self.cfg)
+        self.assertEqual(c["uplink_interface"], "eth0")
+        self.assertEqual(c["budgets"]["session_mb"], 20)
+        self.assertEqual([r[0] for r in c["news_feeds"]], ["news_y"])
+        self.assertIsNone(c["location"]["home"]["lat"])
+        self.assertEqual(c["location"]["home"]["country"], "US")
+
+
+# ------------------------------------------------------------------ http (real sockets)
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path == "/json":
+            body = b'{"ok": 1}'
+            self.send_response(200)
+            self.send_header("ETag", '"v1"')
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/etag":
+            if self.headers.get("If-None-Match") == '"v1"':
+                self.send_response(304)
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.send_header("ETag", '"v1"')
+                self.end_headers()
+                self.wfile.write(b"{}")
+        elif self.path == "/big":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"x" * 300_000)
+        elif self.path == "/bomb":
+            data = gzip.compress(b"0" * 5_000_000)
+            self.send_response(200)
+            self.send_header("Content-Encoding", "gzip")
+            self.end_headers()
+            self.wfile.write(data)
+        elif self.path == "/gz":
+            data = gzip.compress(b'{"z": 2}')
+            self.send_response(200)
+            self.send_header("Content-Encoding", "gzip")
+            self.end_headers()
+            self.wfile.write(data)
+        elif self.path == "/to-http":
+            self.send_response(302)
+            self.send_header("Location", "http://example.invalid/x")
+            self.end_headers()
+
+
+class TestHttp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.srv.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def client(self, budget=10_000_000, abort=None):
+        # Plain-http opener so the local test server works; the https-only
+        # rule itself is tested separately below.
+        h = prov.Http(budget, {}, abort=abort, opener=urllib.request.build_opener(prov._HttpsOnlyRedirect()))
+        h.get_orig = h.get
+        return h
+
+    def get(self, h, path, cap=1_000_000):
+        # Bypass the scheme check only for the loopback test server.
+        url = self.base + path
+        import urllib.parse as up
+        real = up.urlsplit
+        try:
+            up.urlsplit = lambda u, *a, **k: real(u.replace("http://127.0.0.1", "https://127.0.0.1", 1), *a, **k) if u.startswith(self.base) else real(u, *a, **k)
+            return h.get(url, cap)
+        finally:
+            up.urlsplit = real
+
+    def test_refuses_plain_http_source(self):
+        with self.assertRaises(prov.FetchError):
+            prov.Http(1000, {}).get("http://example.com/x", 100)
+
+    def test_size_cap(self):
+        with self.assertRaises(prov.FetchError):
+            self.get(self.client(), "/big", cap=100_000)
+
+    def test_session_budget(self):
+        with self.assertRaises(prov.BudgetExceeded):
+            self.get(self.client(budget=100_000), "/big")
+
+    def test_gzip_and_bomb(self):
+        self.assertEqual(self.get(self.client(), "/gz"), b'{"z": 2}')
+        with self.assertRaises(prov.FetchError):
+            self.get(self.client(), "/bomb", cap=100_000)
+
+    def test_conditional_304(self):
+        h = self.client()
+        self.assertEqual(self.get(h, "/etag"), b"{}")
+        self.assertIsNone(self.get(h, "/etag"))
+
+    def test_abort_midway(self):
+        with self.assertRaises(prov.FetchError):
+            self.get(self.client(abort=lambda: True), "/json")
+
+    def test_redirect_downgrade_refused(self):
+        with self.assertRaises(prov.FetchError):
+            self.get(self.client(), "/to-http")
+
+
+# ------------------------------------------------------------------ parsers
+class TestParsers(unittest.TestCase):
+    def test_rss_headlines_plain_text(self):
+        raw = b"""<rss><channel><item><title>A &amp; B</title><link>https://x.example/1</link>
+        <pubDate>Fri, 04 Dec 2026 10:00:00 GMT</pubDate><description>&lt;p&gt;Hi &lt;script&gt;bad()&lt;/script&gt;there&lt;/p&gt;</description></item>
+        <item><title>javascript link</title><link>javascript:alert(1)</link></item></channel></rss>"""
+        items = prov.parse_feed(raw)
+        self.assertEqual(items[0]["title"], "A & B")
+        self.assertNotIn("<", items[0]["summary"])
+        self.assertEqual(items[0]["published"], 1796378400)
+        self.assertIsNone(items[1]["url"])
+
+    def test_atom(self):
+        raw = b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title><link href="https://a.example/"/><updated>2026-12-04T10:00:00Z</updated></entry></feed>'
+        self.assertEqual(prov.parse_feed(raw)[0]["url"], "https://a.example/")
+
+    def test_xml_entities_refused(self):
+        with self.assertRaises(prov.FetchError):
+            prov.parse_feed(b'<!DOCTYPE r [<!ENTITY a "aaaa">]><rss>&a;</rss>')
+
+    def test_nws_alert_items_skip_tests_and_keep_times(self):
+        data = {"features": [
+            {"properties": {"id": "u1", "status": "Actual", "event": "Flood Warning", "headline": "Flood",
+                            "expires": "2026-12-05T10:00:00-08:00", "severity": "Severe", "description": "x\n\n\n\ny"}},
+            {"properties": {"id": "u2", "status": "Test", "event": "Test"}}]}
+        items = prov._nws_alert_items(data, "local", {})
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["expires"], 1796493600)
+        self.assertEqual(items[0]["description"], "x\n\ny")
+
+    def test_quake_scoping(self):
+        class H:
+            def get_json(self, url, cap, conditional=True):
+                feats = [{"id": "near", "properties": {"mag": 3.0, "time": 0}, "geometry": {"coordinates": [-122.5, 45.6, 10]}},
+                         {"id": "farsmall", "properties": {"mag": 3.0, "time": 0}, "geometry": {"coordinates": [140, 35, 10]}},
+                         {"id": "farbig", "properties": {"mag": 6.1, "time": 0}, "geometry": {"coordinates": [140, 35, 10]}}]
+                return {"features": feats}
+        out = prov.UsgsQuakes().collect({"lat": 45.5, "lon": -122.4}, H(), None)
+        ids = {i["id"]: i["scope"] for i in out["items"]}
+        self.assertEqual(ids, {"near": "local", "farbig": "global"})
+
+    def test_plain_strips_markup(self):
+        self.assertEqual(prov.plain("<b>x</b> &lt;y&gt;"), "x <y>")
+
+
+# ------------------------------------------------------------------ net
+class TestNet(unittest.TestCase):
+    def runner(self, table):
+        def r(args):
+            key = " ".join(args[2:5])
+            for k, v in table.items():
+                if key.startswith(k):
+                    return json.dumps(v)
+            return "[]"
+        return r
+
+    def checks(self, car=True, dns=True, http="ok", tls="ok"):
+        return {"carrier": lambda i: car, "resolves": lambda n: dns, "http": lambda: http, "tls": lambda: (tls, None)}
+
+    TABLE = {"-4 addr show": [{"addr_info": [{"family": "inet", "local": "192.0.2.5"}]}],
+             "route show default": [{"dst": "default", "gateway": "192.0.2.1", "dev": "eth0"}],
+             "neigh show 192.0.2.1": [{"lladdr": "AA:BB:CC:00:11:22", "state": ["REACHABLE"]}]}
+
+    def test_states(self):
+        r = self.runner(self.TABLE)
+        self.assertEqual(net.probe("eth0", runner=r, checks=self.checks(car=False))["state"], "no_link")
+        self.assertEqual(net.probe("eth0", runner=self.runner({}), checks=self.checks())["state"], "no_address")
+        self.assertEqual(net.probe("eth0", runner=r, checks=self.checks())["state"], "internet")
+        self.assertEqual(net.probe("eth0", runner=r, checks=self.checks(http="intercepted", tls="cert"))["state"], "captive")
+        self.assertEqual(net.probe("eth0", runner=r, checks=self.checks(http="failed", tls="failed"))["state"], "local_only")
+        self.assertEqual(net.probe("eth0", runner=r, checks=self.checks(http="failed", tls="ok"))["state"], "internet")
+
+    def test_cable_alone_is_not_internet(self):
+        r = self.runner({k: v for k, v in self.TABLE.items() if "route" not in k})
+        self.assertEqual(net.probe("eth0", runner=r, checks=self.checks())["state"], "no_gateway")
+
+    def test_trust_and_privacy(self):
+        r = self.runner(self.TABLE)
+        fp = net.fingerprint("eth0", "192.0.2.1", "aa:bb:cc:00:11:22", "salt")
+        res = net.probe("eth0", trusted={fp: "Home"}, salt="salt", runner=r, checks=self.checks())
+        self.assertTrue(res["trusted"])
+        self.assertEqual(res["trust_label"], "Home")
+        other = net.probe("eth0", trusted={}, salt="salt", runner=r, checks=self.checks())
+        pub = net.public_view(other)
+        self.assertFalse(pub["trusted"])
+        self.assertNotIn("fingerprint", pub)
+        self.assertNotIn("aa:bb", json.dumps(pub).lower())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

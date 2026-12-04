@@ -1,0 +1,7 @@
+# Optional FieldSync field firewall helper (docs/FIELDSYNC-DESIGN.md §4).
+[Unit]
+Description=Apply eth0 management verdict from FieldSync trust report
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/piratebox_fieldsync_firewall.sh

@@ -363,6 +363,7 @@ $connStats = piratebox_get_connection_stats();
             PirateBox Admin
         </div>
         <ul class="navbar-menu">
+            <li><a href="/admin/fieldsync.php">FieldSync</a></li>
             <li><a href="/">Back to PirateBox</a></li>
         </ul>
     </nav>

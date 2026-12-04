@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "_comment": "Install-time seed for THIS PirateBox's first FieldSync configuration (operator's initial location, 2026-12-04: Portland/Gresham, Oregon). setup_piratebox_fieldsync.sh copies it to /var/www/html/data/fieldsync/config.json only if no config exists yet. Change it afterwards on the admin FieldSync page - nothing in the code depends on these values.",
+  "uplink_interface": "eth0",
+  "auto_sync": true,
+  "auto_sync_untrusted": true,
+  "bulk_enabled": false,
+  "budgets": {"session_mb": 20, "storage_mb": 40},
+  "location": {
+    "active": "home",
+    "home": {
+      "label": "Home",
+      "country": "US", "country_name": "United States",
+      "subdivision": "OR", "subdivision_name": "Oregon",
+      "county": "Multnomah County", "region": "Portland metro",
+      "city": "Gresham",
+      "lat": 45.4983, "lon": -122.4310,
+      "timezone": "America/Los_Angeles"
+    },
+    "operating": {}
+  },
+  "news_feeds": [
+    ["news_npr", "NPR top stories", "NPR", "https://feeds.npr.org/1001/rss.xml", "national"],
+    ["news_bbc_world", "BBC World", "BBC News", "https://feeds.bbci.co.uk/news/world/rss.xml", "global"],
+    ["news_opb", "Oregon Public Broadcasting", "OPB", "https://www.opb.org/arc/outboundfeeds/rss/category/news/?outputType=xml", "state"]
+  ]
+}

@@ -26,10 +26,18 @@ require_once __DIR__ . '/../includes/metrics.php';
 require_once __DIR__ . '/../includes/i18n.php';
 require_once __DIR__ . '/../includes/home_power.php';
 require_once __DIR__ . '/../includes/home_clock.php';
+require_once __DIR__ . '/../includes/fieldsync.php';
 
 $piratebox_mode = piratebox_get_mode();
 $connStats = piratebox_get_connection_stats();
 $powerView = piratebox_get_home_power_view();
+// FieldSync chip (2026-12-04 PM): compact state + count of official alerts in effect.
+$fsHome = piratebox_fs_load();
+$fsSummary = piratebox_fs_summary($fsHome);
+$fsAlerts = piratebox_fs_alerts($fsHome);
+// Only alerts whose area includes this location raise the chip; statewide ones are on the Situation Room.
+$fsActive = count(array_filter($fsAlerts['active'], static fn($a) => ($a['scope'] ?? '') === 'local'));
+$fsStateActive = count($fsAlerts['active']) - $fsActive;
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -118,6 +126,10 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
         <?= piratebox_render_home_clock(piratebox_get_home_clock_view()) ?>
         <span class="visually-hidden" id="power-status-announce" aria-live="polite"></span>
         <a class="power-status power-tone-<?= htmlspecialchars($powerView['tone']) ?>" id="power-status" href="/utility/status/" data-power-state="<?= htmlspecialchars($powerView['state']) ?>" title="Power status - the battery percentage is an estimate. Details on the Stats page."><?= piratebox_home_power_inner_html($powerView) ?></a>
+        <a class="fs-status fs-tone-<?= htmlspecialchars($fsActive ? 'alert' : $fsSummary['tone']) ?>" id="fs-status" href="/situation/" data-fs-state="<?= htmlspecialchars($fsSummary['state']) ?>" title="Situation Room - <?= htmlspecialchars($fsSummary['detail'] . ($fsStateActive ? " · $fsStateActive other alert" . ($fsStateActive === 1 ? '' : 's') . ' elsewhere in the state' : '')) ?>">
+            <span class="fs-status-icon" aria-hidden="true"><?= $fsActive ? '&#9888;' : '&#128225;' ?></span>
+            <span class="fs-status-text"><?= $fsActive ? htmlspecialchars($fsActive . ' alert' . ($fsActive === 1 ? '' : 's') . ' for this area') : htmlspecialchars($fsSummary['text']) ?></span>
+        </a>
     </div>
 
     <?php if ($piratebox_mode === PIRATEBOX_MODE_EMERGENCY): ?>
@@ -130,6 +142,11 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
         </div>
 
         <div class="utility-grid">
+            <a class="utility-card" href="/situation/">
+                <span class="utility-card-icon" aria-hidden="true">&#128225;</span>
+                <span class="utility-card-title">Situation Room</span>
+                <span class="utility-card-desc"><?= $fsActive ? htmlspecialchars($fsActive . ' official alert' . ($fsActive === 1 ? '' : 's') . ' for this area') : 'Alerts, weather &amp; hazards' . ($fsStateActive ? ' &middot; ' . $fsStateActive . ' statewide alert' . ($fsStateActive === 1 ? '' : 's') : '') ?></span>
+            </a>
             <a class="utility-card" href="/utility/emergency/">
                 <span class="utility-card-icon" aria-hidden="true">🚨</span>
                 <span class="utility-card-title">Emergency Info</span>
