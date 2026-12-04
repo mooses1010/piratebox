@@ -12,6 +12,10 @@ var/www/html/data/device-history.json
 var/www/html/data/review-boundary.json
 var/www/html/data/travel-mode.json
 var/www/html/data/travel-mode-quarantine/
+# Operator-written FieldSync settings/requests and Mesh permission/queue
+# state (2026-12-04 PM) - live data, never deployed over.
+var/www/html/data/fieldsync/
+var/www/html/data/mesh/
 var/www/html/public/uploads/*
 var/www/html/includes/VERSION
 

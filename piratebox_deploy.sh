@@ -87,6 +87,8 @@ rsync -a "${DRYRUN[@]}" --chown=www-data:www-data \
     --exclude 'data/review-boundary.json' \
     --exclude 'data/travel-mode.json' \
     --exclude 'data/travel-mode-quarantine/' \
+    --exclude 'data/fieldsync/' \
+    --exclude 'data/mesh/' \
     --exclude 'includes/VERSION' \
     --exclude 'public/assets/qr-wifi.png' \
     --exclude 'public/assets/qr-url.png' \

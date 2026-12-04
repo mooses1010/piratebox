@@ -1,0 +1,10 @@
+# Optional FieldSync field firewall (docs/FIELDSYNC-DESIGN.md §4). Installed
+# only by tools/fieldsync_firewall_apply.sh --confirm.
+[Unit]
+Description=Watch FieldSync's network trust report
+
+[Path]
+PathChanged=/run/piratebox-fieldsync/trust
+
+[Install]
+WantedBy=multi-user.target

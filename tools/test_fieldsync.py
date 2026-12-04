@@ -189,6 +189,19 @@ class TestEngine(EngineCase):
         self.assertNotIn("_fingerprint_private", st["uplink"])
         self.assertIn(st["phase"], ("complete", "internet"))
 
+    def test_trust_word_published(self):
+        with open(os.path.join(self.dir, "run", "trust")) as f:
+            self.assertEqual(f.read().strip(), "untrusted")
+        self.eng.state["trusted"] = {"fp-test": "Home"}
+        self.eng.probe_fn = lambda *a, **k: dict(internet_probe(*a, **k), trusted=True, trust_label="Home")
+        self.eng.do_probe()
+        with open(os.path.join(self.dir, "run", "trust")) as f:
+            self.assertEqual(f.read().strip(), "trusted")
+
+    def test_stopped_phase_is_published(self):
+        self.eng.phase = "stopped"
+        self.assertEqual(self.eng.status()["phase"], "stopped")
+
     def test_config_validation(self):
         with open(self.cfg, "w") as f:
             json.dump({"uplink_interface": "eth0; rm -rf /", "budgets": {"session_mb": 99999},

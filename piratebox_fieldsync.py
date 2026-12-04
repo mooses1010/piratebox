@@ -332,7 +332,30 @@ class Engine:
             self.state["offline_since"] = int(now)
         if prev != res["state"]:
             self.log(f"uplink {prev} -> {res['state']}" + (f" (trusted: {res['trust_label']})" if res.get("trusted") else ""))
+        self.write_trust(res)
         return res
+
+    def write_trust(self, res):
+        """One word for the optional field-firewall helper (FIELDSYNC-DESIGN §4)."""
+        word = "nolink" if not res.get("carrier") else ("trusted" if res.get("trusted") else "untrusted")
+        if res.get("carrier") and res.get("state") in ("no_address", "no_gateway"):
+            return  # not enough information yet to judge the network; keep the previous word
+        path = os.path.join(self.run_dir, "trust")
+        try:
+            with open(path) as f:
+                if f.read().strip() == word:
+                    return
+        except OSError:
+            pass
+        try:
+            os.makedirs(self.run_dir, exist_ok=True)
+            tmp = path + ".tmp"
+            with open(tmp, "w") as f:
+                f.write(word + "\n")
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, path)
+        except OSError as e:
+            self.log(f"could not write trust file: {e}")
 
     def note_clock(self, date_hdr):
         try:
@@ -488,7 +511,7 @@ class Engine:
         last = self.state.get("last_session")
         up = net.public_view(self.uplink)
         phase = self.phase
-        if not sess:
+        if not sess and phase != "stopped":
             if up.get("state") == "internet":
                 if phase not in ("complete", "partial"):
                     phase = "internet"
