@@ -1888,3 +1888,23 @@ stays **`dry-run`** until then. Calibration stays **unmodified** until
 physically verified (§10d step 2 or the R20/R21 marking). All services
 run normally, and the existing history store records charging progress. No
 further stress tests, reboots or hardware changes for now.
+
+## Afternoon 2026-12-04: maps finalised, five themes, FieldSync foundation (deployed web; service not yet installed)
+
+**Recovered from the disconnected session:** the box had OOM-rebooted at
+~14:10 during the map fetch (three ~20 MP decodes in parallel). No fetch or
+monitor processes were running afterwards. One unmerged commit (OOM fix)
+was merged; 655 fetched maps were in state but only 416 catalogued.
+
+**Live rollback points (all deployed + pushed):**
+- `0a169d9` Map Library finalised: 678 maps, 851 MB, catalog + missing-file
+  handling. Backup: `~/piratebox-backups/maplib-final-pre-20261204-143734/`.
+- `6acbce8` five specialty themes. Backup: `~/piratebox-backups/themes2-pre-*`.
+- FieldSync web merge (this entry): Situation Room, homepage chip, admin
+  page. Backup: `~/piratebox-backups/fieldsync-web-pre-*`.
+
+**Not live yet (operator sudo):** `sudo ./setup_piratebox_fieldsync.sh`
+(account, service, open_basedir). Field firewall profile is written and
+namespace-tested only (`tools/fieldsync_firewall_apply.sh`, 120 s rollback).
+Installed deploy script still lacks the new `data/fieldsync/`, `data/mesh/`
+excludes (nothing tracked there, so safe meanwhile).
