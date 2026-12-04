@@ -1,0 +1,443 @@
+<?php
+declare(strict_types=1);
+
+// PirateBox Mesh Communications - web side (docs/MESH-DESIGN.md §5-7).
+//
+// Roles: visitor (default, read-only public view + optional moderated
+// submissions), approved guest and trusted user (operator-issued passes),
+// operator (/admin/, HTTP Basic Auth). This file enforces the per-person and
+// queue limits when something is submitted; piratebox_mesh.py enforces all
+// limits again at the moment of transmission (the authoritative gate), and
+// website transmission is off until an operator switches it on.
+//
+// Data (www-data writable, never deployed over): data/mesh/
+//   policy.json     operator policy (mirrors piratebox_mesh_policy.DEFAULT_POLICY)
+//   selection.json  which USB radio the daemon may open
+//   passes.json     guest/trusted passes (codes stored only as salted HMACs)
+//   outbox.json     submitted messages and their moderation status
+//   attempts.json   pass-code attempts (brute-force limiting), hashed addresses
+// Daemon output: /run/piratebox-mesh/{public,private}.json
+
+const PIRATEBOX_MESH_AP_PREFIX = '10.0.0.';     // visitor Wi-Fi (pb-ap), see EXTERNAL-AP-ARCHITECTURE-DESIGN.md
+const PIRATEBOX_MESH_WINDOW = 600;
+
+const PIRATEBOX_MESH_DEFAULT_POLICY = [
+    'web_tx_enabled' => false,
+    'public_channels' => [],
+    'tx_channels' => [],
+    'show_nodes_public' => false,
+    'show_positions' => false,
+    'show_identity_public' => false,
+    'moderation_enabled' => true,
+    'allow_operator_over_wifi' => false,
+    'limits' => [
+        'guest_per_window' => 3, 'trusted_per_window' => 6, 'guests_total_per_window' => 10,
+        'non_operator_total_per_window' => 15, 'operator_reserve_per_window' => 5, 'max_text_bytes' => 150,
+        'dedupe_minutes' => 10, 'spacing_s' => 20, 'cooldown_s' => 30, 'channel_util_guest_max' => 25.0,
+        'channel_util_all_max' => 40.0, 'airtime_guest_s_per_window' => 20.0, 'queue_max' => 50,
+        'pending_expire_h' => 6, 'queued_expire_min' => 60, 'visitor_submissions_per_hour' => 3,
+    ],
+];
+const PIRATEBOX_MESH_LIMIT_BOUNDS = [
+    'guest_per_window' => [0, 10], 'trusted_per_window' => [0, 30], 'guests_total_per_window' => [0, 30],
+    'non_operator_total_per_window' => [0, 60], 'operator_reserve_per_window' => [0, 20],
+    'max_text_bytes' => [20, 200], 'dedupe_minutes' => [0, 120], 'spacing_s' => [5, 600], 'cooldown_s' => [0, 3600],
+    'channel_util_guest_max' => [5.0, 100.0], 'channel_util_all_max' => [5.0, 100.0],
+    'airtime_guest_s_per_window' => [1.0, 120.0], 'queue_max' => [5, 200], 'pending_expire_h' => [1, 48],
+    'queued_expire_min' => [5, 720], 'visitor_submissions_per_hour' => [0, 20],
+];
+
+function piratebox_mesh_root(): array
+{
+    $t = getenv('PIRATEBOX_MESH_TEST_ROOT');
+    if (is_string($t) && $t !== '') {
+        return ['data' => "$t/data", 'run' => "$t/run"];
+    }
+    return ['data' => __DIR__ . '/../data/mesh', 'run' => '/run/piratebox-mesh'];
+}
+
+function piratebox_mesh_file(string $name): string
+{
+    if (!in_array($name, ['policy', 'selection', 'passes', 'outbox', 'attempts'], true)) {
+        throw new InvalidArgumentException('unknown mesh file');
+    }
+    return piratebox_mesh_root()['data'] . "/$name.json";
+}
+
+function piratebox_mesh_read(string $name): array
+{
+    $p = piratebox_mesh_file($name);
+    $raw = is_file($p) ? @file_get_contents($p, false, null, 0, 4 * 1024 * 1024) : false;
+    $d = is_string($raw) ? json_decode($raw, true) : null;
+    return is_array($d) ? $d : [];
+}
+
+/** Locked read-modify-write. $fn receives the data by reference and returns a result array. */
+function piratebox_mesh_update(string $name, callable $fn): array
+{
+    $p = piratebox_mesh_file($name);
+    $dir = dirname($p);
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
+        return ['ok' => false, 'msg' => 'Mesh data directory is not set up (run setup_piratebox_mesh.sh).'];
+    }
+    $lock = @fopen("$p.lock", 'c');
+    if (!$lock || !flock($lock, LOCK_EX)) {
+        return ['ok' => false, 'msg' => 'Could not lock mesh data.'];
+    }
+    try {
+        $data = piratebox_mesh_read($name);
+        $res = $fn($data);
+        if (!empty($res['write'])) {
+            $tmp = "$p.tmp" . getmypid();
+            $ok = @file_put_contents($tmp, json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) !== false
+                && @chmod($tmp, 0644) && @rename($tmp, $p);
+            if (!$ok) return ['ok' => false, 'msg' => 'Could not save mesh data.'];
+        }
+        unset($res['write']);
+        return $res + ['ok' => true];
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
+/** Same rules as piratebox_mesh_policy.clean_policy() (parity-tested). */
+function piratebox_mesh_clean_policy($raw): array
+{
+    $p = PIRATEBOX_MESH_DEFAULT_POLICY;
+    if (!is_array($raw)) return $p;
+    foreach (['web_tx_enabled', 'show_nodes_public', 'show_positions', 'show_identity_public', 'moderation_enabled', 'allow_operator_over_wifi'] as $k) {
+        if (isset($raw[$k]) && is_bool($raw[$k])) $p[$k] = $raw[$k];
+    }
+    foreach (['public_channels', 'tx_channels'] as $k) {
+        if (isset($raw[$k]) && is_array($raw[$k])) {
+            $v = array_values(array_unique(array_filter($raw[$k], static fn($x) => is_int($x) && $x >= 0 && $x <= 15)));
+            sort($v);
+            $p[$k] = $v;
+        }
+    }
+    $lim = (isset($raw['limits']) && is_array($raw['limits'])) ? $raw['limits'] : [];
+    foreach (PIRATEBOX_MESH_LIMIT_BOUNDS as $k => [$lo, $hi]) {
+        $v = $lim[$k] ?? null;
+        if ((is_int($v) || is_float($v))) {
+            $v = max($lo, min($hi, $v));
+            $p['limits'][$k] = is_float($lo) ? (float) $v : (int) $v;
+        }
+    }
+    return $p;
+}
+
+function piratebox_mesh_policy(): array
+{
+    return piratebox_mesh_clean_policy(piratebox_mesh_read('policy'));
+}
+
+/** Daemon output. $which: public|private. Adds 'running' and 'age'. */
+function piratebox_mesh_status(string $which = 'public'): array
+{
+    $p = piratebox_mesh_root()['run'] . '/' . ($which === 'private' ? 'private' : 'public') . '.json';
+    $raw = is_readable($p) ? @file_get_contents($p, false, null, 0, 4 * 1024 * 1024) : false;
+    $d = is_string($raw) ? json_decode($raw, true) : null;
+    if (!is_array($d)) {
+        return ['running' => false, 'installed' => is_dir(dirname($p)), 'connection' => ['state' => 'not_running']];
+    }
+    $age = time() - (int) ($d['updated_at'] ?? 0);
+    $d['age'] = $age;
+    $d['installed'] = true;
+    $d['running'] = $age < 30;
+    if (!$d['running']) $d['connection'] = ['state' => 'not_running', 'detail' => 'The mesh service has not reported for ' . $age . ' s'];
+    return $d;
+}
+
+// ------------------------------------------------------------- identity
+function piratebox_mesh_client_ip(): string
+{
+    return (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+}
+
+/** Sensitive operator actions only from the management path unless the operator allowed Wi-Fi. */
+function piratebox_mesh_operator_net_ok(array $policy, ?string $ip = null): bool
+{
+    $ip = $ip ?? piratebox_mesh_client_ip();
+    if ($policy['allow_operator_over_wifi']) return true;
+    return $ip !== '' && !str_starts_with($ip, PIRATEBOX_MESH_AP_PREFIX);
+}
+
+function piratebox_mesh_session_start(): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) return;
+    if (PHP_SAPI !== 'cli') {
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.use_only_cookies', '1');
+        session_name('PBMESH');
+        session_set_cookie_params(['lifetime' => 0, 'path' => '/mesh/', 'httponly' => true, 'samesite' => 'Strict']);
+    }
+    @session_start();
+    if (empty($_SESSION['mesh_csrf'])) $_SESSION['mesh_csrf'] = bin2hex(random_bytes(16));
+}
+
+function piratebox_mesh_csrf_ok(): bool
+{
+    return isset($_POST['csrf'], $_SESSION['mesh_csrf']) && hash_equals((string) $_SESSION['mesh_csrf'], (string) $_POST['csrf']);
+}
+
+function piratebox_mesh_salt(): string
+{
+    $p = piratebox_mesh_read('passes');
+    return (string) ($p['salt'] ?? 'unset');
+}
+
+function piratebox_mesh_hash_addr(string $ip): string
+{
+    return substr(hash_hmac('sha256', $ip, piratebox_mesh_salt()), 0, 16);
+}
+
+/** The current visitor's principal. Passes are bound to the address that redeemed them. */
+function piratebox_mesh_principal(?int $now = null): array
+{
+    $now = $now ?? time();
+    $ip = piratebox_mesh_client_ip();
+    $pid = $_SESSION['mesh_pass'] ?? null;
+    if (is_string($pid)) {
+        foreach ((piratebox_mesh_read('passes')['items'] ?? []) as $p) {
+            if (($p['id'] ?? '') !== $pid) continue;
+            $valid = empty($p['revoked']) && (int) ($p['expires'] ?? 0) > $now
+                && hash_equals((string) ($_SESSION['mesh_pass_addr'] ?? ''), piratebox_mesh_hash_addr($ip));
+            if ($valid) {
+                return ['kind' => $p['kind'], 'id' => 'pass:' . $p['id'], 'label' => $p['label'], 'pass' => $p];
+            }
+        }
+        unset($_SESSION['mesh_pass'], $_SESSION['mesh_pass_addr']);
+    }
+    return ['kind' => 'visitor', 'id' => 'addr:' . piratebox_mesh_hash_addr($ip), 'label' => 'Visitor', 'pass' => null];
+}
+
+// ------------------------------------------------------------- passes
+function piratebox_mesh_new_code(): string
+{
+    $alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';  // no 0/O, 1/I/L
+    $c = '';
+    for ($i = 0; $i < 10; $i++) $c .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+    return substr($c, 0, 5) . '-' . substr($c, 5);
+}
+
+function piratebox_mesh_code_norm(string $c): string
+{
+    return preg_replace('/[^A-Z0-9]/', '', strtoupper($c)) ?? '';
+}
+
+/** Operator: create a pass. Returns ['ok', 'code' (shown once), 'pass']. */
+function piratebox_mesh_create_pass(string $kind, string $label, float $hours, int $perWindow, bool $dm, array $channels): array
+{
+    if (!in_array($kind, ['guest', 'trusted'], true)) return ['ok' => false, 'msg' => 'Unknown pass type.'];
+    $label = mb_substr(trim(strip_tags($label)), 0, 40) ?: ($kind === 'guest' ? 'Guest' : 'Trusted user');
+    $maxH = $kind === 'guest' ? 72 : 24 * 90;
+    $hours = max(0.25, min($maxH, $hours));
+    $lim = $kind === 'guest' ? [1, 10] : [1, 30];
+    $code = piratebox_mesh_new_code();
+    return piratebox_mesh_update('passes', static function (array &$d) use ($kind, $label, $hours, $perWindow, $dm, $channels, $lim, $code) {
+        if (empty($d['salt'])) $d['salt'] = bin2hex(random_bytes(16));
+        $items = array_values(array_filter($d['items'] ?? [], static fn($p) => (int) ($p['expires'] ?? 0) > time() - 86400 * 7));
+        if (count($items) >= 100) return ['ok' => false, 'msg' => 'Too many passes - revoke some first.'];
+        $salt = bin2hex(random_bytes(8));
+        $p = [
+            'id' => bin2hex(random_bytes(6)), 'kind' => $kind, 'label' => $label, 'created' => time(),
+            'expires' => time() + (int) round($hours * 3600), 'revoked' => false,
+            'per_window' => max($lim[0], min($lim[1], $perWindow)), 'dm' => $kind === 'trusted' && $dm,
+            'channels' => array_values(array_filter($channels, static fn($x) => is_int($x) && $x >= 0 && $x <= 15)),
+            'code_salt' => $salt, 'code_hash' => hash_hmac('sha256', piratebox_mesh_code_norm($code), $salt),
+        ];
+        $items[] = $p;
+        $d['items'] = $items;
+        return ['write' => true, 'ok' => true, 'code' => $code, 'pass' => $p];
+    });
+}
+
+function piratebox_mesh_revoke_pass(string $id): array
+{
+    return piratebox_mesh_update('passes', static function (array &$d) use ($id) {
+        foreach ($d['items'] ?? [] as $i => $p) {
+            if (($p['id'] ?? '') === $id) {
+                $d['items'][$i]['revoked'] = true;
+                return ['write' => true, 'msg' => 'Pass revoked. It stops working immediately.'];
+            }
+        }
+        return ['ok' => false, 'msg' => 'No such pass.'];
+    });
+}
+
+/** Visitor: redeem a code. Brute-force limited per address and globally. */
+function piratebox_mesh_redeem(string $code, ?int $now = null): array
+{
+    $now = $now ?? time();
+    $addr = piratebox_mesh_hash_addr(piratebox_mesh_client_ip());
+    $gate = piratebox_mesh_update('attempts', static function (array &$d) use ($addr, $now) {
+        $all = array_values(array_filter($d['all'] ?? [], static fn($t) => $now - (int) $t < 3600));
+        $mine = array_values(array_filter($d['by'][$addr] ?? [], static fn($t) => $now - (int) $t < PIRATEBOX_MESH_WINDOW));
+        if (count($mine) >= 5 || count($all) >= 30) {
+            return ['ok' => false, 'msg' => 'Too many attempts. Please wait a few minutes and ask the operator for help.'];
+        }
+        $all[] = $now;
+        $mine[] = $now;
+        $d['all'] = $all;
+        $by = array_filter($d['by'] ?? [], static fn($l) => is_array($l) && $l && $now - (int) max($l) < 3600);
+        $by[$addr] = $mine;
+        $d['by'] = $by;
+        return ['write' => true];
+    });
+    if (!$gate['ok']) return $gate;
+    $norm = piratebox_mesh_code_norm($code);
+    if (strlen($norm) !== 10) return ['ok' => false, 'msg' => 'That code is not valid.'];
+    foreach ((piratebox_mesh_read('passes')['items'] ?? []) as $p) {
+        $h = hash_hmac('sha256', $norm, (string) ($p['code_salt'] ?? ''));
+        if (hash_equals((string) ($p['code_hash'] ?? ''), $h)) {
+            if (!empty($p['revoked']) || (int) $p['expires'] <= $now) return ['ok' => false, 'msg' => 'That pass has expired or was revoked.'];
+            if (session_status() === PHP_SESSION_ACTIVE) session_regenerate_id(true);
+            $_SESSION['mesh_pass'] = $p['id'];
+            $_SESSION['mesh_pass_addr'] = $addr;
+            return ['ok' => true, 'msg' => 'Pass accepted: ' . $p['label'] . '.'];
+        }
+    }
+    return ['ok' => false, 'msg' => 'That code is not valid.'];
+}
+
+// ------------------------------------------------------------- messages
+function piratebox_mesh_clean_text(string $t): string
+{
+    $t = preg_replace('/[\x00-\x08\x0B-\x1F\x7F]/u', '', $t) ?? '';
+    return trim(preg_replace('/\s+/u', ' ', $t) ?? '');
+}
+
+/** Submit a message. Never transmits: it only adds to the outbox, which the daemon processes under policy. */
+function piratebox_mesh_submit(array $principal, int $channel, ?string $dest, string $text, ?array $radioStatus = null, ?int $now = null): array
+{
+    $now = $now ?? time();
+    $pol = piratebox_mesh_policy();
+    $lim = $pol['limits'];
+    $kind = $principal['kind'];
+    $text = piratebox_mesh_clean_text($text);
+    if ($text === '') return ['ok' => false, 'msg' => 'Write a message first.'];
+    if (!mb_check_encoding($text, 'UTF-8')) return ['ok' => false, 'msg' => 'Message is not valid text.'];
+    $cap = min($lim['max_text_bytes'], (int) (($radioStatus['capabilities']['max_text_bytes'] ?? 0) ?: 200));
+    if (strlen($text) > $cap) return ['ok' => false, 'msg' => "Too long: " . strlen($text) . " bytes, the limit is $cap."];
+    if ($dest !== null) {
+        if (!preg_match('/^(![0-9a-f]{8}|[0-9a-f]{12})$/', $dest)) return ['ok' => false, 'msg' => 'Unknown recipient.'];
+        if ($kind !== 'operator' && empty($principal['pass']['dm'])) return ['ok' => false, 'msg' => 'Direct messages are not permitted for your access level.'];
+    }
+    if ($kind !== 'operator' && $dest === null) {
+        $allowed = $pol['tx_channels'];
+        if (!empty($principal['pass']['channels'])) $allowed = array_values(array_intersect($allowed, $principal['pass']['channels']));
+        if (!in_array($channel, $allowed, true)) return ['ok' => false, 'msg' => 'That channel is not open for website messages.'];
+    }
+    if ($kind === 'visitor' && (!$pol['moderation_enabled'] || $lim['visitor_submissions_per_hour'] === 0)) {
+        return ['ok' => false, 'msg' => 'Message submissions are closed right now.'];
+    }
+    $entry = [
+        'id' => bin2hex(random_bytes(8)), 'kind' => $kind, 'principal' => $principal['id'], 'label' => $principal['label'],
+        'channel' => $channel, 'dest' => $dest, 'text' => $text, 'created' => $now,
+        'status' => $kind === 'visitor' ? 'pending_review' : 'approved',
+        'approved_at' => $kind === 'visitor' ? null : $now,
+        'pass_limits' => $principal['pass'] ? ['per_window' => $principal['pass']['per_window'], 'dm' => (bool) $principal['pass']['dm']] : null,
+    ];
+    return piratebox_mesh_update('outbox', static function (array &$d) use ($entry, $lim, $now, $kind, $principal) {
+        $items = piratebox_mesh_prune($d['items'] ?? [], $lim, $now);
+        $live = array_filter($items, static fn($e) => in_array($e['status'], ['pending_review', 'approved'], true));
+        $mineRecent = array_filter($items, static fn($e) => $e['principal'] === $principal['id'] && $now - (int) $e['created'] < PIRATEBOX_MESH_WINDOW && $e['status'] !== 'rejected');
+        if ($kind === 'visitor') {
+            $pending = array_filter($items, static fn($e) => $e['status'] === 'pending_review');
+            $mineHour = array_filter($items, static fn($e) => $e['principal'] === $principal['id'] && $now - (int) $e['created'] < 3600);
+            if (count($mineHour) >= $lim['visitor_submissions_per_hour']) return ['ok' => false, 'msg' => 'You have reached the submission limit for this hour.'];
+            if (count($pending) >= $lim['queue_max']) return ['ok' => false, 'msg' => 'The review queue is full. Try again later.'];
+        } elseif ($kind !== 'operator') {
+            $per = (int) ($principal['pass']['per_window'] ?? ($kind === 'trusted' ? $lim['trusted_per_window'] : $lim['guest_per_window']));
+            if (count($mineRecent) >= $per) return ['ok' => false, 'msg' => "Limit reached: $per messages per 10 minutes."];
+            if (count($live) >= $lim['queue_max']) return ['ok' => false, 'msg' => 'The send queue is full. Try again later.'];
+        }
+        $items[] = $entry;
+        $d['items'] = array_values($items);
+        $msg = $kind === 'visitor'
+            ? 'Submitted for operator review. Nothing is transmitted unless an operator approves it.'
+            : 'Queued. PirateBox will hand it to the radio when the transmission rules allow.';
+        return ['write' => true, 'ok' => true, 'msg' => $msg, 'id' => $entry['id']];
+    });
+}
+
+/** Expire old pending entries, cap history. */
+function piratebox_mesh_prune(array $items, array $lim, int $now): array
+{
+    foreach ($items as $i => $e) {
+        if (($e['status'] ?? '') === 'pending_review' && $now - (int) $e['created'] > $lim['pending_expire_h'] * 3600) {
+            $items[$i]['status'] = 'expired';
+            $items[$i]['text'] = '';
+        }
+    }
+    $items = array_values(array_filter($items, static fn($e) => is_array($e) && isset($e['id'], $e['status'], $e['created'])));
+    return array_slice($items, -300);
+}
+
+/** Operator moderation: approve | reject | delete. */
+function piratebox_mesh_moderate(string $id, string $action, ?int $now = null): array
+{
+    $now = $now ?? time();
+    if (!in_array($action, ['approve', 'reject', 'delete'], true)) return ['ok' => false, 'msg' => 'Unknown action.'];
+    return piratebox_mesh_update('outbox', static function (array &$d) use ($id, $action, $now) {
+        foreach ($d['items'] ?? [] as $i => $e) {
+            if (($e['id'] ?? '') !== $id) continue;
+            if ($action === 'delete') {
+                $d['items'][$i]['status'] = 'deleted';
+                $d['items'][$i]['text'] = '';
+                return ['write' => true, 'msg' => 'Deleted.'];
+            }
+            if (($e['status'] ?? '') !== 'pending_review') return ['ok' => false, 'msg' => 'That message is no longer waiting for review.'];
+            $d['items'][$i]['status'] = $action === 'approve' ? 'approved' : 'rejected';
+            $d['items'][$i]['approved_at'] = $action === 'approve' ? $now : null;
+            return ['write' => true, 'msg' => $action === 'approve' ? 'Approved - it will be sent when the transmission rules allow.' : 'Rejected. It will not be sent.'];
+        }
+        return ['ok' => false, 'msg' => 'No such message.'];
+    });
+}
+
+/** Human status for an outbox entry, combining moderation state and the daemon's tx record. */
+function piratebox_mesh_entry_state(array $e, array $tx): array
+{
+    $LABEL = [
+        'pending_review' => ['Waiting for operator review', 'muted'],
+        'rejected' => ['Rejected by operator - not sent', 'bad'],
+        'deleted' => ['Deleted', 'muted'], 'expired' => ['Expired without review', 'muted'],
+        'queued' => ['Queued in PirateBox', 'muted'], 'submitted' => ['Handed to the radio', 'warn'],
+        'accepted' => ['Accepted by the radio for transmission', 'ok'],
+        'acknowledged' => ['Acknowledged', 'ok'], 'failed' => ['Not sent', 'bad'],
+    ];
+    $st = $e['status'] ?? '';
+    if ($st === 'approved') {
+        $rec = $tx[$e['id']] ?? null;
+        $st = is_array($rec) ? (string) ($rec['state'] ?? 'queued') : 'queued';
+        $detail = is_array($rec) ? ($rec['detail'] ?? null) : 'waiting for the mesh service';
+    } else {
+        $detail = null;
+    }
+    [$label, $tone] = $LABEL[$st] ?? ['Unknown', 'muted'];
+    return ['state' => $st, 'label' => $label, 'tone' => $tone, 'detail' => $detail];
+}
+
+function piratebox_mesh_conn_label(array $st): array
+{
+    $c = $st['connection']['state'] ?? 'not_running';
+    $map = [
+        'not_running' => ['Mesh service not running', 'muted'], 'no_radio' => ['No radio connected', 'muted'],
+        'disconnected' => ['Radio disconnected', 'warn'], 'connecting' => ['Connecting to radio...', 'warn'],
+        'connected' => ['Radio connected', 'ok'], 'error' => ['Radio error', 'bad'], 'stopped' => ['Mesh service stopped', 'muted'],
+    ];
+    [$t, $tone] = $map[$c] ?? ['Unknown', 'muted'];
+    return ['text' => $t, 'tone' => $tone, 'detail' => $st['connection']['detail'] ?? null];
+}
+
+function piratebox_mesh_ago(?int $ts, ?int $now = null): string
+{
+    if (!$ts) return 'never';
+    $d = max(0, ($now ?? time()) - $ts);
+    if ($d < 60) return 'just now';
+    if ($d < 3600) return intdiv($d, 60) . ' min ago';
+    if ($d < 172800) return intdiv($d, 3600) . ' h ago';
+    return intdiv($d, 86400) . ' days ago';
+}

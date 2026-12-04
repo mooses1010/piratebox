@@ -4371,6 +4371,112 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
     vertical-align: top;
 }
 
+/* ------------------------------------------------- Mesh Communications (2026-12-04) */
+.mesh-msgs,
+.mesh-outbox {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.mesh-msg,
+.mesh-outbox li {
+    display: grid;
+    grid-template-columns: minmax(5rem, auto) 1fr;
+    gap: .1rem .7rem;
+    padding: .45rem 0;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.mesh-outbox li {
+    grid-template-columns: 1fr;
+}
+
+.mesh-from {
+    font-weight: 700;
+    color: var(--accent);
+    overflow-wrap: anywhere;
+}
+
+.mesh-text {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.mesh-meta {
+    grid-column: 1 / -1;
+    font-size: .8rem;
+    color: var(--text-muted);
+}
+
+.mesh-mine .mesh-from {
+    color: var(--color-success);
+}
+
+.mesh-dm {
+    border-left: 3px solid var(--color-warning);
+    padding-left: .5rem;
+}
+
+.mesh-state {
+    display: inline-block;
+    font-size: .75rem;
+    font-weight: 700;
+    padding: .05rem .45rem;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    justify-self: start;
+}
+
+.mesh-tone-ok { color: var(--color-success); }
+.mesh-tone-warn { color: var(--color-warning); }
+.mesh-tone-bad { color: var(--color-danger); }
+.mesh-tone-muted { color: var(--text-muted); }
+
+.mesh-tx-off,
+.mesh-code {
+    border: 1px dashed var(--border-subtle);
+    border-radius: var(--radius-panel);
+    padding: .5rem .75rem;
+}
+
+.mesh-code strong {
+    font-family: var(--font-mono, monospace);
+    font-size: 1.3rem;
+    letter-spacing: .08em;
+}
+
+.mesh-compose {
+    display: grid;
+    gap: .45rem;
+    max-width: 40rem;
+}
+
+.mesh-compose textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+}
+
+.mesh-compose button,
+.mesh-pass button {
+    justify-self: start;
+}
+
+.mesh-pass {
+    margin-top: .9rem;
+}
+
+.mesh-limits {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: .4rem 1rem;
+}
+
+.mesh-limits input {
+    width: 6rem;
+}
+
 /* ------------------------------------------------- Theme gallery page */
 .theme-gallery {
     max-width: 1100px;

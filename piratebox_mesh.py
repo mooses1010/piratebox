@@ -455,6 +455,9 @@ class Mesh:
                          | {"from": self.display_name(m.get("from"))}
                          for m in self.state["messages"][-150:] if m.get("channel") in pub_ch],
             "radio": {"channel_util": self.radio.get("channel_util")} if caps.get("channel_utilization") else {},
+            # Delivery states by random outbox id, so a sender can follow their own
+            # message without access to private.json. No text or recipients.
+            "tx": {k: {f: v.get(f) for f in ("state", "detail", "at")} for k, v in self.state["tx"].items()},
         }
         return public, private
 
