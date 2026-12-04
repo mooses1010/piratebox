@@ -95,14 +95,35 @@ validation**.
 - Multiple radios: the model already lists all devices; one active radio
   at a time today (second-radio support is a later extension).
 
-**Pre-existing risk found (not changed here):**
-`piratebox_esp32_supervisor.py::_select_device_path()` falls back to "the
-only other WCH USB_Single_Serial bridge" if its exact serial is missing.
-Many mesh radios (e.g. LilyGO T-Beam) use the same WCH CH9102 bridge, so
-if the supervisor is ever unplugged while such a radio is plugged in, the
-supervisor could open the radio and send NDJSON to it. Recommended
-follow-up: remove that fallback (or gate it on an operator flag) before
-plugging WCH-based radios in routinely.
+**Supervisor fallback removed (2026-12-05):**
+`piratebox_esp32_supervisor.py::_select_device_path()` used to fall back
+to "the only other WCH USB_Single_Serial bridge" if its exact serial was
+missing. Mesh radios such as the LilyGO T-Beam use the same WCH CH9102
+chip, so with the supervisor unplugged it could have opened a radio and
+written NDJSON to it. It now uses only its exact by-id device (bridge
+serial `5CBB028993`); if that is absent it stays disconnected and logs
+any other WCH device it is deliberately ignoring. Reconnection when the
+real supervisor returns is unchanged (tested). Both daemons share the
+reserved serial (equality tested).
+
+**Serial-line handling (revised 2026-12-05, before first hardware test):**
+the port is opened like the official Meshtastic Python library does it -
+HUPCL cleared first (so closing never drops DTR and reboots the board),
+then opened with DTR/RTS left at their defaults. An earlier version forced
+both low after opening; pyserial applies DTR before RTS, which briefly
+produced DTR=0/RTS=1 - the ESP32 auto-reset pattern. Both daemons
+(mesh and the ESP32 supervisor) open ports with `exclusive=True` (shared
+advisory lock), so neither can use a port the other holds (tested on a
+pty). ModemManager and brltty, which probe or grab new serial devices,
+are not installed on this box.
+
+**Companion-app behaviour:** while connected, PirateBox *is* the radio's
+companion client. Disconnect the phone's Bluetooth app first (one client
+at a time). MeshCore delivers received messages to the client through a
+queue (`SYNC_NEXT_MESSAGE`); messages PirateBox collects are not
+re-delivered to the phone later. MeshCore channels other than 0 (Public)
+are listed only once a message is heard on them, because the only
+channel-listing command returns channel secrets.
 
 ## 6. Trust levels
 

@@ -63,6 +63,56 @@ def carrier(iface, sysfs="/sys/class/net"):
     return v == "1"
 
 
+class ReadError(Exception):
+    """Interface state could not be read (not the same as 'no address')."""
+
+
+# --- Direct kernel reads (default). No subprocess: an exec of `ip` can stall
+# for seconds under heavy SD-card I/O (seen live 2026-12-04, when it made a
+# healthy uplink look like "no address"). /proc reads and one ioctl don't.
+def _proc_lines(path):
+    try:
+        with open(path) as f:
+            return f.read(256 * 1024).splitlines()[1:]
+    except OSError as e:
+        raise ReadError(f"{path}: {e}") from e
+
+
+def _ipv4_ioctl(iface):
+    import fcntl
+    import struct
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        packed = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", iface[:15].encode()))  # SIOCGIFADDR
+        return socket.inet_ntoa(packed[20:24])
+    except OSError as e:
+        if e.errno in (99, 19):  # EADDRNOTAVAIL: no IPv4 address; ENODEV: no interface
+            return None
+        raise ReadError(f"SIOCGIFADDR {iface}: {e}") from e
+    finally:
+        s.close()
+
+
+def _hex_ip(h):
+    return socket.inet_ntoa(bytes.fromhex(h)[::-1])
+
+
+def proc_default_gateway(iface, proc="/proc"):
+    for line in _proc_lines(f"{proc}/net/route"):
+        f = line.split()
+        if len(f) >= 4 and f[0] == iface and f[1] == "00000000" and int(f[3], 16) & 0x2:
+            return _hex_ip(f[2])
+    return None
+
+
+def proc_gateway_lladdr(gw, iface, proc="/proc"):
+    for line in _proc_lines(f"{proc}/net/arp"):
+        f = line.split()
+        if len(f) >= 6 and f[0] == gw and f[5] == iface and int(f[2], 16) & 0x2 and f[3] != "00:00:00:00:00:00":
+            return f[3].lower()
+    return None
+
+
 def _ip_json(args, runner=None):
     runner = runner or (lambda a: subprocess.run(a, capture_output=True, text=True, timeout=3).stdout)
     try:
@@ -73,6 +123,9 @@ def _ip_json(args, runner=None):
 
 
 def ipv4_addresses(iface, runner=None):
+    if runner is None:
+        a = _ipv4_ioctl(iface)
+        return [a] if a and not a.startswith("169.254.") else []
     rows = _ip_json(["-4", "addr", "show", "dev", iface], runner)
     out = []
     for r in rows:
@@ -84,6 +137,8 @@ def ipv4_addresses(iface, runner=None):
 
 
 def default_gateway(iface, runner=None):
+    if runner is None:
+        return proc_default_gateway(iface)
     for r in _ip_json(["route", "show", "default"], runner):
         if r.get("dev") == iface and r.get("gateway"):
             return r["gateway"]
@@ -91,6 +146,8 @@ def default_gateway(iface, runner=None):
 
 
 def gateway_lladdr(gw, iface, runner=None):
+    if runner is None:
+        return proc_gateway_lladdr(gw, iface)
     for r in _ip_json(["neigh", "show", gw, "dev", iface], runner):
         state = r.get("state") or []
         if r.get("lladdr") and not set(state) & {"FAILED", "INCOMPLETE"}:
@@ -179,17 +236,30 @@ def probe(iface="eth0", trusted=None, salt="", deep=True, runner=None, checks=No
         return _done(res, t0)
     if not car:
         return _done(res, t0)
-    addrs = ipv4_addresses(iface, runner)
+    try:
+        addrs = ipv4_addresses(iface, runner)
+    except ReadError as e:
+        res["state"] = "unknown"
+        res["read_error"] = str(e)[:120]
+        return _done(res, t0)
     res["address"] = bool(addrs)
     if not addrs:
         res["state"] = "no_address"
         return _done(res, t0)
-    gw = default_gateway(iface, runner)
+    try:
+        gw = default_gateway(iface, runner)
+    except ReadError as e:
+        res["state"] = "unknown"
+        res["read_error"] = str(e)[:120]
+        return _done(res, t0)
     res["gateway"] = bool(gw)
     if not gw:
         res["state"] = "no_gateway"
         return _done(res, t0)
-    mac = gateway_lladdr(gw, iface, runner)
+    try:
+        mac = gateway_lladdr(gw, iface, runner)
+    except ReadError:
+        mac = None
     fp = fingerprint(iface, gw, mac, salt)
     if fp and trusted and fp in trusted:
         res["trusted"] = True

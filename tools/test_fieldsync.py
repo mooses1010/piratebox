@@ -198,6 +198,13 @@ class TestEngine(EngineCase):
         with open(os.path.join(self.dir, "run", "trust")) as f:
             self.assertEqual(f.read().strip(), "trusted")
 
+    def test_unreadable_probe_keeps_last_state(self):
+        self.eng.do_probe()
+        self.assertEqual(self.eng.uplink["state"], "internet")
+        self.eng.probe_fn = lambda *a, **k: {"state": "unknown", "carrier": True, "read_error": "boom"}
+        self.eng.do_probe()
+        self.assertEqual(self.eng.uplink["state"], "internet")
+
     def test_stopped_phase_is_published(self):
         self.eng.phase = "stopped"
         self.assertEqual(self.eng.status()["phase"], "stopped")
@@ -365,6 +372,50 @@ class TestParsers(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ net
+
+class TestProcReads(unittest.TestCase):
+    """Default (no-subprocess) interface reads - FIELDSYNC-DESIGN §3."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.makedirs(os.path.join(self.tmp.name, "net"))
+        with open(os.path.join(self.tmp.name, "net/route"), "w") as f:
+            f.write("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n"
+                    "eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\n"
+                    "pb-ap\t0000000A\t00000000\t0001\t0\t0\t3004\t00FFFFFF\n")
+        with open(os.path.join(self.tmp.name, "net/arp"), "w") as f:
+            f.write("IP address       HW type     Flags       HW address            Mask     Device\n"
+                    "192.168.1.1      0x1         0x2         1E:6A:1B:32:62:B4     *        eth0\n"
+                    "192.168.1.7      0x1         0x0         00:00:00:00:00:00     *        eth0\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_gateway_and_lladdr(self):
+        self.assertEqual(net.proc_default_gateway("eth0", self.tmp.name), "192.168.1.1")
+        self.assertIsNone(net.proc_default_gateway("pb-ap", self.tmp.name))
+        self.assertEqual(net.proc_gateway_lladdr("192.168.1.1", "eth0", self.tmp.name), "1e:6a:1b:32:62:b4")
+        self.assertIsNone(net.proc_gateway_lladdr("192.168.1.7", "eth0", self.tmp.name))
+
+    def test_unreadable_is_error_not_absence(self):
+        with self.assertRaises(net.ReadError):
+            net.proc_default_gateway("eth0", os.path.join(self.tmp.name, "missing"))
+
+    def test_ioctl_reads_loopback(self):
+        self.assertEqual(net._ipv4_ioctl("lo"), "127.0.0.1")
+        self.assertIsNone(net._ipv4_ioctl("nosuchif0"))
+
+    def test_probe_reports_unknown_on_read_error(self):
+        def boom(*a, **k):
+            raise net.ReadError("x")
+        orig = net.ipv4_addresses
+        net.ipv4_addresses = boom
+        try:
+            r = net.probe("eth0", checks={"carrier": lambda i: True})
+        finally:
+            net.ipv4_addresses = orig
+        self.assertEqual(r["state"], "unknown")
+
+
 class TestNet(unittest.TestCase):
     def runner(self, table):
         def r(args):

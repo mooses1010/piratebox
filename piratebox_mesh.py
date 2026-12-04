@@ -46,7 +46,9 @@ STATE_DIR = "/var/lib/piratebox-mesh"
 RUN_DIR = "/run/piratebox-mesh"
 BY_ID = "/dev/serial/by-id"
 # The ESP32-S3 hardware supervisor's USB bridge (piratebox_esp32_supervisor.py
-# KNOWN_BRIDGE_SERIAL). Never opened by this daemon, whatever is selected.
+# KNOWN_BRIDGE_SERIAL - equality is tested). Never opened by this daemon,
+# whatever is selected. Both daemons also open ports with an exclusive lock,
+# so neither can use a port the other holds.
 EXCLUDED_SERIALS = {"5CBB028993"}
 
 # USB IDs commonly found on mesh radios. A HINT for the operator only - many
@@ -66,6 +68,7 @@ MAX_DIRECT = 200
 MAX_NODES = 300
 MAX_TX = 300
 HEARTBEAT_S = 60
+DISCOVER_S = 3
 STATE_SAVE_S = 60
 
 
@@ -146,18 +149,23 @@ def discover(by_id=BY_ID, sys_root="/sys", excluded=EXCLUDED_SERIALS):
 class SerialTransport:
     def __init__(self, path):
         import serial  # pyserial (already installed); imported lazily so tests need no hardware
-        s = serial.Serial()
-        s.port = path
-        s.baudrate = 115200
-        s.timeout = 0.2
-        s.write_timeout = 2
-        s.exclusive = True
-        # Don't wiggle the auto-reset lines on ESP32 boards. (Linux still raises
-        # DTR briefly on open; boards built for Meshtastic/MeshCore expect this.)
-        s.dtr = False
-        s.rts = False
-        s.open()
-        self.s = s
+        import termios
+        # Same approach as the official Meshtastic Python library: clear HUPCL
+        # first so closing the port later does not drop DTR (which reboots many
+        # ESP32 boards), then open with DTR/RTS left at their defaults. Forcing
+        # them low after open would briefly produce DTR=0/RTS=1 - exactly the
+        # ESP32 auto-reset pattern - so they are deliberately not touched.
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+            try:
+                attrs = termios.tcgetattr(fd)
+                attrs[2] &= ~termios.HUPCL
+                termios.tcsetattr(fd, termios.TCSAFLUSH, attrs)
+            finally:
+                os.close(fd)
+        except (OSError, termios.error):
+            pass  # not fatal; pyserial will report a real problem below
+        self.s = serial.Serial(path, 115200, timeout=0.2, write_timeout=2, exclusive=True)
 
     def read(self):
         n = self.s.in_waiting
@@ -213,6 +221,7 @@ class Mesh:
         self.dirty = False
         self.last_save = self.now()
         self.devices = []
+        self.last_discover = 0.0
         self.inflight = {}  # radio ref -> outbox id
 
     # -- persistence
@@ -314,6 +323,11 @@ class Mesh:
         elif t == "channel":
             self.channels[str(ev["index"])] = {"index": ev["index"], "name": ev["name"], "role": ev["role"]}
         elif t == "ready":
+            if isinstance(self.adapter, proto.MeshCore) and "0" not in self.channels:
+                # MeshCore channel 0 is the public channel. Other channels are not
+                # listed (the only listing command returns channel secrets) - they
+                # appear below as soon as a message is heard on them.
+                self.channels["0"] = {"index": 0, "name": "Public", "role": "primary"}
             self.set_conn("connected", None, self.conn.get("device"))
         elif t == "rebooted":
             self.set_conn("connecting", "radio restarted itself")
@@ -335,6 +349,9 @@ class Mesh:
         elif t == "message" and ev.get("text"):
             m = {k: v for k, v in ev.items() if k != "type"}
             m["proto"] = self.identity.get("protocol")
+            ch = m.get("channel")
+            if m["scope"] == "channel" and isinstance(ch, int) and str(ch) not in self.channels:
+                self.channels[str(ch)] = {"index": ch, "name": f"Channel {ch}", "role": "observed"}
             key = "messages" if m["scope"] == "channel" else "direct"
             lst = self.state[key]
             if m.get("packet_id") and any(x.get("packet_id") == m["packet_id"] and x.get("from") == m.get("from") for x in lst[-50:]):
@@ -477,7 +494,9 @@ class Mesh:
     def tick(self):
         now = self.now()
         pol = self.policy()
-        self.devices = discover(self.by_id, self.sys_root)
+        if now - self.last_discover >= DISCOVER_S or not self.transport:
+            self.devices = discover(self.by_id, self.sys_root)
+            self.last_discover = now
         sel = self.selection()
         if not sel:
             if self.transport:

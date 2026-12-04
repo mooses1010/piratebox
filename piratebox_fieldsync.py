@@ -320,6 +320,11 @@ class Engine:
     def do_probe(self, deep=True):
         res = self.probe_fn(self.iface, trusted=self.state["trusted"], salt=self.state["salt"], deep=deep)
         prev = self.uplink.get("state")
+        if res.get("state") == "unknown" and self.uplink:
+            # Couldn't read interface state this time - that is not evidence the
+            # network changed. Keep the last known state; try again next probe.
+            self.log(f"probe could not read interface state ({res.get('read_error')}); keeping '{prev}'")
+            return self.uplink
         self.uplink = res
         now = self.now()
         if res.get("server_date"):
