@@ -1918,3 +1918,26 @@ excludes (nothing tracked there, so safe meanwhile).
   `sudo ./setup_piratebox_fieldsync.sh`, `sudo bash tools/update_progression.sh`
   (OLED FieldSync page + achievements).
 - Mesh validated only against simulated radios; no RF transmitted.
+
+## 2026-12-05 stabilisation session (software deployed; daemon installs pending)
+
+- `d9bf01c` merged + deployed + pushed: ESP32 supervisor fallback removed
+  (exact bridge only, exclusive open); mesh serial open made reset-safe,
+  exclusive, MeshCore channels; FieldSync probe reads /proc + ioctl (live
+  bug: `ip` exec stalled under SD I/O → false "no address" for 2 min);
+  units use best-effort IO prio 7. Regression: 0 failing suites.
+- Verified live: all repo-managed files in /usr/local/bin and units match
+  the repo except the three daemons fixed today (pending installs) and the
+  deploy script (new data/fieldsync, data/mesh excludes). Home trust
+  processed 15:40 and persistent (status trusted "Home", trust word
+  "trusted"). "Word from Shore" achievement unlocked 15:39:29. ESP32
+  supervisor, 5 DS18B20 + BH1750 + internal temp, RTC (detected, NTP
+  synced), UPS telemetry all fresh. throttled 0x0. Only OOM this boot: the
+  14:34 map fetch (no reboot).
+- Battery readiness: NOT ready. 4.14 V, +0.12 A as calibrated (0.05 Ω),
+  rising ~0.02 V/h. Integrated charge over covered samples = 1.07 Ah at
+  0.05 Ω vs 5.35 Ah at 0.01 Ω; a 3.60→4.14 V rise on a 2P 53G pack needs
+  several Ah, which favours 0.01 Ω (current likely ~5x higher than shown).
+  Evidence only - calibration unchanged.
+- Next physical tests: docs/FIELD-VALIDATION-PLAN.md §0 (installs), §1
+  (Ethernet), §2 (mesh radio, receive only).
