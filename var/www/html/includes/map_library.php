@@ -125,9 +125,11 @@ if (!function_exists('piratebox_maplib_catalog')) {
                 $hits[] = [0, $m];
                 continue;
             }
-            $head = piratebox_maplib_fold(implode(' ', [$m['title'] ?? '', $m['place'] ?? '', $m['country'] ?? '',
+            // search_head/search_body are pre-folded by tools/maplib/fetch.py;
+            // fold here only for catalogs written without them.
+            $head = $m['search_head'] ?? piratebox_maplib_fold(implode(' ', [$m['title'] ?? '', $m['place'] ?? '', $m['country'] ?? '',
                 $m['group'] ?? '', piratebox_maplib_kind_label((string) ($m['kind'] ?? '')), (string) ($m['year'] ?? '')]));
-            $body = piratebox_maplib_fold(implode(' ', [$m['description'] ?? '', $m['section'] ?? '', $m['author'] ?? '']));
+            $body = $m['search_body'] ?? piratebox_maplib_fold(implode(' ', [$m['description'] ?? '', $m['section'] ?? '', $m['author'] ?? '']));
             $score = 0;
             foreach ($words as $w) {
                 if (str_contains($head, $w)) {

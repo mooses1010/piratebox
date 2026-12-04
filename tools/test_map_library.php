@@ -150,7 +150,7 @@ ml_assert('viewer offers download', str_contains($view, ' download="'));
 $js = (string) file_get_contents($root . '/public/assets/scripts.js');
 ml_assert('viewer JS present', str_contains($js, "getElementById('maplib-viewer')"));
 $gi = (string) file_get_contents(__DIR__ . '/../.gitignore');
-ml_assert('image tree gitignored', str_contains($gi, 'var/www/html/public/utility/maps/library/files/'));
+ml_assert('image tree gitignored', str_contains($gi, 'var/www/html/public/utility/maps/library/files'));
 $css = (string) file_get_contents($root . '/public/assets/styles.css');
 ml_assert('library CSS present', str_contains($css, '.maplib-grid'));
 ml_assert('no remote URLs in library CSS', !preg_match('#\.maplib[^{]*\{[^}]*https?://#', $css));

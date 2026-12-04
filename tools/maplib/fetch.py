@@ -60,6 +60,20 @@ PCL_RIGHTS = ("Public domain per the PCL collection's own rights statement (most
               "U.S. Government works; copyrighted items are marked and were excluded).")
 
 
+KIND_LABELS = {  # keep in step with piratebox_maplib_kind_labels()
+    "political": "Political", "physical": "Physical / relief", "administrative": "Administrative",
+    "regional": "Regional", "city": "City", "thematic": "Thematic", "historical": "Historical",
+    "reference": "Reference", "time-zones": "Time zones", "ocean": "Ocean", "satellite": "Satellite",
+    "rivers": "Rivers", "lakes": "Lakes", "mountains": "Mountains",
+}
+
+
+def fold(s):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", s.lower())
+    return "".join(ch for ch in s if not unicodedata.combining(ch)).encode("ascii", "ignore").decode()
+
+
 def clean_text(t):
     t = re.sub(r"\(\s*[\d.]+\s*(K|KB|MB|M)\s*\)", "", t, flags=re.I)
     t = re.sub(r"\[?\s*(pdf|jpeg|jpg|gif) format\s*\]?", "", t, flags=re.I)
@@ -378,6 +392,13 @@ def main():
         rec.update({k: st["rec"][k] for k in file_keys if k in st["rec"]})
         if rec.get("description") == rec.get("title"):
             rec["description"] = ""
+        # Pre-folded search text (lowercase ASCII) so the PHP search does
+        # not have to transliterate thousands of entries per request.
+        rec["search_head"] = fold(" ".join(str(x) for x in (
+            rec.get("title"), rec.get("place"), rec.get("country"), rec.get("group"),
+            KIND_LABELS.get(rec.get("kind"), rec.get("kind")), rec.get("year")) if x))
+        rec["search_body"] = fold(" ".join(str(x) for x in (
+            rec.get("description"), rec.get("section"), rec.get("author")) if x))
         maps.append(rec)
     maps.sort(key=lambda r: (r["group"], r["place"], r["kind"], r["title"]))
     total = sum(r["bytes"] for r in maps) + sum(
