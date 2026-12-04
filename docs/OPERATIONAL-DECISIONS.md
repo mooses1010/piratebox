@@ -6,6 +6,29 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Low-battery shutdown validation: test-shutdown passed, enable deferred; ESP32 get_info retry (2026-12-04, ~00:05)
+
+**What:** ran `docs/POWER-UPS-DESIGN.md` §13a steps 3-4 with the
+operator (results: §13b).
+
+**Decisions:**
+- **Clean-shutdown evidence standard.** The journal is volatile on this
+  image, so "clean" rests on surviving artifacts: the event log, the
+  timesyncd clock stamp, the absence of ext4 journal replay, ext4
+  `errors_count`, and `fsck.fat`. A successful reboot alone was not
+  accepted as proof. Making the journal persistent would give a real
+  shutdown log, but it means more SD writes and a system-config change.
+  Not done; it's the operator's call.
+- **Battery observation stopped at 68 s, by the agreed rule** (approaching
+  the 3.50 V low warning), not run to 10 min. The pack is low (~12 %
+  loaded) despite reading ~45 % while charging.
+- **Autoshutdown not enabled.** It stays in `dry-run` until a charged
+  pack completes the 10-min observation and the operator confirms.
+- **ESP32 supervisor: retry `get_info` until a `hello`.** With battery
+  backup the ESP32 now outlives Pi reboots, so the single
+  request-at-connect is no longer enough (ESP32-SUPERVISOR-DESIGN.md §25).
+  It is a Pi-only change; firmware and protocol are unchanged.
+
 ## Low-battery graceful shutdown: implemented, deployed DISABLED (2026-12-03, ~23:50)
 
 **What:** a clean `systemctl poweroff` on sustained low battery voltage,

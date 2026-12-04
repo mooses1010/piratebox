@@ -991,3 +991,40 @@ triggers it. If it recurs without handling, run
 before anything else, then check the coin-cell voltage and seating.
 Don't clear any flag, and don't rewrite the RTC, before that evidence
 is captured.
+
+### 13a. Recurred on an ordinary power cycle without handling (2026-12-03, boot of 23:42:50 PST)
+
+The first cold power cycle since §13 was the UPS HAT (D) graceful-shutdown
+test (POWER-UPS-DESIGN.md §13b). The module and its wiring were **not
+handled**: the Pi halted at ~23:41:08, the HAT was switched off and on,
+and the box booted at 23:42:50, off for ~1.7 min. The warning came back:
+
+```
+[    12.368112] rtc-ds1307 1-0068: SET TIME!
+[    12.421664] rtc-ds1307 1-0068: setting system clock to 2026-12-04T07:43:03 UTC (1796370183)
+```
+
+**Time was kept.** NTP's first sync (uptime 42.80 s → 23:43:33.45) vs
+the RTC's value at uptime 12.42 s (23:43:03) differ by ~0.07 s over
+30.38 s, inside the RTC's 1 s resolution. If the oscillator had really
+stopped for the ~1.7 min off, the clock would have been that far behind.
+
+**Read-only diagnostic run** (`sudo tools/diagnose_rtc_ds3231.sh`,
+operator, 23:48:57). Output saved outside the repo at
+`~/rtc-diag-20261203.txt`:
+- The direct RTC read matched the system time.
+- `hwclock --vl-read` is unsupported by `rtc-ds1307`
+  ("Inappropriate ioctl for device"), so OSF can't be read that way.
+  The driver had already cleared it at probe anyway.
+- Overlay `i2c-rtc,ds3231`; I2C bus shows all five devices.
+- Nothing was written.
+
+**Conclusion so far:** handling is *not* required to trigger it. A plain
+Vcc loss latches OSF while timekeeping survives. That fits a VBAT path
+that briefly fails to hold the oscillator during the Vcc→VBAT
+switchover: a weak or high-resistance CR2032 or a marginal holder
+contact. (The module's charging path is already gone: R4 was removed,
+§8.) It is not proven. **Next (operator, physical):**
+measure the CR2032 voltage on the module and check its seating. Still
+don't clear flags or rewrite the RTC. Not an operational problem:
+time was correct at boot, and NTP is available on `eth0`.

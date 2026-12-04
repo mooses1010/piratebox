@@ -1708,3 +1708,35 @@ backs up to `~/piratebox-backups/ups-hat-d-pre-<timestamp>/` and
 `systemctl restart piratebox-oled`. Without `piratebox_ups_shutdown.py`,
 `piratebox_ups.py` publishes `autoshutdown.state = "error"` and acts on
 nothing.
+
+## Low-battery shutdown: real test-shutdown passed, on-battery check stopped early (2026-12-03/04)
+
+**State:** the root side is installed, mode **`dry-run`** (not enabled),
+and §13a steps 1-3 are done. Details: `docs/POWER-UPS-DESIGN.md` §13b.
+- **Test shutdown (23:41:04):** the real poweroff ran and recovery by
+  HAT off/on worked. Clean as far as retained evidence shows (the
+  journal is volatile, so it is not a log): no ext4 journal replay,
+  ext4 `errors_count` 0, `fsck.fat` clean, timesyncd clock saved at
+  23:41:08, nothing left pending.
+- **Post-reboot (boot 23:42:50):** all five I2C devices, UPS
+  `AVAILABLE`, `0x0`, no failed units, HTTP 45/45, ALFA AP up.
+- **On battery:** stopped after 68 s (23:49:24-23:50:32) at the 3.50 V
+  low-warning stop rule. The loaded voltage was 3.50-3.54 V, and the
+  homepage showed "~12 %" (vs "~45 %" while charging). The transition,
+  flow detection, dry-run `monitoring` and the reconnect back to
+  `armed` all behaved correctly. 480/480 samples `0x0` and UPS-ok.
+
+**Not ready to enable:** the pack must be charged and step 4 repeated
+for the full 10 min first.
+
+**Also found + fixed in code:** ESP32 identity stayed empty after a
+Pi-only reboot (ESP32-SUPERVISOR-DESIGN.md §25), so the supervisor now
+retries `get_info`. The fix is on `main` and **not yet installed**: it
+needs `sudo ./setup_piratebox_esp32_supervisor.sh`. RTC `SET TIME!`
+recurred without handling, time still correct
+(RTC-TIME-READINESS-DESIGN.md §13a). Next: coin-cell voltage.
+
+**Rollback:** unchanged from the previous entry
+(`sudo set_piratebox_ups_autoshutdown.sh disabled`). ESP32 daemon:
+reinstall from the previous commit (`301933d`), the only daemon file
+changed.

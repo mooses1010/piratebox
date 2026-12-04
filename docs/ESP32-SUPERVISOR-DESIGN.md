@@ -1411,3 +1411,36 @@ defect.** No calibration offset was added or considered further — see
 prepared for the operator to run when convenient, which will simply
 show up as a natural shift in the already-existing history graphs
 (§22) — no special logging was built for this one-time experiment.
+
+## 25. `get_info` retried until a `hello` arrives (2026-12-03)
+
+**Seen live:** after the UPS HAT (D) graceful-shutdown test
+(POWER-UPS-DESIGN.md §13b), the ESP32 stayed powered through the Pi's
+halt and power-off: `uptime_ms` continued from the 22:58 boot. The
+daemon connected at 23:43:08 and sent its single `get_info`. No `hello`
+came back, and nothing asked again. For the whole boot `fw`, `board`,
+`mac` and `caps` stayed empty, so `piratebox_hardware_health` showed
+`bh1750`/`temp_internal` as `NOT_INSTALLED` and the DS18B20 bus as
+`UNAVAILABLE` (0 ok / 5) while `sensors` frames, all five probes
+included, kept arriving fresh. Why that one request went unanswered
+isn't known: the port had only just opened. It doesn't matter for the
+fix.
+
+**Why it surfaced now:** before the UPS, a Pi power cycle usually
+power-cycled the ESP32 too, and its own boot-time `hello` covered a
+lost request. With battery backup, "Pi rebooted, ESP32 didn't" is the
+normal case.
+
+**Fix:** `get_info_due()` (pure, tested). From connect until a `hello`
+is received, `get_info` is sent every 5 s for the first 6 sends, then
+every 60 s. Reconnecting resets it, since `fresh_state()` clears
+`last_hello_monotonic`. Heartbeats and `sensors` don't count as a hello.
+The firmware already answers `get_info` (`protocol.cpp`), so there is no
+firmware change and no protocol change. Tests:
+`tools/test_esp32_supervisor_protocol.py` `GetInfoRetryTests`.
+
+**Deploy (operator, sudo):** `sudo ./setup_piratebox_esp32_supervisor.sh`
+reinstalls the daemon and restarts the service itself (line 55).
+The restart also recovers the current boot's missing identity. Verify with
+`python3 tools/diagnose_esp32_supervisor.py`: non-null `fw_version`,
+`capabilities` listed, sensors `AVAILABLE`, bus `5 ok / 5`.
