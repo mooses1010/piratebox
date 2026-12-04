@@ -1,14 +1,34 @@
 <?php
 declare(strict_types=1);
+
+// Homepage power indicator poll (2026-12-03): tiny JSON answer for
+// scripts.js, handled before the session/upload-scan work below so a
+// 30 s poll costs one status.json read. Same view function as the
+// server-rendered indicator - see includes/home_power.php.
+if (($_GET['fetch'] ?? null) === 'power') {
+    require_once __DIR__ . '/../includes/home_power.php';
+    $powerView = piratebox_get_home_power_view();
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode([
+        'state' => $powerView['state'],
+        'tone' => $powerView['tone'],
+        'html' => piratebox_home_power_inner_html($powerView),
+    ]);
+    exit;
+}
+
 session_start();
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/mode.php';
 require_once __DIR__ . '/../includes/metrics.php';
 require_once __DIR__ . '/../includes/i18n.php';
+require_once __DIR__ . '/../includes/home_power.php';
 
 $piratebox_mode = piratebox_get_mode();
 $connStats = piratebox_get_connection_stats();
+$powerView = piratebox_get_home_power_view();
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -83,12 +103,20 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
 <body>
     <?php require_once __DIR__ . '/../includes/navbar.php'; ?>
 
-    <?php if ($connStats !== null): ?>
-        <p class="conn-status-line muted" style="text-align:center;" title="Counts Wi-Fi association activity, not people or devices - a device that disconnects and reconnects (e.g. Wi-Fi sleep/wake) is counted again. See the Stats page for detail.">
-            <span class="<?= $connStats['current'] > 0 ? 'status-ok' : '' ?>">&#9679;</span>
-            <?= $connStats['current'] ?> connected &middot; <?= $connStats['last_24h'] ?> connection<?= $connStats['last_24h'] === 1 ? '' : 's' ?> in 24h
-        </p>
-    <?php endif; ?>
+    <!-- Homepage status line: connection activity + power indicator
+         (2026-12-03). One quiet, wrapping row - not a dashboard. The
+         power half is decided server-side (includes/home_power.php)
+         and refreshed every 30 s by scripts.js via ?fetch=power. -->
+    <div class="home-status-line">
+        <?php if ($connStats !== null): ?>
+            <span class="conn-status-line muted" title="Counts Wi-Fi association activity, not people or devices - a device that disconnects and reconnects (e.g. Wi-Fi sleep/wake) is counted again. See the Stats page for detail.">
+                <span class="<?= $connStats['current'] > 0 ? 'status-ok' : '' ?>">&#9679;</span>
+                <?= $connStats['current'] ?> connected &middot; <?= $connStats['last_24h'] ?> connection<?= $connStats['last_24h'] === 1 ? '' : 's' ?> in 24h
+            </span>
+        <?php endif; ?>
+        <span class="visually-hidden" id="power-status-announce" aria-live="polite"></span>
+        <a class="power-status power-tone-<?= htmlspecialchars($powerView['tone']) ?>" id="power-status" href="/utility/status/" data-power-state="<?= htmlspecialchars($powerView['state']) ?>" title="Power status - the battery percentage is an estimate. Details on the Stats page."><?= piratebox_home_power_inner_html($powerView) ?></a>
+    </div>
 
     <?php if ($piratebox_mode === PIRATEBOX_MODE_EMERGENCY): ?>
         <div class="hero hero-emergency">
