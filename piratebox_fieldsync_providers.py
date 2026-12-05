@@ -184,11 +184,19 @@ def safe_url(u):
     return u if urllib.parse.urlsplit(u).scheme in ("http", "https") and len(u) < 600 else None
 
 
+def _utc_if_naive(d):
+    # Feeds that omit a UTC offset (GDACS "2026-12-04T19:35:57", RFC 822
+    # "-0000") mean UTC. A naive datetime's .timestamp() would use the Pi's
+    # own zone and shift every event by the local offset (8 h in PST, so
+    # GDACS events looked like they happened "just now").
+    return d.replace(tzinfo=dt.timezone.utc) if d.tzinfo is None else d
+
+
 def ts_iso(s):
     if not s:
         return None
     try:
-        return int(dt.datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp())
+        return int(_utc_if_naive(dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))).timestamp())
     except ValueError:
         return None
 
@@ -197,7 +205,7 @@ def ts_rfc822(s):
     if not s:
         return None
     try:
-        return int(email.utils.parsedate_to_datetime(str(s)).timestamp())
+        return int(_utc_if_naive(email.utils.parsedate_to_datetime(str(s))).timestamp())
     except (TypeError, ValueError, IndexError):
         return ts_iso(s)
 

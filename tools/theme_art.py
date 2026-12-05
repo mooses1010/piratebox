@@ -298,49 +298,90 @@ def christmas_texture():
 
 
 def christmas_harbor():
-    # Bottom-of-screen harbour silhouette, 1200 x 170. Static.
+    # Bottom-of-screen harbour, 1200 x 200, static, in three depth layers:
+    # far mountains (faint), snowy hills with firs (mid), and the waterfront
+    # (cottages, lighthouse, schooner) with warm reflections on the water.
     random.seed(1225)
-    hills = "M0 120 " + " ".join(f"L{x} {100 - 18 * abs(((x / 300) % 2) - 1) + random.uniform(-4, 4):.0f}" for x in range(0, 1201, 60)) + " L1200 170 L0 170Z"
-    snowcap = "M0 118 " + " ".join(f"L{x} {98 - 18 * abs(((x / 300) % 2) - 1):.0f}" for x in range(0, 1201, 60)) + " L1200 104"
-    # lighthouse at x=1030
-    lh = ("<g transform='translate(1030 0)'>"
-          "<path d='M-14 140 L-9 72 L9 72 L14 140Z' fill='#0d2226'/>"
-          f"<path d='M-11 112 L11 112 L12 122 L-12 122Z M-9.6 90 L9.6 90 L10.4 98 L-10.4 98Z' fill='{CRAN}' fill-opacity='.8'/>"
-          "<rect x='-10' y='64' width='20' height='8' fill='#0d2226'/>"
-          f"<rect x='-6' y='54' width='12' height='10' fill='{GOLD}'/>"
-          "<path d='M-8 54 L0 46 L8 54Z' fill='#0d2226'/>"
-          f"<path d='M0 59 L-160 40 L-160 74Z' fill='url(#beam)'/>"
-          "</g>")
-    # schooner with a light-tree from masthead to bow/stern at x=300
-    lights = []
-    for side, (x0, y0) in (("l", (230, 132)), ("r", (380, 132))):
-        for k in range(1, 12):
-            t = k / 12
-            x = 300 + (x0 - 300) * t
-            y = 40 + (y0 - 40) * t
-            col = (GOLD, CRAN, "#7fd1a0", "#fff1c4")[(k + (side == "r")) % 4]
-            lights.append(f"<circle cx='{x:.1f}' cy='{y:.1f}' r='2.1' fill='{col}'/>")
-    ship = ("<g>"
-            "<path d='M222 132 Q300 150 390 132 L380 146 Q300 158 232 146Z' fill='#0d2226'/>"
-            "<path d='M300 132V36M336 132V58' stroke='#0d2226' stroke-width='3'/>"
-            "<path d='M230 132 L300 40 L380 132' fill='none' stroke='#0d2226' stroke-width='.8'/>"
-            f"<path d='M296 36 l4 -7 l4 7 l-7 -4.5 h6Z' fill='{GOLD}'/>"
-            + "".join(lights) + "</g>")
-    # small harbour houses with warm windows, snowy roofs
+    NAVY, MID, NEAR = "#0f2a30", "#0c2226", "#08181b"
+    out = [SVG + "viewBox='0 0 1200 200' preserveAspectRatio='xMidYMax slice'><defs>"
+           "<radialGradient id='g'><stop offset='0' stop-color='#ffd98a' stop-opacity='.9'/>"
+           "<stop offset='.35' stop-color='#ffc35c' stop-opacity='.35'/><stop offset='1' stop-color='#ffc35c' stop-opacity='0'/></radialGradient>"
+           "<linearGradient id='beam' x1='1' x2='0'><stop offset='0' stop-color='#ffe7a8' stop-opacity='.4'/>"
+           "<stop offset='1' stop-color='#ffe7a8' stop-opacity='0'/></linearGradient></defs>"]
+    # far mountains with snow caps
+    far = "M0 118 L90 78 L150 96 L240 52 L320 92 L400 70 L470 98 L560 60 L660 100 L760 66 L840 92 L930 58 L1020 96 L1100 74 L1200 98 L1200 200 L0 200Z"
+    out.append(f"<path d='{far}' fill='{NAVY}' opacity='.55'/>")
+    caps = "M222 60 L240 52 L258 61 L248 64 L240 59 L232 65Z M544 68 L560 60 L577 69 L566 71 L560 67 L552 72Z M914 66 L930 58 L947 67 L936 70 L930 65 L922 71Z"
+    out.append(f"<path d='{caps}' fill='{IVORY}' opacity='.45'/>")
+    # mid hills with snow line and small firs
+    mid = "M0 140 C120 118 220 132 330 124 S560 112 680 126 S900 116 1010 128 S1150 120 1200 126 L1200 200 L0 200Z"
+    out.append(f"<path d='{mid}' fill='{MID}'/>")
+    out.append("<path d='M0 140 C120 118 220 132 330 124 S560 112 680 126 S900 116 1010 128 S1150 120 1200 126' fill='none' "
+               f"stroke='{IVORY}' stroke-opacity='.5' stroke-width='2.5'/>")
+    firs = ""
+    for x in list(range(30, 200, 26)) + list(range(820, 960, 24)) + list(range(1110, 1190, 22)):
+        y = 132 + random.uniform(-6, 4); hgt = random.uniform(14, 22)
+        firs += (f"<path d='M{x} {y - hgt:.0f} L{x + 7} {y:.0f} L{x - 7} {y:.0f}Z' fill='#0a2a22'/>"
+                 f"<path d='M{x} {y - hgt:.0f} L{x + 3} {y - hgt + 6:.0f} L{x - 3} {y - hgt + 6:.0f}Z' fill='{IVORY}' fill-opacity='.7'/>")
+    out.append(firs)
+    # waterline + water
+    out.append(f"<rect y='160' width='1200' height='40' fill='{NEAR}'/>")
+    # cottages: walls, thick snowy roofs, chimneys, glowing windows + reflections
     houses = ""
-    for i, x in enumerate((560, 600, 646, 700, 744)):
-        h = 22 + (i % 3) * 6
-        houses += (f"<rect x='{x}' y='{140 - h}' width='34' height='{h}' fill='#0e2629'/>"
-                   f"<path d='M{x - 3} {140 - h} L{x + 17} {124 - h} L{x + 37} {140 - h}Z' fill='#132f33'/>"
-                   f"<path d='M{x - 3} {140 - h} L{x + 17} {124 - h} L{x + 37} {140 - h}' fill='none' stroke='{IVORY}' stroke-opacity='.7' stroke-width='2'/>"
-                   f"<rect x='{x + 7}' y='{146 - h}' width='6' height='7' fill='{GOLD}' fill-opacity='.85'/>"
-                   f"<rect x='{x + 21}' y='{146 - h}' width='6' height='7' fill='{GOLD}' fill-opacity='.6'/>")
-    water = "".join(f"<path d='M{x} {154 + (x % 7)} h{18 + x % 13}' stroke='{GOLD}' stroke-opacity='.22' stroke-width='1.2'/>" for x in range(20, 1200, 47))
-    return (SVG + "viewBox='0 0 1200 170' preserveAspectRatio='xMidYMax slice'><defs>"
-            f"<linearGradient id='beam' x1='1' x2='0'><stop offset='0' stop-color='#ffe7a8' stop-opacity='.45'/><stop offset='1' stop-color='#ffe7a8' stop-opacity='0'/></linearGradient></defs>"
-            f"<path d='{hills}' fill='#0f2a2c'/>"
-            f"<path d='{snowcap}' fill='none' stroke='{IVORY}' stroke-opacity='.35' stroke-width='3'/>"
-            f"<rect y='140' width='1200' height='30' fill='#081517'/>{water}{houses}{ship}{lh}</svg>")
+    for i, x in enumerate((520, 566, 618, 668, 712, 760)):
+        hgt = 20 + (i % 3) * 7; w = 36; top = 160 - hgt
+        houses += (f"<rect x='{x}' y='{top}' width='{w}' height='{hgt}' fill='#123236'/>"
+                   f"<rect x='{x + w - 10}' y='{top - 16}' width='5' height='10' fill='#123236'/>"
+                   f"<path d='M{x - 4} {top + 1} L{x + w / 2} {top - 15} L{x + w + 4} {top + 1}Z' fill='#16393d'/>"
+                   f"<path d='M{x - 5} {top + 2} L{x + w / 2} {top - 16} L{x + w + 5} {top + 2} L{x + w + 2} {top - 2} L{x + w / 2} {top - 12} L{x - 2} {top - 2}Z' fill='{IVORY}' fill-opacity='.85'/>"
+                   f"<circle cx='{x + 10}' cy='{top + 10}' r='10' fill='url(#g)'/>"
+                   f"<rect x='{x + 6}' y='{top + 6}' width='8' height='8' fill='#ffd27a'/>"
+                   f"<path d='M{x + 10} {top + 6}v8M{x + 6} {top + 10}h8' stroke='#5a3a14' stroke-width='1'/>"
+                   + (f"<rect x='{x + 22}' y='{top + 6}' width='7' height='8' fill='#ffd27a' fill-opacity='.75'/>" if i % 2 == 0 else
+                      f"<rect x='{x + 21}' y='{top + hgt - 12}' width='8' height='12' fill='#b3203a' fill-opacity='.8'/>")
+                   + f"<path d='M{x + 10} 166 v{6 + i % 3}' stroke='#ffd27a' stroke-opacity='.35' stroke-width='3'/>")
+    out.append(houses)
+    # lighthouse on a rocky point at x=1040
+    lh = ("<g transform='translate(1040 0)'>"
+          f"<path d='M-34 162 Q-20 148 0 150 Q24 148 36 162Z' fill='{MID}'/>"
+          "<circle cx='0' cy='66' r='40' fill='url(#g)' opacity='.7'/>"
+          "<path d='M0 66 L-190 46 L-190 86Z' fill='url(#beam)'/>"
+          "<path d='M-13 152 L-8 80 L8 80 L13 152Z' fill='#e9e2d0'/>"
+          f"<path d='M-11.5 132 L11.5 132 L12.3 144 L-12.3 144Z M-10 104 L10 104 L10.8 116 L-10.8 116Z M-8.5 80 L8.5 80 L9.2 90 L-9.2 90Z' fill='{CRAN}'/>"
+          "<rect x='-12' y='76' width='24' height='4' fill='#1d3438'/>"
+          "<rect x='-7' y='62' width='14' height='14' fill='#ffd98a'/>"
+          "<path d='M-7 62v14M0 62v14M7 62v14' stroke='#1d3438' stroke-width='1.2'/>"
+          "<path d='M-10 62 L0 51 L10 62Z' fill='#1d3438'/><circle cx='0' cy='49' r='2' fill='#1d3438'/>"
+          "<path d='M0 166 v22' stroke='#ffd98a' stroke-opacity='.4' stroke-width='5'/>"
+          "</g>")
+    out.append(lh)
+    # schooner at x=300: hull, two masts, bowsprit, rigging, tree of lights
+    cols = (GOLD, CRAN, "#7fd1a0", "#fff1c4")
+    lights = []
+    for side, (x0, y0) in (("l", (226, 152)), ("r", (372, 152))):
+        for k in range(1, 13):
+            t = k / 13
+            x = 300 + (x0 - 300) * t; y = 52 + (y0 - 52) * t
+            c = cols[(k + (side == "r")) % 4]
+            lights.append(f"<circle cx='{x:.1f}' cy='{y:.1f}' r='2.2' fill='{c}'/>")
+            if k % 3 == 0:
+                lights.append(f"<path d='M{x:.0f} {340 - y:.0f}v4' stroke='{c}' stroke-opacity='.3' stroke-width='2'/>")
+    ship = ("<g>"
+            "<path d='M214 150 L392 150 L380 166 Q300 172 226 166Z' fill='#0b1d20'/>"
+            f"<path d='M218 150 L388 150' stroke='{GOLD}' stroke-opacity='.6' stroke-width='1.5'/>"
+            "<path d='M392 150 L430 132' stroke='#0b1d20' stroke-width='2.5'/>"
+            "<path d='M300 150V48M342 150V70' stroke='#0b1d20' stroke-width='3'/>"
+            "<path d='M300 60H330M342 82H364' stroke='#0b1d20' stroke-width='2'/>"
+            "<path d='M300 52 L226 152 M300 52 L372 152 M342 70 L430 132' fill='none' stroke='#0b1d20' stroke-width='.9'/>"
+            "<rect x='250' y='140' width='18' height='10' fill='#0b1d20'/><rect x='254' y='143' width='5' height='4' fill='#ffd27a'/>"
+            f"<path d='M300 41 l3 6 6 .5 -4.6 4 1.4 6.2 -5.8 -3.2 -5.8 3.2 1.4 -6.2 -4.6 -4 6 -.5Z' fill='{GOLD}'/>"
+            "<circle cx='300' cy='47' r='12' fill='url(#g)' opacity='.6'/>"
+            + "".join(lights) + "</g>")
+    out.append(ship)
+    # gentle water glints
+    out.append("".join(f"<path d='M{x} {176 + (x * 7) % 17} h{14 + x % 11}' stroke='{GOLD}' stroke-opacity='.18' stroke-width='1.2'/>" for x in range(18, 1200, 53)))
+    out.append("</svg>")
+    return "".join(out)
 
 
 def christmas_snow():
@@ -374,6 +415,8 @@ def christmas_garland():
     return (SVG + "viewBox='0 0 220 90'>"
             f"<g stroke='{PINE}' stroke-width='2.2' stroke-linecap='round'>{''.join(needles)}</g>"
             f"<g stroke='#2d7d5e' stroke-width='1.2' stroke-linecap='round' opacity='.8'>{''.join(needles[::3])}</g>"
+            "<g fill='#f7f0e1' fill-opacity='.75'><circle cx='198' cy='16' r='2.2'/><circle cx='160' cy='38' r='1.8'/><circle cx='132' cy='47' r='2.4'/><circle cx='104' cy='50' r='1.7'/><circle cx='78' cy='44' r='2.1'/><circle cx='44' cy='30' r='1.8'/></g>"
+            "<g fill='#6b4423'><ellipse cx='138' cy='60' rx='3.2' ry='5' transform='rotate(-20 138 60)'/><ellipse cx='82' cy='57' rx='3' ry='4.6' transform='rotate(15 82 57)'/></g>"
             f"{orn}{bow}</svg>")
 
 

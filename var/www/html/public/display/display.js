@@ -118,6 +118,9 @@
     function fmtDate(ts, opts) { return fmtTime(ts, opts || { weekday: 'long', month: 'long', day: 'numeric', hour: undefined, minute: undefined }); }
     function ago(ts) {
         if (!ts) return 'never';
+        // A time well ahead of the PirateBox clock is a source or clock error -
+        // never present it as "just now".
+        if (ts - now() > 600) return 'time not certain';
         var s = Math.max(0, Math.round(now() - ts));
         if (s < 60) return 'just now';
         if (s < 3600) return Math.round(s / 60) + ' min ago';
@@ -547,15 +550,20 @@
             add(range, span);
             add(col, add(el('div', 'ld-fc-temps'), el('b', 'ld-fc-hi', tHi !== null ? tHi + '°' : '—'), el('span', 'ld-fc-lo', tLo !== null ? tLo + '°' : '')), range);
             [['day', c.day], ['night', c.night]].forEach(function (x) {
-                var p = x[1];
-                if (!p) return;
-                var popTxt = p.pop === null || p.pop === undefined ? '☂ n/a' : '☂ ' + p.pop + '%';
+                var p = x[1], night = x[0] === 'night';
+                if (!p) {
+                    // Partial day: tonight only (daytime already over) or the
+                    // last day (night not issued yet). Say so, don't leave a hole.
+                    add(col, el('div', 'ld-fc-part ld-fc-' + x[0] + ' ld-fc-missing', night ? 'Night forecast not issued yet' : (i === 0 ? 'Daytime has ended' : 'No daytime period')));
+                    return;
+                }
+                var na = p.pop === null || p.pop === undefined;
                 add(col, add(el('div', 'ld-fc-part ld-fc-' + x[0]),
-                    add(el('div', 'ld-fc-part-top'), icon(wxIcon(p.short, x[0] === 'day'), 'ld-fc-ico'),
-                        add(el('div', 'ld-fc-part-txt'), el('span', 'ld-fc-when', x[0] === 'day' ? 'Day' : 'Night'),
-                            el('b', 'ld-fc-ptemp', p.temp !== null ? tempF(p.temp, p.unit) + '°' : ''))),
+                    add(el('div', 'ld-fc-part-head'), el('span', 'ld-fc-when', night ? '☾ Night' : '☀ Day'),
+                        el('b', 'ld-fc-ptemp' + (night ? ' ld-fc-ptemp-lo' : ''), p.temp !== null ? tempF(p.temp, p.unit) + '°' : '—')),
+                    icon(wxIcon(p.short, !night), 'ld-fc-ico'),
                     el('span', 'ld-fc-short', p.short || ''),
-                    add(el('div', 'ld-fc-popline'), el('span', 'ld-fc-pop-label' + (p.pop === null || p.pop === undefined ? ' ld-na' : ''), popTxt), bar((p.pop || 0) / 100, 'ld-bar-rain')),
+                    add(el('div', 'ld-fc-popline'), el('span', 'ld-fc-pop-label' + (na ? ' ld-na' : ''), na ? '☂ n/a' : '☂ ' + p.pop + '%'), bar((p.pop || 0) / 100, 'ld-bar-rain')),
                     p.wind ? el('span', 'ld-fc-wind', '≋ ' + windText(p.wind)) : null));
             });
             add(row, col);
@@ -605,12 +613,15 @@
         var sev = (x.severity || 'Unknown').toLowerCase();
         var c = el('article', 'ld-alert ld-sev-' + sev + (x.status === 'unknown' ? ' ld-alert-unknown' : ''));
         add(c, add(el('div', 'ld-alert-top'), el('span', 'ld-alert-sev', x.severity || 'Alert'), x.urgency ? el('span', 'ld-alert-urg', x.urgency) : null,
-            el('span', 'ld-alert-scope', x.scope === 'local' ? 'LOCAL' : 'STATEWIDE'), x.msg_type && x.msg_type !== 'Alert' ? el('span', 'ld-alert-urg', x.msg_type) : null));
+            // 'state' = from the state-wide feed but not this county's zones -
+            // it does NOT mean the whole state is affected; the area line says where.
+            el('span', 'ld-alert-scope ld-scope-' + (x.scope === 'local' ? 'local' : 'state'), scopeLabel(x)), x.msg_type && x.msg_type !== 'Alert' ? el('span', 'ld-alert-urg', x.msg_type) : null));
         add(c, el('h2', 'ld-alert-event', x.event || x.title || 'Official alert'));
         if (x.area) {
             // NWS lists affected zones separated by ";" - long lists get summarised.
             var areas = x.area.split(/\s*;\s*/).filter(Boolean);
-            add(c, el('p', 'ld-alert-area', areas.length > 5 ? areas.slice(0, 5).join(' · ') + ' and ' + (areas.length - 5) + ' more areas' : areas.join(' · ')));
+            add(c, add(el('p', 'ld-alert-area'), el('span', 'ld-alert-area-k', 'Affected area: '),
+                document.createTextNode(areas.length > 5 ? areas.slice(0, 5).join(' · ') + ' and ' + (areas.length - 5) + ' more areas' : areas.join(' · '))));
         }
         add(c, el('p', 'ld-alert-when', x.status === 'unknown' ? 'Cannot confirm whether still in effect (clock unverified)'
             : (x.expires ? 'In effect until ' + fmtTime(x.expires, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' ' + zoneLabel() : 'No end time given')));
@@ -623,6 +634,11 @@
         if (x.description || x.instruction) add(c, add(body, inner));
         add(c, el('p', 'ld-alert-src', (x.sender || 'National Weather Service') + (x.published ? ' · issued ' + fmtTime(x.published, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' (' + ago(x.published) + ')' : '') + ' · full text also on the Situation Room page'));
         return c;
+    }
+    function scopeLabel(x) {
+        var L = (data.meta && data.meta.location) || {};
+        if (x.scope === 'local') return 'THIS AREA' + (L.county ? ' · ' + String(L.county).toUpperCase() : '');
+        return 'ELSEWHERE IN ' + String(L.subdivision || 'THE STATE').toUpperCase();
     }
     // NWS products mark their parts as "* WHAT...", "* WHERE...", "* WHEN...",
     // "* IMPACTS...". When (and only when) that pattern is present, show the
@@ -667,7 +683,7 @@
             w.quakes.items.slice(0, 4).forEach(function (x, i) {
                 add(ul, add(el('li', 'ld-li'), el('span', 'ld-mag ld-mag-' + (x.mag >= 6 ? 'hi' : x.mag >= 4.5 ? 'mid' : 'lo'), x.mag !== null ? x.mag.toFixed(1) : '?'),
                     add(el('span', 'ld-li-main'), el('b', null, (i < 3 ? (i + 1) + '. ' : '') + (x.place || 'Unknown location')),
-                        el('small', null, ago(x.published) + (x.depth_km !== null ? ' · ' + dist(x.depth_km) + ' deep' : '') + (x.dist_km !== null && x.dist_km < 1500 ? ' · ' + dist(x.dist_km) + ' away' : '') + (x.tsunami ? ' · tsunami flag' : '')))));
+                        el('small', null, (x.published ? fmtTime(x.published, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' · ' : '') + ago(x.published) + (x.depth_km !== null ? ' · ' + dist(x.depth_km) + ' deep' : '') + (x.dist_km !== null && x.dist_km < 1500 ? ' · ' + dist(x.dist_km) + ' away' : '') + (x.tsunami ? ' · tsunami flag' : '')))));
             });
             add(q, el('p', 'ld-kicker', w.quakes.count + ' recorded at M2.5+ · numbers match the map'), ul);
         } else add(q, empty(w.quakes.available ? 'No earthquakes M2.5+ in the downloaded day' : 'Not downloaded yet', null, 'ld-empty-sm'));
@@ -786,7 +802,8 @@
     // Regional Watch -------------------------------------------------------
     // A map of the home region from the bundled basemap plus nearby hazards
     // FieldSync already caches, then official alerts split by how close
-    // they are: LOCAL (this county's zones), STATEWIDE, and REGION hazards.
+    // they are: LOCAL (this county's zones), ELSEWHERE IN THE STATE (state feed,
+    // not this county - not the whole state), and REGION hazards.
     R.regional = function () {
         var s = screenShell('regional');
         loadBasemap();
@@ -798,7 +815,7 @@
         var lp = panel('Local · ' + (L.county || L.city || 'this area'), 'ld-rg-local');
         if (local.length) local.slice(0, 2).forEach(function (a) { add(lp, rgAlert(a)); });
         else add(lp, el('p', 'ld-rg-none', data.alerts.any_data ? 'No active official alerts for this area in the downloaded information.' : 'No alert information downloaded — this does not mean there are none.'));
-        var sp = panel('Statewide · ' + (L.subdivision || 'state'), 'ld-rg-state');
+        var sp = panel('Elsewhere in ' + (L.subdivision || 'the state'), 'ld-rg-state');
         if (state.length) {
             state.slice(0, 3).forEach(function (a) { add(sp, rgAlert(a)); });
             if (state.length > 3) add(sp, el('p', 'ld-note', '+' + (state.length - 3) + ' more on Emergency Watch'));
@@ -861,49 +878,84 @@
         var ringsKm = imperial() ? [80.5, 160.9, 321.9] : [50, 100, 200];
         var ringLbl = imperial() ? ['50 mi', '100 mi', '200 mi'] : ['50 km', '100 km', '200 km'];
         var h = P(L.lon, L.lat);
-        // Label placement: boxes already taken (svg units). Home goes first so
-        // it always wins; ring labels next; then cities by population, each
-        // trying right / left / above / below and dropped if all collide.
+        // Label placement (generic, no place-specific exceptions):
+        //  1. the home label picks the side that covers the fewest important
+        //     nearby cities (pop >= 300k or capitals) and always wins;
+        //  2. ring labels go to the south-east, else south-west / north-east;
+        //  3. cities in population order try four adjacent positions; an
+        //     important city that cannot be labelled in place gets an offset
+        //     label with a thin leader line, searched outward in 8 directions,
+        //     preferring directions pointing away from home;
+        //  4. anything still colliding is left out rather than overlapped.
         var taken = [];
-        var hit = function (b) { for (var i = 0; i < taken.length; i++) { var t = taken[i]; if (b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]) return true; } return false; };
+        var overlaps = function (b, t) { return b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]; };
+        var hit = function (b) { for (var i = 0; i < taken.length; i++) if (overlaps(b, taken[i])) return true; return false; };
         var inView = function (b) { return b[0] > cx - vw / 2 + 4 && b[2] < cx + vw / 2 - 4 && b[1] > cy - vh / 2 + 4 && b[3] < cy + vh / 2 - 4; };
-        var homeName = L.city || 'PirateBox', hf = 22;
-        var hb = [h[0] - 14, h[1] - 14, h[0] + 18 + homeName.length * hf * 0.6, h[1] + 34];
-        taken.push(hb);
+        var lblBox = function (x, y, anchor, w, fs) { var x0 = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2; return [x0 - 2, y - fs, x0 + w + 2, y + 4]; };
+        var important = function (pl) { return pl[3] >= 300000 || pl[4]; };
+        var cities = !inside ? [] : R0.places.map(function (pl) { return { pl: pl, q: P(pl[1], pl[2]) }; }).filter(function (c) {
+            return Math.abs(c.q[0] - cx) < vw / 2 - 10 && Math.abs(c.q[1] - cy) < vh / 2 - 10 &&
+                Math.hypot(c.q[0] - h[0], c.q[1] - h[1]) > 9;   // a city under the home marker is home
+        });
+        var homeName = L.city || 'PirateBox', hf = 22, hw = homeName.length * hf * 0.6;
+        var homeCands = [[h[0] + 16, h[1] + 8, 'start'], [h[0] - 16, h[1] + 8, 'end'], [h[0], h[1] + 36, 'middle'], [h[0], h[1] - 18, 'middle']];
+        var homeAt = homeCands[0], best = 1e9;
+        homeCands.forEach(function (hc, i) {
+            var b = lblBox(hc[0], hc[1], hc[2], hw, hf), cost = i * 0.1;   // slight preference for the usual order
+            if (!inView(b)) cost += 100;
+            cities.forEach(function (c) { if (important(c.pl) && overlaps(b, [c.q[0] - 10, c.q[1] - 10, c.q[0] + 10, c.q[1] + 10])) cost += 10; });
+            if (cost < best) { best = cost; homeAt = hc; }
+        });
+        taken.push([h[0] - 11, h[1] - 11, h[0] + 11, h[1] + 11], lblBox(homeAt[0], homeAt[1], homeAt[2], hw, hf));
         ringsKm.forEach(function (km, i) {
             var r = km / 111.2 * 100;
             add(svg, svgEl('circle', { cx: h[0], cy: h[1], r: r, class: 'ld-rg-ring', 'vector-effect': 'non-scaling-stroke' }));
-            // South-east of each ring: away from the home label and usually from the city cluster.
-            var lx = h[0] + r * 0.72, ly = h[1] + r * 0.72;
-            var b = [lx, ly - 13, lx + ringLbl[i].length * 8.5, ly + 3];
-            if (inView(b)) { taken.push(b); add(svg, svgText(lx, ly, ringLbl[i], 'ld-rg-ring-lbl')); }
+            var fs = 17, w = ringLbl[i].length * fs * 0.55;
+            var spots = [[0.72, 0.72], [-0.72, 0.72], [0.72, -0.72]];
+            for (var j = 0; j < spots.length; j++) {
+                var lx = h[0] + r * spots[j][0], ly = h[1] + r * spots[j][1] + fs * 0.35;
+                var b = lblBox(lx, ly, 'middle', w, fs);
+                if (inView(b) && !hit(b)) { taken.push(b); var rt = svgText(lx, ly, ringLbl[i], 'ld-rg-ring-lbl'); rt.setAttribute('text-anchor', 'middle'); add(svg, rt); break; }
+            }
         });
-        if (inside) {
-            var shown = 0;
-            R0.places.forEach(function (pl) {
-                if (shown >= 16) return;
-                var q = P(pl[1], pl[2]);
-                if (Math.abs(q[0] - cx) > vw / 2 - 10 || Math.abs(q[1] - cy) > vh / 2 - 10) return;
-                if (Math.abs(pl[1] - L.lon) < 0.12 && Math.abs(pl[2] - L.lat) < 0.12) return;   // the home label covers it
-                var big = pl[3] > 500000, fs = big ? 18 : 15, w = pl[0].length * fs * 0.58;
-                var dot = [q[0] - 6, q[1] - 6, q[0] + 6, q[1] + 6];
-                if (hit(dot)) return;   // a city right on top of home or another dot: skip it
-                var cands = [[q[0] + 10, q[1] + fs * 0.35, 'start'], [q[0] - 10, q[1] + fs * 0.35, 'end'], [q[0], q[1] - 10, 'middle'], [q[0], q[1] + fs + 6, 'middle']];
-                for (var c = 0; c < cands.length; c++) {
-                    var x0 = cands[c][2] === 'start' ? cands[c][0] : cands[c][2] === 'end' ? cands[c][0] - w : cands[c][0] - w / 2;
-                    var b = [x0 - 2, cands[c][1] - fs, x0 + w + 2, cands[c][1] + 4];
-                    if (!hit(b) && inView(b)) {
-                        taken.push(b, dot);
-                        shown++;
-                        add(svg, svgEl('circle', { cx: q[0], cy: q[1], r: pl[4] ? 7 : 5, class: 'ld-rg-place' + (pl[4] ? ' ld-rg-cap' : '') }));
-                        var tx = svgText(cands[c][0], cands[c][1], pl[0], 'ld-rg-place-lbl' + (big ? ' ld-rg-big' : ''));
-                        tx.setAttribute('text-anchor', cands[c][2]);
-                        add(svg, tx);
-                        return;
-                    }
-                }
+        var shown = 0, dirs = [[1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1], [1, 1]];
+        cities.forEach(function (c) {
+            if (shown >= 16) return;
+            var pl = c.pl, q = c.q, imp = important(pl);
+            var big = pl[3] > 500000, fs = big ? 18 : 15, w = pl[0].length * fs * 0.58;
+            var dot = [q[0] - 6, q[1] - 6, q[0] + 6, q[1] + 6];
+            if (hit(dot) && !imp) return;
+            var place = null;
+            [[q[0] + 10, q[1] + fs * 0.35, 'start'], [q[0] - 10, q[1] + fs * 0.35, 'end'], [q[0], q[1] - 10, 'middle'], [q[0], q[1] + fs + 6, 'middle']].some(function (cd) {
+                var b = lblBox(cd[0], cd[1], cd[2], w, fs);
+                if (!hit(b) && inView(b)) { place = { x: cd[0], y: cd[1], a: cd[2], b: b, lead: false }; return true; }
+                return false;
             });
-        }
+            if (!place && imp) {
+                var away = [q[0] - h[0], q[1] - h[1]];
+                var order = dirs.slice().sort(function (d1, d2) {
+                    return (d2[0] * away[0] + d2[1] * away[1]) / Math.hypot(d2[0], d2[1]) - (d1[0] * away[0] + d1[1] * away[1]) / Math.hypot(d1[0], d1[1]);
+                });
+                [3, 4.5, 6].some(function (m) {
+                    return order.some(function (d) {
+                        var n = Math.hypot(d[0], d[1]), D = fs * m;
+                        var x = q[0] + d[0] / n * D, y = q[1] + d[1] / n * D + fs * 0.35;
+                        var a = d[0] > 0.3 ? 'start' : d[0] < -0.3 ? 'end' : 'middle';
+                        var b = lblBox(x, y, a, w, fs);
+                        if (!hit(b) && inView(b)) { place = { x: x, y: y, a: a, b: b, lead: true, ex: q[0] + d[0] / n * (D - 4), ey: q[1] + d[1] / n * (D - 4) }; return true; }
+                        return false;
+                    });
+                });
+            }
+            if (!place) return;
+            shown++;
+            taken.push(place.b, dot);
+            if (place.lead) add(svg, svgEl('line', { x1: q[0], y1: q[1], x2: place.ex, y2: place.ey, class: 'ld-rg-leader', 'vector-effect': 'non-scaling-stroke' }));
+            add(svg, svgEl('circle', { cx: q[0], cy: q[1], r: pl[4] ? 7 : 5, class: 'ld-rg-place' + (pl[4] ? ' ld-rg-cap' : '') }));
+            var tx = svgText(place.x, place.y, pl[0], 'ld-rg-place-lbl' + (big ? ' ld-rg-big' : ''));
+            tx.setAttribute('text-anchor', place.a);
+            add(svg, tx);
+        });
         rg.fires.items.slice().reverse().forEach(function (f) {
             if (f.lat === null || f.lon === null) return;
             var q = P(f.lon, f.lat), r = clamp(6 + Math.sqrt(f.acres || 0) / 40, 7, 26);
@@ -920,7 +972,7 @@
         });
         add(svg, svgEl('circle', { cx: h[0], cy: h[1], r: 26, class: 'ld-pt-home-ring' }));
         add(svg, svgEl('circle', { cx: h[0], cy: h[1], r: 9, class: 'ld-pt-home' }));
-        add(svg, svgText(h[0] + 16, h[1] + 28, homeName, 'ld-rg-home-lbl'));
+        var hl = svgText(homeAt[0], homeAt[1], homeName, 'ld-rg-home-lbl'); hl.setAttribute('text-anchor', homeAt[2]); add(svg, hl);
         add(wrap, svg, add(el('figcaption', 'ld-plot-legend'), el('span', 'ld-lg ld-lg-h', L.city || 'PirateBox'), el('span', 'ld-lg ld-lg-fa', 'active wildfire'), el('span', 'ld-lg ld-lg-fc', 'contained / quiet'), el('span', 'ld-lg ld-lg-q', 'earthquake'),
             el('span', 'ld-map-credit', basemap ? 'Natural Earth (public domain)' + (inside ? '' : ' · outside the bundled regional detail') : 'loading map…')));
         return wrap;
@@ -1115,13 +1167,21 @@
         var ach = panel('Achievements', 'ld-cap-ach');
         var got = c.achievements.filter(function (a) { return a.unlocked_at; }).length;
         add(ach, el('p', 'ld-kicker', got + ' of ' + c.achievements.length + ' earned'));
-        var grid = el('ul', 'ld-ach');
-        c.achievements.slice().sort(function (a, b) { return (b.unlocked_at || 0) - (a.unlocked_at || 0); }).slice(0, 12).forEach(function (a) {
+        // Every earned achievement is shown (newest first); locked ones fill
+        // the remaining room. Anything left out is counted, never silently dropped.
+        var CAP = 18;
+        var earned = c.achievements.filter(function (a) { return a.unlocked_at; }).sort(function (a, b) { return b.unlocked_at - a.unlocked_at; });
+        var locked = c.achievements.filter(function (a) { return !a.unlocked_at; });
+        var list = earned.slice(0, CAP).concat(locked.slice(0, Math.max(0, CAP - earned.length)));
+        var grid = el('ul', 'ld-ach' + (list.length > 10 ? ' ld-ach-dense' : ''));
+        list.forEach(function (a) {
             var li = add(el('li', a.unlocked_at ? 'ld-ach-on' : 'ld-ach-off'), el('span', 'ld-ach-medal', a.unlocked_at ? '★' : '☆'), add(el('span', 'ld-li-main'), el('b', null, a.name), el('small', null, a.unlocked_at ? 'earned ' + fmtTime(a.unlocked_at, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }) : a.description)));
             li.title = a.description || '';
             add(grid, li);
         });
         add(ach, grid);
+        var hidden = c.achievements.length - list.length;
+        if (hidden > 0) add(ach, el('p', 'ld-note', '+ ' + hidden + ' more ' + (earned.length > CAP ? 'achievements' : 'still to earn') + ' not shown here · all on the Captain\'s Log page'));
         var log = panel('Ship\'s log', 'ld-cap-log');
         var ol = el('ol', 'ld-timeline');
         c.history.slice(0, 6).forEach(function (h) { add(ol, add(el('li', 'ld-tl-' + (h.kind || 'x')), el('small', null, h.ts ? fmtTime(h.ts, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }) : ''), el('b', null, h.label || ''))); });
@@ -1132,8 +1192,7 @@
         if (st.boots_observed !== undefined) add(stats, stat('Voyages', String(st.boots_observed), 'power-ups'));
         if (st.rare_events_witnessed !== undefined) add(stats, stat('Rare sightings', String(st.rare_events_witnessed)));
         if (data.fieldsync.sessions) add(stats, stat('Word from shore', String(data.fieldsync.sessions_complete || 0), 'complete syncs'));
-        add(log, stats);
-        add(s, head, add(el('div', 'ld-cap-grid'), ach, log));
+        add(s, head, add(el('div', 'ld-cap-grid'), ach, log), stats);
         return s;
     };
     function mood(c) {
@@ -1171,7 +1230,7 @@
             node('PirateBox', syncing && f.session ? 'syncing ' + f.session.done + '/' + f.session.total : online ? 'connected' : 'offline', 'ld-fs-box', IC.sat),
             el('div', 'ld-fs-link ld-fs-link2'),
             node('Offline cache', f.last_success ? 'saved ' + ago(f.last_success) : 'empty', 'ld-fs-cache', IC.cloud));
-        add(s, add(el('div', 'ld-fs-status ld-tone-' + sum.tone), el('h1', null, sum.text), el('p', null, sum.detail + (f.safe_to_disconnect && online && !syncing ? ' · Safe to unplug the Ethernet cable.' : syncing ? ' · Keep the cable connected until this finishes.' : ''))), pipe);
+        add(s, add(el('div', 'ld-fs-status ld-tone-' + sum.tone), el('h1', null, sum.text), el('p', null, String(sum.detail || '').replace(/\s*Safe to disconnect\.?\s*$/i, '') + (f.safe_to_disconnect && online && !syncing ? ' Safe to unplug the Ethernet cable.' : syncing ? ' Keep the cable connected until this finishes.' : ''))), pipe);
         if (syncing && f.session) add(s, add(el('div', 'ld-fs-prog'), bar(f.session.total ? f.session.done / f.session.total : 0, 'ld-bar-xp'), el('small', null, f.session.current ? 'now: ' + f.session.current : '')));
         var grid = el('ul', 'ld-fs-sources');
         var word = { fresh: 'Fresh', cached: 'Cached', stale: 'Stale', never: 'Never downloaded' };
@@ -1287,10 +1346,21 @@
         try { node = (R[name] || R.clock)(); }
         catch (e) { node = add(screenShell(name), empty('This screen could not be drawn', 'It will be skipped until new data arrives.')); if (window.console) console.error(e); }
         node.classList.add('ld-enter');
-        var old = stage.firstElementChild;
-        if (old && !reducedMotion() && !opts.refresh) {
-            old.classList.add('ld-leave');
-            setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 600);
+        // Every screen already on the stage leaves - not just the first child.
+        // (Before 2026-12-04 only firstElementChild was faded; with rapid
+        // navigation that was an already-leaving screen, and the visible one
+        // was never removed, so it stayed underneath the next screen.)
+        var olds = Array.prototype.slice.call(stage.children);
+        if (olds.length && !reducedMotion() && !opts.refresh) {
+            olds.forEach(function (old) {
+                if (old.classList.contains('ld-leave')) return;
+                old.classList.add('ld-leave');
+                old.setAttribute('aria-hidden', 'true');
+                setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 600);
+            });
+            // Hard cap: never more than one leaving screen behind the new one.
+            var leaving = stage.querySelectorAll(':scope > .ld-leave');
+            for (var li = 0; li < leaving.length - 1; li++) leaving[li].parentNode.removeChild(leaving[li]);
             stage.appendChild(node);
         } else {
             stage.textContent = '';

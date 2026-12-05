@@ -173,6 +173,18 @@ t('regional labels use collision avoidance', str_contains($js, 'var hit = functi
 t('world map pads the date line', str_contains($js, "viewBox: '-1860 -840 3720 1460'"));
 t('other-zone clock shows its date when the day differs', str_contains($js, 'var differs = dk(z2) !== dk(tz());'));
 
+// ---- final pass
+t('every on-stage screen leaves on navigation (no stuck screen underneath)', str_contains($js, 'var olds = Array.prototype.slice.call(stage.children);') && !str_contains($js, 'var old = stage.firstElementChild;'));
+$css = (string) file_get_contents(__DIR__ . '/../var/www/html/public/display/display.css');
+t('leaving screens become invisible after the fade', str_contains($css, '.ld-screen.ld-leave { visibility: hidden;'));
+t('no STATEWIDE badge implying the whole state', !str_contains($js, "'STATEWIDE'") && str_contains($js, "'ELSEWHERE IN '"));
+t('alerts label their affected area', str_contains($js, "'Affected area: '"));
+t('all earned achievements shown, omissions counted', str_contains($js, 'var CAP = 18;') && str_contains($js, 'not shown here'));
+t('FieldSync does not say "safe" twice', str_contains($js, "replace(/\\s*Safe to disconnect\\.?\\s*$/i, '')"));
+t('future timestamps never read as "just now"', str_contains($js, "if (ts - now() > 600) return 'time not certain';"));
+t('partial forecast days explain the missing half', str_contains($js, 'Night forecast not issued yet') && str_contains($js, 'Daytime has ended'));
+t('regional placement has leader lines and home-side choice', str_contains($js, 'ld-rg-leader') && str_contains($js, 'var homeAt = homeCands[0]'));
+
 // ---- untrusted content is data, not markup
 t('headline kept as plain text (escaped by the client)', str_contains($p['news'][0]['items'][0]['title'], '<script>'));
 t('news labelled with geographic level', $p['news'][0]['level'] === 'National');
