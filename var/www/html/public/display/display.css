@@ -474,7 +474,11 @@ body.ld-paused .ld-progress span { background: var(--color-warning); }
     background: color-mix(in srgb, var(--bg-panel) 94%, transparent); border: 1px solid var(--border-subtle);
     border-radius: 999px; box-shadow: 0 1vh 3vh rgba(0, 0, 0, .35); font-size: 1rem;
 }
-body.ld-awake .ld-controls, .ld-controls:focus-within { transform: translate(-50%, 0); opacity: 1; }
+/* Visible while awake, while hovered, or while a control has *keyboard*
+   focus. Plain :focus-within pinned the bar after any mouse click (the
+   clicked button keeps focus), covering the footer indefinitely. */
+body.ld-awake .ld-controls, .ld-controls:hover { transform: translate(-50%, 0); opacity: 1; }
+.ld-controls:has(:focus-visible) { transform: translate(-50%, 0); opacity: 1; }   /* own rule: browsers without :has() skip only this */
 body.ld-kiosk:not(.ld-awake) .ld-controls { pointer-events: none; }
 .ld-controls button, .ld-controls .ld-exit, .ld-controls select {
     min-width: 2.9rem; height: 2.9rem; border-radius: 999px; border: 1px solid transparent;
@@ -1048,3 +1052,31 @@ html[data-theme="christmas"] body.ld-emergency .ld-stage::after { opacity: .5; }
 .ld-ap-down .ld-ap-head .ld-dot { background: var(--color-danger); }
 .ld-ap-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .2em .9em; font-size: .74em; color: var(--text-muted); }
 .ld-ap-checks li { display: flex; align-items: center; gap: .3em; }
+
+
+/* ---- Phase 5 corrections (2026-12-04 late night) --------------------- */
+
+/* Footers, captions and bottom statistics sit on a quiet backing in every
+   theme, so bottom scenery (Christmas harbour, Neo Tokyo skyline, Cascadia
+   forest, The Wired's poles) can never run through the text. */
+.ld-screen > .ld-foot, .ld-s-captain > .ld-cap-stats, .ld-atlas-cap {
+    flex: none; position: relative; z-index: 3;
+    background: color-mix(in srgb, var(--bg-page) 84%, transparent);
+    border-radius: var(--radius-control);
+}
+.ld-screen > .ld-foot { padding: .35em .7em; margin-bottom: .2vh; }
+
+/* Local Weather: the hourly chart gives way before the source line does. */
+.ld-s-weather .ld-hr-plot { min-height: 6.5em; }
+.ld-s-weather .ld-wx-hourly { flex: 1 1 0; }
+@media (max-height: 900px) {
+    .ld-s-weather .ld-wx-big { width: min(16vh, 15vw); height: min(16vh, 15vw); }
+    .ld-s-weather .ld-wx-temp { font-size: min(13vh, 11vw); }
+    .ld-s-weather .ld-wx-text { font-size: 1.6em; }
+    .ld-s-weather .ld-wx-grid .ld-stat { padding: .5vh .8vw; }
+}
+
+/* Christmas Harbor on the display: a lower, softer harbour, and screens
+   start below the string of lights instead of underneath it. */
+html[data-theme="christmas"] body.ld::before { height: min(130px, 15vh); opacity: .5; }
+html[data-theme="christmas"] .ld-screen { top: 20px; }

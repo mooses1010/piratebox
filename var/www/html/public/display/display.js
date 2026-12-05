@@ -1086,6 +1086,16 @@
     };
 
     // System --------------------------------------------------------------
+    // One source of truth for the power source: the same cautious view the
+    // homepage indicator uses (includes/home_power.php). The status
+    // service's raw inference ("idle" -> external) is never shown as fact.
+    function sourceStat(pw) {
+        if (pw.flow === 'charging') return stat('Source', 'External', 'battery charging (from current direction)');
+        if (pw.flow === 'discharging') return stat('Source', 'Battery', 'from current direction');
+        if (pw.state === 'full') return stat('Source', 'External', 'battery full');
+        if (pw.flow === 'idle') return stat('Source', 'Not confirmed', 'battery idle (near-zero current)');
+        return stat('Source', '—', 'not measurable right now');
+    }
     R.system = function () {
         var y = data.system, s = screenShell('system');
         var hist = y.history || {};
@@ -1099,7 +1109,8 @@
             add(el('div', 'ld-sys-pw-txt'), el('p', 'ld-sys-primary', (pw.primary || '') + (pw.detail ? ' · ' + pw.detail : '')),
                 add(el('div', 'ld-row'), stat('Battery', pw.voltage_v !== null ? pw.voltage_v.toFixed(2) + ' V' : '—', 'measured'),
                     stat('Charge', pct !== null ? '~' + pct + '%' : '—', 'estimated from voltage'),
-                    stat('Source', pw.source === 'external' ? 'External' : pw.source === 'battery' ? 'Battery' : '—', 'inferred')))));
+                    sourceStat(pw)))));
+        if (pw.state === 'uncertain' && pw.flow === 'idle') add(batt, el('p', 'ld-fine', 'Battery current is near zero. That usually means external power with a full battery (on battery it has always read well above the threshold), but the current sensor is not calibrated yet, so the power source is not confirmed.'));
         add(batt, chart(hist.battery_v, { fmt: function (v) { return v.toFixed(2) + ' V'; }, minSpan: 0.2, cls: 'ld-chart-batt', none: 'No battery history yet' }));
         var as = pw.autoshutdown || {};
         add(batt, el('p', 'ld-sys-as' + (as.mode === 'dry-run' ? '' : ' ld-tone-warn'),
@@ -1297,15 +1308,25 @@
         var local = [L.subdivision, L.city, L.region, L.country].filter(Boolean).map(function (x) { return String(x).toLowerCase(); });
         var total = 0, w = maps.map(function (m) {
             if (recentMaps.indexOf(m.id) !== -1) return 0;
+            // Server-side ambient rank (piratebox_display_map_rank): 0 keeps
+            // text pages / sheet indexes out of the automatic rotation.
+            var rank = typeof m.r === 'number' ? m.r : 1;
+            if (rank <= 0) return 0;
             var t = ((m.t || '') + ' ' + (m.p || '')).toLowerCase(), wt = 1;
             if (S.preferLocalMaps) {
                 if (local.some(function (x) { return x && t.indexOf(x) !== -1; }) || /pacific northwest/.test(t)) wt = 14;
                 else if (m.g === 'United States' || m.g === 'North America') wt = 3;
                 else if (m.g === 'World') wt = 4;
             }
+            wt *= rank;
             total += wt; return wt;
         });
-        if (!total) { recentMaps = []; return maps[Math.floor(Math.random() * maps.length)]; }
+        if (!total) {
+            recentMaps = [];
+            var ok = maps.filter(function (m) { return typeof m.r !== 'number' || m.r > 0; });
+            var pool = ok.length ? ok : maps;
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
         var r = Math.random() * total;
         for (var i = 0; i < maps.length; i++) { r -= w[i]; if (r <= 0) { recentMaps.push(maps[i].id); if (recentMaps.length > 40) recentMaps.shift(); return maps[i]; } }
         return maps[0];

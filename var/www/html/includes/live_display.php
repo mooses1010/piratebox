@@ -778,9 +778,33 @@ if (!function_exists('piratebox_display_str')) {
                 'w' => piratebox_display_int($m['width'] ?? null), 'h' => piratebox_display_int($m['height'] ?? null),
                 'c' => piratebox_display_str($m['credit'] ?? ($m['collection'] ?? null), 120),
                 'l' => piratebox_display_str($m['license'] ?? null, 40),
+                'r' => piratebox_display_map_rank($m),
             ];
         }
         return ['schema' => 1, 'count' => count($maps), 'maps' => $maps];
+    }
+
+    /**
+     * How often a map should come up in the *ambient* Atlas rotation
+     * (0 = never automatically; every map stays in the library and in
+     * /utility/maps/). Text pages and sheet indexes are poor from across a
+     * room; relief, ocean, world and historical maps are the most
+     * rewarding. Title-based because that is what the catalog carries.
+     */
+    function piratebox_display_map_rank(array $m): float
+    {
+        $t = strtolower((string) ($m['title'] ?? ''));
+        if (preg_match('/\(text\)|index map|map key/', $t)) return 0.0;
+        $r = 1.0;
+        $kind = (string) ($m['kind'] ?? '');
+        if ($kind === 'physical' || $kind === 'ocean' || preg_match('/relief|physiograph|topograph|ocean|world/', $t)) $r *= 2.0;
+        if ($kind === 'administrative') $r *= 0.8;
+        if (preg_match('/defense industr|forces \d{4}|order of battle|from "/', $t)) $r *= 0.4;
+        $y = $m['year'] ?? null;
+        if (is_int($y) && $y > 0 && $y <= 1960) $r *= 1.6;
+        $w = (int) ($m['width'] ?? 0); $h = (int) ($m['height'] ?? 0);
+        if ($w > 0 && $h > 0 && max($w, $h) < 900) $r *= 0.5;      // small scans read poorly on large screens
+        return round($r, 2);
     }
 
     /**
