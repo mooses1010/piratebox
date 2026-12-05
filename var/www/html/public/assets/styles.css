@@ -784,6 +784,102 @@ ul#chat li.pending {
 }
 
 
+/* Homepage battery panel (2026-12-05, includes/home_power.php): reuses
+   the clock's <details> look; the indicator chip itself is unchanged. */
+.home-power > summary {
+    padding: 0;
+}
+
+.home-power > summary::after {
+    color: var(--text-muted);
+}
+
+.power-panel {
+    width: 21rem;
+}
+
+.power-panel-title {
+    margin: 0 0 0.5rem;
+    font-weight: bold;
+    color: var(--accent);
+    letter-spacing: 0.03em;
+}
+
+.power-panel-gauge {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0 0 0.65rem;
+    color: var(--text-primary);
+}
+
+.power-gauge-fill {
+    fill: var(--text-muted);
+    opacity: 0.6;
+}
+
+.power-gauge-ok .power-gauge-fill {
+    fill: var(--color-success);
+    opacity: 0.75;
+}
+
+.power-gauge-warn .power-gauge-fill {
+    fill: var(--color-warning);
+    opacity: 0.85;
+}
+
+.power-gauge-bad .power-gauge-fill {
+    fill: var(--color-danger);
+    opacity: 0.9;
+}
+
+.power-panel-pct {
+    font-size: 1.5rem;
+    font-weight: bold;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.power-panel-pct-note {
+    font-size: 0.72rem;
+}
+
+.power-panel dd .muted {
+    font-size: 0.78rem;
+}
+
+.power-panel-caution {
+    color: var(--color-warning);
+}
+
+.power-panel-warn {
+    margin: 0 0 0.6rem;
+    padding: 0.4rem 0.55rem;
+    border-radius: var(--radius-panel);
+    border-left: 3px solid var(--color-warning);
+    font-size: 0.82rem;
+}
+
+.power-panel-warn-bad {
+    border-left-color: var(--color-danger);
+    color: var(--color-danger);
+    font-weight: bold;
+}
+
+.power-panel-warn-muted {
+    border-left-color: var(--border-subtle);
+    color: var(--text-muted);
+}
+
+@media (max-width: 560px) {
+    .home-power {
+        position: static;
+    }
+    .power-panel {
+        width: auto;
+    }
+}
+
 /* FieldSync chip in the homepage status line (2026-12-04 PM) - same quiet
    style as the power indicator; links to the Situation Room. */
 .fs-status {

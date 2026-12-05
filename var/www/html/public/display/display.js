@@ -1630,7 +1630,8 @@
         th.value = S.theme || '';
         th.onchange = function () {
             S.theme = th.value; save();
-            var t = S.theme || (function () { try { return localStorage.getItem('piratebox_theme'); } catch (e) { return null; } })();
+            var t = S.theme || (function () { try { return localStorage.getItem('piratebox_theme'); } catch (e) { return null; } })()
+                || document.documentElement.getAttribute('data-season-theme');
             if (t && t !== 'default') document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
             show(current, { refresh: true });
         };

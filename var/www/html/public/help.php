@@ -9,7 +9,7 @@ $piratebox_device_id = piratebox_get_device_id();
 $piratebox_locale = piratebox_get_locale();
 ?>
 <!doctype html>
-<html lang="<?= htmlspecialchars($piratebox_locale) ?>">
+<html lang="<?= htmlspecialchars($piratebox_locale) ?>"<?php require_once __DIR__ . '/../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">

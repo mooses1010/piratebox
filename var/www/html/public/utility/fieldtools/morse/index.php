@@ -38,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && trim($inputValue) !== '') {
 $morseMapJson = json_encode(piratebox_morse_map(), JSON_UNESCAPED_SLASHES);
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?php require_once __DIR__ . '/../../../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">

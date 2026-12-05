@@ -162,8 +162,10 @@ theme_assert_true('Theme override blocks appear after the base :root block in so
 preg_match_all('/PIRATEBOX_THEME_KEY\s*=\s*\'([a-z_]+)\'/', $scriptsJs, $keyDefMatches);
 theme_assert('PIRATEBOX_THEME_KEY is defined exactly once, to a single literal value', $keyDefMatches[1], ['piratebox_theme']);
 $keyUsageCount = substr_count($scriptsJs, 'PIRATEBOX_THEME_KEY');
-// 1 definition + 3 uses (restore IIFE getItem, sync-select getItem, change-listener setItem) = 4.
-theme_assert('PIRATEBOX_THEME_KEY is referenced at exactly its one definition plus all three read/write call sites (a stray extra or missing reference would mean a site fell out of sync)', $keyUsageCount, 4);
+// 1 definition + 2 uses (piratebox_effective_theme() getItem - shared by the
+// pre-paint IIFE and the select sync since 2026-12-05 - and the
+// change-listener setItem) = 3.
+theme_assert('PIRATEBOX_THEME_KEY is referenced at exactly its one definition plus both read/write call sites (a stray extra or missing reference would mean a site fell out of sync)', $keyUsageCount, 3);
 
 preg_match_all("/(?:setAttribute|removeAttribute)\('([a-z-]+)'/", $scriptsJs, $attrMatches);
 $dataAttrsUsed = array_unique(array_filter($attrMatches[1], fn($a) => str_starts_with($a, 'data-')));
@@ -279,6 +281,38 @@ $displayCss = (string) file_get_contents($repoRoot . '/var/www/html/public/displ
 theme_assert_true('Live Display has a Christmas clock treatment', str_contains($displayCss, 'html[data-theme="christmas"] .ld-clock-face::before'));
 theme_assert_true('Live Display Christmas lights stop for reduced motion and the animations switch', str_contains($displayCss, 'html[data-motion="off"][data-theme="christmas"] .ld-stage::after { animation: none; }') && (bool) preg_match('/prefers-reduced-motion: reduce\) \{ html\[data-theme="christmas"\] \.ld-stage::after \{ animation: none; \} \}/', $displayCss));
 theme_assert_true('display.css loads nothing from the network', !preg_match('#url\(\s*["\']?(https?:)?//|@import|@font-face#i', $displayCss));
+
+// ---- Seasonal default (2026-12-05) ----
+require_once __DIR__ . '/../var/www/html/includes/season.php';
+$LA = 'America/Los_Angeles';
+$at = static fn(string $local, string $tz) => (new DateTimeImmutable($local, new DateTimeZone($tz)))->getTimestamp();
+theme_assert('season: Dec 1 00:00 local -> christmas', piratebox_seasonal_default_theme($at('2026-12-01 00:00:00', $LA), $LA), 'christmas');
+theme_assert('season: Nov 30 23:59:59 local -> none', piratebox_seasonal_default_theme($at('2026-11-30 23:59:59', $LA), $LA), null);
+theme_assert('season: Dec 31 23:59:59 local -> christmas', piratebox_seasonal_default_theme($at('2026-12-31 23:59:59', $LA), $LA), 'christmas');
+theme_assert('season: Jan 1 00:00 local -> none', piratebox_seasonal_default_theme($at('2027-01-01 00:00:00', $LA), $LA), null);
+theme_assert('season: repeats every year (2031)', piratebox_seasonal_default_theme($at('2031-12-15 12:00:00', $LA), $LA), 'christmas');
+// Local zone matters: 2026-12-01 05:00 UTC is still Nov 30 in Los Angeles.
+theme_assert('season: uses the local zone, not UTC', piratebox_seasonal_default_theme($at('2026-12-01 05:00:00', 'UTC'), $LA), null);
+theme_assert('season: implausible clock (1970 December) -> none', piratebox_seasonal_default_theme($at('1970-12-10 12:00:00', 'UTC'), $LA), null);
+theme_assert('season: bad zone falls back safely', piratebox_seasonal_default_theme($at('2026-12-10 12:00:00', 'UTC'), 'Not/AZone'), 'christmas');
+theme_assert('season: html attr', piratebox_season_html_attr($at('2026-12-10 12:00:00', $LA), $LA), ' data-season-theme="christmas"');
+theme_assert('season: html attr empty outside December', piratebox_season_html_attr($at('2026-07-04 12:00:00', $LA), $LA), '');
+theme_assert_true('season: every seasonal theme is a real theme', array_diff(PIRATEBOX_SEASONAL_THEMES, PIRATEBOX_THEMES) === []);
+$missing = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__ . '/../var/www/html/public')) as $f) {
+    if ($f->isFile() && str_ends_with($f->getFilename(), '.php')) {
+        $c = (string) file_get_contents($f->getPathname());
+        if (preg_match('/<html[\s>]/', $c) && !str_contains($c, 'piratebox_season_html_attr()')) {
+            $missing[] = $f->getPathname();
+        }
+    }
+}
+theme_assert('season: every page prints the seasonal attribute in <html>', $missing, []);
+$js = (string) file_get_contents(__DIR__ . '/../var/www/html/public/assets/scripts.js');
+theme_assert_true('season: scripts.js prefers a saved choice over the seasonal default',
+    (bool) preg_match('/saved && PIRATEBOX_THEMES\.indexOf\(saved\) !== -1\)\s*\{\s*return saved;/', $js));
+theme_assert_true('season: Live Display bootstrap falls back to the seasonal default',
+    str_contains((string) file_get_contents(__DIR__ . '/../var/www/html/public/display/index.php'), "d.getAttribute('data-season-theme')"));
 
 echo "Theme system tests: $passCount passed, " . count($failures) . " failed.\n";
 if ($failures) {
