@@ -50,6 +50,7 @@ class Sim:
         self.state, ev, off, self.status = sd.evaluate(self.state, self.cfg, {"voltage": v, "flow": flow},
                                                        self.t, self.uptime, test)
         self.events += [e["type"] for e in ev]
+        self.raw_events = getattr(self, "raw_events", []) + ev
         self.poweroffs += int(off)
         return self.status["state"]
 
@@ -139,6 +140,39 @@ class SustainedLow(unittest.TestCase):
         s = Sim()
         s.run([3.42, 3.38, 3.39, 3.38, 3.41, 3.37, 3.36])
         self.assertEqual(s.status["state"], "triggered")
+
+
+class RealDischarge20261205(unittest.TestCase):
+    def test_pending_to_trigger_65s_is_consistent_with_5_of_6_over_2_5_min(self):
+        """2026-12-05: autoshutdown_pending 13:27:57 (3.396 V), dry-run
+        trigger 13:29:02 (3.392 V) - 65 s apart. Near the threshold the
+        readings alternate; 'pending' needs 2 CONSECUTIVE lows, the trigger
+        needs 5 of the last 6 over >= 120 s, so lows from before 'pending'
+        count. Pattern L H L L L L: pending at the 4th tick, trigger 2 ticks
+        (~65 s at the real ~32 s cadence) later, window span 160 s."""
+        s = Sim(cfg("dry-run"))
+        s.run([3.45, 3.43, 3.41])
+        for v in (3.398, 3.401):
+            s.tick(v, dt=32)
+        self.assertNotIn("autoshutdown_pending", s.events)
+        s.tick(3.397, dt=32)
+        s.tick(3.396, dt=32)
+        self.assertEqual(s.status["state"], "pending")
+        t_pending = s.t
+        s.tick(3.395, dt=33)
+        s.tick(3.392, dt=32)
+        self.assertEqual(s.status["state"], "triggered")
+        self.assertEqual(s.t - t_pending, 65)
+        ev = [e for e in s.raw_events if e["type"] == "autoshutdown_dry_run"][0]
+        self.assertEqual((ev["lows"], ev["of"], ev["basis"]), (5, 6, "sustained"))
+        self.assertGreaterEqual(ev["span_s"], 120)
+
+    def test_two_lows_alone_never_trigger_within_65s(self):
+        s = Sim()
+        s.run([3.45] * 6)
+        s.run([3.39, 3.39, 3.39])     # 3 lows, 60 s: pending only
+        self.assertEqual(s.status["state"], "pending")
+        self.assertEqual(s.poweroffs, 0)
 
 
 class TransientsAndRecovery(unittest.TestCase):

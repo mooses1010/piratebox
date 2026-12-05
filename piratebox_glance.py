@@ -91,6 +91,9 @@
 #   ups_on_battery         bool - inferred power source is the battery.
 #   ups_alert              "normal" / "low" / "critical", or None -
 #                          piratebox_ups.py's debounced warning level.
+#   ups_runtime_short      "3-4.5H" / "<1H" or None - the published
+#                          runtime RANGE to the automatic shutdown
+#                          (2026-12-05), never a single number.
 #
 # FUTURE HARDWARE HOOKS: exactly the same pattern piratebox_
 # progression.py's HARDWARE_SIGNALS registry already established - a
@@ -382,6 +385,16 @@ def _render_battery(draw, label_fonts, font_cpu_label, font_medium, font_big, me
     _draw_centered(draw, value, font_big, 30)
 
 
+def _render_battery_runtime(draw, label_fonts, font_cpu_label, font_medium, font_big, metrics: dict) -> None:
+    # 2026-12-05: estimated RANGE to the automatic safe shutdown, from one
+    # observed discharge ("3-4.5H", "<1H"). Never a single number. Big
+    # font when it fits the width, otherwise the medium one.
+    _draw_label(draw, "RUNTIME", label_fonts, 0)
+    value = metrics.get("ups_runtime_short") or "--"
+    font = font_big if draw.textbbox((0, 0), value, font=font_big)[2] <= CANVAS_W - 4 else font_medium
+    _draw_centered(draw, value, font, 30 if font is font_big else 34)
+
+
 _RENDERERS = {
     "cpu": _render_cpu,
     "ram": _render_ram,
@@ -393,6 +406,7 @@ _RENDERERS = {
     "ambient": _render_ambient,
     "probe": _render_probe,
     "battery": _render_battery,
+    "battery_runtime": _render_battery_runtime,
 }
 
 
@@ -504,6 +518,12 @@ GLANCE_PAGES = {
             30.0 if m.get("ups_alert") in ("low", "critical")
             else (20.0 if m.get("ups_on_battery") else 6.0)
         ),
+    },
+    "battery_runtime": {
+        # Only on battery, only when piratebox_ups.py publishes a range
+        # (after 10 min on battery, at a load like the reference run).
+        "eligible": lambda m: bool(m.get("ups_on_battery")) and bool(m.get("ups_runtime_short")),
+        "weight": lambda m: 15.0,
     },
 }
 

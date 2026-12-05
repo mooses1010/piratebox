@@ -1108,15 +1108,24 @@
         add(batt, add(el('div', 'ld-sys-pw-top'), b,
             add(el('div', 'ld-sys-pw-txt'), el('p', 'ld-sys-primary', (pw.primary || '') + (pw.detail ? ' · ' + pw.detail : '')),
                 add(el('div', 'ld-row'), stat('Battery', pw.voltage_v !== null ? pw.voltage_v.toFixed(2) + ' V' : '—', 'measured'),
-                    stat('Charge', pct !== null ? '~' + pct + '%' : '—', 'estimated from voltage'),
+                    stat('Charge', pct !== null ? '~' + pct + '%' : '—', pw.percent_kind === 'usable_before_shutdown' ? 'usable before auto-shutdown · estimate' : 'estimated from voltage'),
                     sourceStat(pw)))));
-        if (pw.state === 'uncertain' && pw.flow === 'idle') add(batt, el('p', 'ld-fine', 'Battery current is near zero. That usually means external power with a full battery (on battery it has always read well above the threshold), but the current sensor is not calibrated yet, so the power source is not confirmed.'));
+        if (pw.power_w_calc !== null && pw.power_w_calc !== undefined) {
+            add(batt, add(el('div', 'ld-row'),
+                stat('Draw', '≈' + pw.power_w_calc.toFixed(1) + ' W', 'calculated · ' + pw.calibration + ' calibration'),
+                stat('Runtime', pw.runtime_text || '—', pw.runtime_text ? 'to auto-shutdown · estimate' : 'not estimated yet')));
+        }
+        if (pw.state === 'uncertain' && pw.flow === 'idle') add(batt, el('p', 'ld-fine', 'Battery current is near zero. That usually means external power with a full battery (on battery it has always read well above the threshold), but the current sensor\u2019s calibration is not confirmed, so the power source is not confirmed.'));
         add(batt, chart(hist.battery_v, { fmt: function (v) { return v.toFixed(2) + ' V'; }, minSpan: 0.2, cls: 'ld-chart-batt', none: 'No battery history yet' }));
         var as = pw.autoshutdown || {};
-        add(batt, el('p', 'ld-sys-as' + (as.mode === 'dry-run' ? '' : ' ld-tone-warn'),
+        var asOn = as.mode === 'enabled' && !as.dry_run;
+        add(batt, el('p', 'ld-sys-as' + (asOn ? ' ld-tone-ok' : ' ld-tone-warn'),
             as.mode === 'dry-run' ? 'Low-battery auto-shutdown: DRY RUN — it only logs what it would do and will not power PirateBox off.'
+                : asOn ? 'Low-battery auto-shutdown: ENABLED — PirateBox shuts down cleanly if the battery stays below ' + (as.threshold_v ? as.threshold_v.toFixed(2) : '3.40') + ' V' + (as.state ? ' (' + as.state + ')' : '') + '.'
                 : as.mode ? 'Low-battery auto-shutdown: ' + as.mode + (as.state ? ' (' + as.state + ')' : '') : 'Low-battery auto-shutdown: status unknown'),
-            el('p', 'ld-fine', 'Charge is estimated from voltage; it reads high while charging. Current, power and runtime are not shown until the battery monitor is calibrated.'));
+            el('p', 'ld-fine', pw.calibration === 'unverified'
+                ? 'Charge is estimated from voltage; it reads high while charging. Power and runtime are not shown until the battery monitor is calibrated.'
+                : 'Charge is estimated from voltage. On battery, power is calculated with a ' + pw.calibration + ' current calibration and the runtime is a range from one observed full discharge.'));
 
         var cpu = panel('Processor', 'ld-sys-cpu');
         var t = y.cpu_temp_c;

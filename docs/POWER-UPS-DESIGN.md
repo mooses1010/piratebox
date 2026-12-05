@@ -956,7 +956,15 @@ installed on the Pi (and none was installed - package rule). Layout
 was reviewed by markup/CSS and width estimates and verified live over
 HTTP, not by screenshot.
 
-## 13. Low-battery graceful shutdown (implemented 2026-12-03, ships disabled)
+## 13. Low-battery graceful shutdown (implemented 2026-12-03, ships disabled; **ENABLED by the operator 2026-12-05**)
+
+> 2026-12-05: `sudo set_piratebox_ups_autoshutdown.sh enabled` run by the
+> operator after the unplanned full discharge (§10h) exercised the dry-run
+> decision path on a real pack. Verified live: mode enabled, state armed,
+> dry_run false, threshold 3.40 V / floor 3.25 V, sustain 5 of 6, no stale
+> pending/triggered state (the dry-run trigger was cleared by the charging
+> recovery rule). The 65 s between `autoshutdown_pending` and the dry-run
+> trigger is the intended policy, not a shortcut - see §14d.
 
 **Goal:** a clean `systemctl poweroff` well before the pack reaches the
 HAT's protection cutoff, so the microSD card and live data are never
@@ -1296,3 +1304,222 @@ poweroff path (`test-shutdown`), and the on-battery transition and
 monitoring (68 s). What the 10-min run adds is evidence that a
 sustained, ordinary battery load produces no false `pending`. That is
 the remaining operator decision; see CHECKPOINTS.md 2026-12-04.
+
+## 14. Provisional shunt calibration, discharge analysis, percentage and runtime (2026-12-05)
+
+Data: §10h, full series preserved in `docs/data/battery-discharge-2026-12-05.csv`
+(83 five-minute samples, 07:09-13:59; raw shunt voltage reconstructed
+exactly from the recorded current).
+
+### 14a. Energy balance - why 0.01 ohm
+
+| Integrated 07:16:40-13:59 (from full to 3.27 V loaded) | at 0.05 ohm (schematic) | at 0.01 ohm (vendor demo) |
+|---|---|---|
+| Charge drawn | 1.96 Ah | **9.81 Ah** |
+| Energy drawn | 7.33 Wh | **36.65 Wh** |
+| Share of the pack's nominal 10.6 Ah / 38.48 Wh | 18-19 % | **93-95 %** |
+| Mean power over 6.7 h | 1.1 W | **5.5 W** (range 4.9-7.4 W) |
+
+A Pi 3 B+ with the ALFA AP, OLED, ESP32 and sensors cannot run on 1.1 W,
+and a pack does not fall from 4.18 V to 3.27 V under load after giving up
+a fifth of its capacity. At 0.01 ohm both the power and the energy are
+physically consistent; battery run 1 (§10e: 5.3 W) and the 2026-12-04
+charge integral (5.35 Ah from 3.60 V to 4.14 V) agree. **0.01 ohm is now
+the provisional calibration (operator-approved 2026-12-05).** It is not
+independently verified: an inline USB meter or a measured R20/R21 value
+would settle it. `SHUNT_SCALE_VERIFIED` stays False; every surface labels
+current/power "calculated, provisional calibration".
+
+**Reversible:** `/etc/piratebox/ups-calibration.conf` with
+`shunt_ohms=0.05` (or any value 0.005-0.2) overrides it at the next 30 s
+tick; deleting the file returns to 0.01. The raw shunt voltage stays in
+the published "measured" block either way.
+
+**Unchanged by design:** flow classification is now expressed in shunt
+millivolts (charging <= -2.5 mV, discharging >= +7.5 mV) - exactly the
+thresholds used since 2026-12-03, so the autoshutdown's "stand down while
+charging" input behaves identically. On battery the shunt read 12-19 mV
+for the whole run, never near 7.5 mV, so "idle" reliably means external
+power; the homepage may therefore say "Battery charged" when idle near
+the charge ceiling.
+
+**History:** derived current/power were recorded at 0.05 ohm until today.
+The sampler now records the raw shunt voltage (`ups_shunt_mv`) instead;
+the Environment chart converts both old and new data with the active
+calibration (`piratebox_history_ups_current()`), so it never mixes scales.
+
+### 14b. The discharge curve (loaded voltage)
+
+Energy used from full when each loaded voltage was first reached (0.01 ohm):
+
+| V | 4.10 | 4.05 | 4.00 | 3.95 | 3.90 | 3.85 | 3.80 | 3.75 | 3.70 | 3.65 | 3.60 | 3.55 | 3.50 | 3.45 | **3.40** | 3.35 | 3.30 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Wh used | 0 | 0.9 | 5.1 | 10.6 | 12.4 | 13.8 | 16.4 | 19.1 | 21.9 | 24.1 | 25.9 | 28.2 | 30.2 | 32.0 | **33.9** | 35.3 | 36.2 |
+| Generic resting curve says | 93 % | 88 | 83 | 76 | 70 | 64 | 56 | 48 | 39 | 30 | 22 | 15 | 12 | 8 | 6 | 5 | 3 |
+| Usable above 3.40 V | 100 % | 97 | 85 | 69 | 63 | 59 | 52 | 43 | 35 | 29 | 23 | 17 | 11 | 6 | 0 | - | - |
+
+Observations: a long plateau at 3.95-4.00 V (5.6 Wh, ~1 h) where voltage
+says little; the generic resting curve reads 5-15 points low under this
+load in the 3.5-3.8 V range; 3.40 V (the shutdown threshold) leaves ~2.3 Wh
+(~25 min at 5.5 W) above 3.30 V and more below - the margin intended in §13.
+
+### 14c. What is published now
+
+- **Percent while discharging** = *usable charge before the automatic
+  shutdown point* from this curve (`percent_kind: usable_before_shutdown`;
+  0 % = 3.40 V). Otherwise unchanged: the generic resting-voltage curve,
+  which reads high while charging (`state_of_charge`).
+- **Runtime** - only as a RANGE to 3.40 V, only when: discharging for at
+  least 10 min (sag settles), calibration = the one the curve was measured
+  with (0.01), smoothed power (EMA, ~2.5 min) within the observed 3.5-9 W,
+  and voltage above 3.40 V. Range = energy left at V +- 20 mV (so it widens
+  on the plateau), x0.85 / x1.10 for temperature, ageing and the one-cycle
+  basis, rounded outward to 0.5 h; "under 1 h" at the end. Check against
+  the reference run itself: 4.15 V -> 5-7 h (actual 6.2), 4.00 -> 4-6.5
+  (5.25), 3.80 -> 2.5-4 (3.2), 3.60 -> 1-2 (1.4), 3.50 -> under 1 h (0.7).
+  This is in-sample; a second discharge is the real test.
+- **Limitations stated with it:** one cycle, ~27 C enclosure, idle-ish
+  load; colder conditions or more load shorten it; cell temperature is
+  not measured. No single precise number is shown anywhere.
+- **Where:** homepage chip ("Running on battery · ~52% remaining · about
+  2.5-4 h left"), Stats (summary line + JSON `runtime_range_hours_estimate`,
+  `calibration_provisional`, `shunt_ohms`, `percent_kind`), admin Battery
+  panel (calculated current/power with the calibration basis; runtime
+  range), Environment current chart, Live Display System Health (Draw
+  "≈5.5 W · calculated · provisional calibration", Runtime range, explicit
+  "auto-shutdown ENABLED"), OLED (new RUNTIME glance page, on battery
+  only, "2.5-4H" / "<1H").
+
+### 14d. Autoshutdown timeline audit
+
+`autoshutdown_pending` 13:27:57 (3.396 V) -> dry-run trigger 13:29:02
+(3.392 V), 65 s. The policy: "pending" appears after 2 *consecutive* low
+readings; the decision needs 5 of the last 6 readings low over >= 120 s.
+Readings that were low *before* "pending" count. With the voltage
+hovering at the threshold (13:24 3.404 V, 13:29 3.392 V), the pattern
+L H L L | L L gives pending at the 4th reading and the trigger two ticks
+(~65 s) later with 5/6 lows over ~160 s - the intended policy.
+Reproduced exactly in `tools/test_ups_shutdown.py`
+(RealDischarge20261205). The per-tick window was not persisted, so this
+is a consistent explanation, not a replay; to make the next one
+auditable, trigger events now carry `lows`, `of`, `span_s` and `basis`.
+
+## 15. Undervoltage: what the 2026-12-04/05 data shows (read-only)
+
+139 kernel "Undervoltage detected" events this boot (each 4-6 s; none
+caused a service, I2C, USB or filesystem failure). Rate by state, from
+the 5-min history (state at the nearest sample):
+
+| State | Hours observed | Events | Rate |
+|---|---|---|---|
+| On charger, charge terminated, ~4.18 V (21:20-07:16) | 10.3 | 42 | ~4 / h |
+| On battery, 4.05-4.15 V | 0.2 | 2 | - |
+| On battery, 3.95-4.05 V | 1.75 | 36 | ~21 / h |
+| On battery, 3.85-3.95 V | 0.6 | 21 | ~36 / h |
+| On battery, 3.75-3.85 V | 1.0 | 7 | ~7 / h |
+| On battery, 3.25-3.75 V | 3.25 | **0** | 0 |
+| Charging from 3.27 V (14:00-) | short so far | 0 | - |
+
+Earlier: 14 in the 16:00 hour of 2026-12-04 while charging (Ethernet
+tests, service restarts, battery run 1: 5 events in 10 min on battery at
+~4.0 V).
+
+**Not correlated:** CPU load and temperature (flat hour to hour; the
+1 Hz run in §10g found no CPU link), enclosure and ESP32 temperatures
+(26-28 C, flat), ambient light, FieldSync (only two sessions in the window, 10:05 and
+10:06, none within 3 min of an event),
+the 5-min history sampler (12 events within 30 s after it vs ~11 by
+chance), cron/apt.
+
+**Weakly correlated:** the 30 s status poll. 38 of 108 events began 0-5 s
+after a poll started (20 expected by chance; peak at +4 s). The poll is
+~1.3 s of CPU, an I2C read of the INA219, `iw` queries to the ALFA and
+`vcgencmd`; the kernel's hwmon driver reports with up to ~2 s delay. So
+about one event in six is plausibly triggered by that activity burst;
+the rest are not.
+
+**Strongly state-dependent:** most frequent while running from a battery
+at 3.85-4.05 V, absent below ~3.75 V for four hours, moderate on the
+charger with a full pack. That pattern is hard to explain with a purely
+mechanical pogo-pin contact (which should not care about battery
+voltage) or with Pi load (which was steady), and points at the HAT's
+5 V conversion behaving differently with battery voltage/state - for
+example its boost stage's regulation or mode changes near the top of the
+battery range. **Not a root cause:** distinguishing the regulator from
+the contacts needs the 5 V rail measured at the Pi's GPIO header (pins
+2/4 to 6) with a min-hold meter or scope during a high-rate period (on
+battery at ~3.9-4.0 V), and if possible at the HAT's own output. Software
+cannot separate them.
+
+## 16. Persistent power journal (2026-12-05; needs `sudo ./setup_piratebox_ups.sh`)
+
+The system journal is volatile; after a power loss nothing recorded how
+the previous boot ended. `piratebox_power_journal.py` +
+`piratebox-power-journal.service` (oneshot, RemainAfterExit; ExecStart =
+boot record, ExecStop = stop record, ordered after local-fs so it runs
+before unmount) write two fsync'd lines per boot to
+`/var/lib/piratebox-power/journal.jsonl` (bounded to 400 lines, torn last
+lines tolerated). At each boot:
+
+| Journal shows for the previous boot | Recorded verdict | power_events |
+|---|---|---|
+| boot + stop | orderly shutdown/reboot **began** (services stopped; final halt not provable) | `previous_boot_orderly` |
+| boot, no stop | **unexpected end**: power loss, hardware cutoff, crash or reset (indistinguishable in software) | `previous_boot_unexpected` |
+| + `autoshutdown_triggered` during that boot | requested automatic shutdown, then the above | `autoshutdown_completed_orderly` / `autoshutdown_no_orderly_stop` |
+
+The stop record also keeps battery voltage, flow, autoshutdown state,
+uptime and the target (poweroff/reboot). Two small writes per boot - no
+meaningful SD wear. Today's discharge baseline is kept in
+`docs/data/battery-discharge-2026-12-05.csv` independent of the 7-day
+raw-history retention.
+
+## 17. Hardware output cutoff and automatic restart - plan (nothing written to the MCU)
+
+Goal: low battery -> event recorded (§16) -> clean Linux halt (§13) ->
+HAT output off after the halt -> no further drain -> automatic boot when
+real external power returns -> no boot/shutdown loops.
+
+**What the hardware is documented to do (D):** Waveshare's UPS HAT (D)
+wiki and Spotpear's guide for the same board describe
+`i2cset -y 1 0x2d 0x01 0x55` as enabling "boot when power is applied",
+with the warning that the Pi must be turned off immediately afterwards;
+the vendor demo writes it right before `poweroff`. Read together: the MCU
+cuts the output after a delay and restores it when the charger is
+connected. The (E) board's register documentation instead puts
+auto-start in a separate register (0x40 bit 0) and treats 0x55 as a
+one-shot cut after ~30 s - the boards differ and the D has no published
+register map. **Unknowns:** the cut delay on the D; whether the MCU
+restores output if the charger is *already* connected when 0x55 is
+written; whether it re-cuts if the pack is still low after restart;
+whether any other register is involved.
+
+**Implementation design (not built):**
+1. A `/usr/lib/systemd/system-shutdown/piratebox-ups-cutoff` hook (runs
+   after filesystems are remounted read-only - the safest moment) writes
+   0x55 only if a root-only marker `/run/piratebox/ups-cutoff-armed` exists.
+2. The marker is created by `request_poweroff()` only for a real
+   autoshutdown trigger (never for manual shutdowns or reboots), and only
+   when a config switch `hardware_cutoff=enabled` is set.
+3. Loop protection: at boot, `piratebox_power_journal.py` counts
+   `autoshutdown_triggered` in the last 6 h; at >= 2 it refuses to arm the
+   cutoff (the box then stays up on the charger instead of cycling), and
+   the existing 300 s boot grace plus "charging stands protection down"
+   already prevent an immediate re-trigger while the charger is present.
+4. Every write logged as a power event before it is issued.
+
+**Supervised validation plan (operator present, charger available,
+battery >= 3.9 V, Ethernet + console reachable, never on a low pack):**
+1. Read-only: dump 0x2D registers 0x00-0x10 (reads only) to see whether
+   anything looks like status - decide whether reads are safe at all.
+2. On battery (charger unplugged), with the hook armed manually:
+   `sudo systemctl poweroff`; time from halt to output off (OLED/ESP32
+   LEDs go dark; ESP32 sees USB power drop).
+3. Plug the charger in: does the Pi boot by itself? How long?
+4. Repeat with the charger connected *before* shutdown (does it cut and
+   restore, or never cut?).
+5. Repeat 2-3 once more to check consistency; check the journal shows
+   `previous_boot_orderly` each time.
+6. Only then: enable `hardware_cutoff` for real low-battery events.
+Abort: the HAT's own power switch restores normal behaviour; the hook is
+inert without its marker.
+

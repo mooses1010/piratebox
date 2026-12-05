@@ -261,11 +261,15 @@ def evaluate(state, cfg: dict, reading: dict, now: float, uptime_s, test_request
                 return s, events, False, _status(cfg, s, "pending", now, uptime_s, "boot grace - shutdown held")
             kind = "dry-run" if cfg["mode"] == "dry-run" else ("floor" if floor_hit and not sustained else "sustained")
             s.update(phase="triggered", triggered_at=int(now), attempts=s["attempts"] + 1, trigger_kind=kind)
+            # The evidence behind the decision, kept with the event so a
+            # trigger can be audited afterwards (2026-12-05).
+            evidence = {"lows": lows, "of": len(smp), "span_s": int(span),
+                        "basis": "sustained" if sustained else "floor"}
             if cfg["mode"] == "enabled":
-                events.append({"type": "autoshutdown_triggered", "v": v_used})
+                events.append(dict({"type": "autoshutdown_triggered", "v": v_used}, **evidence))
                 poweroff = True
             else:
-                events.append({"type": "autoshutdown_dry_run", "v": v_used})
+                events.append(dict({"type": "autoshutdown_dry_run", "v": v_used}, **evidence))
             return s, events, poweroff, _status(cfg, s, "triggered", now, uptime_s, note)
         return s, events, False, _status(cfg, s, "pending", now, uptime_s, note)
 

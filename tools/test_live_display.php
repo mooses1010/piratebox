@@ -108,7 +108,7 @@ foreach (['SecretHomeNet', 'deadbeefcafe0123abcd', 'trust_label', 'trusted_netwo
     t("payload omits $needle", !str_contains($json, $needle));
 }
 t('no DS18B20 ROM ids', !preg_match('/\b28[0-9a-f]{14}\b/', $json));
-t('no battery current/runtime', !str_contains($json, 'current_a') && !str_contains($json, 'runtime_hours'));
+t('no raw battery current or numeric runtime', !str_contains($json, 'current_a') && !str_contains($json, 'runtime_hours') && !str_contains($json, 'shunt'));
 t('uplink is a state word only', $p['fieldsync']['uplink'] === 'internet');
 
 // ---- alerts honesty

@@ -80,6 +80,14 @@ ups_assert_eq('both flags -> calibration verified', $verified['calibration_verif
 // --- summary text keeps labels attached -----------------------------------
 
 ups_assert_eq('summary: on battery', piratebox_ups_summary($ok), '3.91 V (measured), ~77% (estimate), running on battery (inferred)');
+// 2026-12-05: power + runtime range only with a provisional/verified calibration
+$prov = piratebox_parse_ups_block(ups_block(['calibration' => ['shunt_ohms' => 0.01, 'provisional' => true],
+    'estimated' => ['percent' => 77, 'runtime_range_hours' => [2.5, 4.0], 'percent_kind' => 'usable_before_shutdown']]), true);
+ups_assert_eq('provisional calibration parsed', [$prov['calibration_provisional'], $prov['shunt_ohms']], [true, 0.01]);
+ups_assert_eq('summary with provisional calibration', piratebox_ups_summary($prov),
+    '3.91 V (measured), ~77% (estimate), running on battery (inferred), ' . number_format($prov['power_w'], 1) . " W (calculated, provisional calibration), about 2.5\u{2013}4 h to automatic shutdown (estimate)");
+ups_assert_eq('runtime text short', piratebox_ups_runtime_text([0.0, 1.0]), 'under 1 h');
+ups_assert_eq('bogus range dropped', piratebox_parse_ups_block(ups_block(['estimated' => ['runtime_range_hours' => ['x', 2]]]), true)['runtime_range_hours'], null);
 ups_assert_eq('summary: no reading', piratebox_ups_summary($down), 'no reading (UNAVAILABLE)');
 ups_assert_eq('summary: low warning', str_ends_with(piratebox_ups_summary($low), 'LOW battery warning'), true);
 ups_assert_eq('flow label: idle', piratebox_ups_flow_label('idle'), 'External power, battery idle/full');
@@ -104,7 +112,8 @@ ups_assert_eq('unknown state normalised', $bogus['state'], 'unknown');
 ups_assert_eq('dry_run must be a real boolean', $bogus['dry_run'], false);
 $dry = piratebox_parse_autoshutdown_block(['mode' => 'dry-run', 'state' => 'triggered', 'dry_run' => true, 'trigger_kind' => 'dry-run']);
 ups_assert_eq('dry-run trigger label', piratebox_autoshutdown_label($dry), 'Would have shut down (dry run)');
-foreach (['disabled' => 'Disabled', 'armed' => 'Armed - on external power', 'monitoring' => 'Monitoring battery voltage', 'no_data' => 'No battery reading - cannot protect right now'] as $st => $label) {
+// 2026-12-05: when really enabled (not dry-run) the label says so.
+foreach (['disabled' => 'Disabled', 'armed' => 'Enabled - armed, on external power', 'monitoring' => 'Enabled - watching battery voltage, will power off cleanly', 'no_data' => 'No battery reading - cannot protect right now'] as $st => $label) {
     ups_assert_eq("label $st", piratebox_autoshutdown_label(piratebox_parse_autoshutdown_block(['mode' => 'enabled', 'state' => $st])), $label);
 }
 ups_assert_eq('stale helper: autoshutdown unknown', piratebox_parse_ups_block(ups_block(['autoshutdown' => ['mode' => 'enabled', 'state' => 'armed']]), false)['autoshutdown']['state'], 'unknown');

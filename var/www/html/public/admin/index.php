@@ -488,7 +488,7 @@ $connStats = piratebox_get_connection_stats();
             <div class="stat-card">
                 <span class="stat-label">Charge</span>
                 <span class="stat-value"><?= $ups['percent_estimate'] !== null ? '~' . (int) $ups['percent_estimate'] . '%' : '?' ?></span>
-                <span class="stat-sub">estimate from voltage - reads high while charging, low under load</span>
+                <span class="stat-sub"><?= $ups['percent_kind'] === 'usable_before_shutdown' ? 'usable charge before the automatic shutdown point - from loaded voltage and one observed discharge' : 'state-of-charge estimate from voltage - reads high while charging' ?></span>
             </div>
             <div class="stat-card">
                 <span class="stat-label">Power source</span>
@@ -498,7 +498,7 @@ $connStats = piratebox_get_connection_stats();
             <div class="stat-card">
                 <span class="stat-label">Battery current / power</span>
                 <span class="stat-value"><?= $ups['current_a'] !== null ? sprintf('%+.2f A', $ups['current_a']) . ($ups['power_w'] !== null ? ' / ' . number_format($ups['power_w'], 1) . ' W' : '') : '?' ?></span>
-                <span class="stat-sub">derived from shunt; + = charging<?= $ups['calibration_verified'] ? '' : ' - <strong>scale unverified</strong> until the on-battery check' ?></span>
+                <span class="stat-sub"><?= htmlspecialchars(piratebox_ups_current_label($ups)) ?> from the measured shunt voltage<?= $ups['shunt_ohms'] !== null ? ' (' . htmlspecialchars(rtrim(rtrim(number_format($ups['shunt_ohms'], 3), '0'), '.')) . ' &#8486;)' : '' ?>; + = charging<?= $ups['calibration_basis'] !== null ? ' - ' . htmlspecialchars($ups['calibration_basis']) : '' ?></span>
             </div>
             <?php $auto = $ups['autoshutdown']; ?>
             <div class="stat-card">
@@ -508,7 +508,7 @@ $connStats = piratebox_get_connection_stats();
             </div>
             <div class="stat-card">
                 <span class="stat-label">Runtime</span>
-                <span class="stat-value"><?= $ups['runtime_hours_estimate'] !== null ? '~' . number_format($ups['runtime_hours_estimate'], 1) . ' h' : '-' ?></span>
+                <span class="stat-value"><?= htmlspecialchars(piratebox_ups_runtime_text($ups['runtime_range_hours']) ?? '-') ?></span>
                 <span class="stat-sub"><?= $ups['runtime_basis'] !== null ? htmlspecialchars($ups['runtime_basis']) : 'only estimated while on battery' ?></span>
             </div>
         </div>

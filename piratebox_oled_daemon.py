@@ -1502,12 +1502,25 @@ def ups_glance_metrics(status, stale: bool) -> dict:
     pct = (ups.get("estimated") or {}).get("percent") if ups else None
     voltage = (ups.get("measured") or {}).get("battery_voltage_v") if ups else None
     if not isinstance(pct, int) or not isinstance(voltage, (int, float)):
-        return {"ups_percent": None, "ups_on_battery": False, "ups_alert": None}
+        return {"ups_percent": None, "ups_on_battery": False, "ups_alert": None, "ups_runtime_short": None}
     return {
         "ups_percent": pct,
         "ups_on_battery": (ups.get("inferred") or {}).get("power_source") == "battery",
         "ups_alert": (ups.get("alert") or {}).get("level"),
+        "ups_runtime_short": ups_runtime_short(ups),
     }
+
+
+def ups_runtime_short(ups) -> str:
+    """'3-4.5H' / '<1H' from the published runtime RANGE (2026-12-05), or
+    None. Never a single number - the estimate is from one discharge."""
+    rr = (ups.get("estimated") or {}).get("runtime_range_hours") if isinstance(ups, dict) else None
+    if not (isinstance(rr, list) and len(rr) == 2 and all(isinstance(x, (int, float)) for x in rr) and 0 <= rr[0] < rr[1] <= 48):
+        return None
+    if rr[1] <= 1.0:
+        return "<1H"
+    f = lambda x: ("%.1f" % x).rstrip("0").rstrip(".")
+    return f"{f(rr[0])}-{f(rr[1])}H"
 
 
 def compute_display_tier(mode: str, status, stale: bool, hardware_warning_text: str = None) -> str:

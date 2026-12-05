@@ -257,7 +257,7 @@ class UpsOledTests(unittest.TestCase):
 
     def test_glance_metrics(self):
         self.assertEqual(oled.ups_glance_metrics(_ups_status("low"), False),
-                         {"ups_percent": 78, "ups_on_battery": True, "ups_alert": "low"})
+                         {"ups_percent": 78, "ups_on_battery": True, "ups_alert": "low", "ups_runtime_short": None})
 
 
 class SillyEnabledFileTests(unittest.TestCase):

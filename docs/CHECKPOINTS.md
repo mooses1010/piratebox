@@ -2099,3 +2099,14 @@ correlation after charge termination (POWER-UPS-DESIGN §10g).
 **Rollback:** `git revert -m1 c70a5e2` + redeploy, or restore
 `~/piratebox-backups/p5-pre-20261204-211503`. Nothing in nginx, nftables,
 NetworkManager or SSH was changed on the box.
+
+## 2026-12-05 afternoon - autoshutdown enabled, provisional 0.01 ohm calibration, runtime range, power journal (branch `power-cal`)
+
+- Operator enabled automatic shutdown (`set_piratebox_ups_autoshutdown.sh enabled`); verified live: enabled, armed, dry_run false, no stale pending/trigger. 65 s pending->trigger on 2026-12-05 audited = intended 5-of-6 policy (POWER-UPS-DESIGN §14d, test RealDischarge20261205); trigger events now record their evidence.
+- Calibration: provisional 0.01 ohm default (36.7 Wh integrated vs 38.5 nominal), override/revert via `/etc/piratebox/ups-calibration.conf` (`shunt_ohms=0.05`). Flow thresholds unchanged (expressed in shunt mV). History sampler records raw `ups_shunt_mv`; Environment chart converts old + new to the active calibration.
+- Usable-before-shutdown % from the observed curve while discharging; runtime RANGE (never one number) after 10 min on battery at a similar load. Homepage, Stats, admin, Environment, Live Display, OLED RUNTIME page.
+- Power journal (`piratebox_power_journal.py` + `piratebox-power-journal.service`): boot/orderly-stop markers, previous-boot verdict into power_events.
+- Undervoltage analysis (§15), hardware cutoff plan (§17, no MCU writes), discharge baseline `docs/data/battery-discharge-2026-12-05.csv`.
+- Tests: full suite 0 failed (new: test_power_journal.py, test_ups_history_merge.php, glance runtime page, ups/shutdown additions).
+- **Root-side install pending:** `sudo ./setup_piratebox_ups.sh` (UPS module, shutdown module, sampler, OLED daemon+glance, journal). Until then the web side shows the live module's output (calibration fields absent -> labels fall back to "calibration unverified", no runtime).
+- Rollback: `git revert` the merge; files the installer replaces are backed up under `~/piratebox-backups/ups-hat-d-pre-*`.

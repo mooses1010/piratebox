@@ -244,10 +244,12 @@ class UpsSampleTests(unittest.TestCase):
                 "measured": measured if measured is not None else {"battery_voltage_v": 3.91, "shunt_mv": 40.0},
                 "derived": derived if derived is not None else {"battery_current_a": -0.8, "battery_power_w": 3.13}}
 
-    def test_fresh_block_records_all_three(self):
+    def test_fresh_block_records_voltage_and_raw_shunt(self):
         rec, skip = [], []
         sampler.sample_ups(self._block(), 1010.0, rec, skip)
-        self.assertEqual(rec, ["ups_battery_voltage", "ups_battery_current", "ups_battery_power"])
+        # 2026-12-05: raw shunt mV instead of calibration-dependent current/power
+        self.assertEqual(rec, ["ups_battery_voltage", "ups_shunt_mv"])
+        self.assertEqual(history_mod.load_signal_history("ups_shunt_mv")["raw"][0]["v"], 40.0)
         self.assertEqual(history_mod.load_signal_history("ups_battery_voltage")["raw"][0]["v"], 3.91)
 
     def test_unavailable_block_records_nothing(self):

@@ -258,9 +258,12 @@ if (!function_exists('piratebox_history_catalog')) {
 
         $ups = $ups ?? piratebox_get_ups_status();
         $dir = $historyDir ?? PIRATEBOX_HISTORY_DIR;
-        foreach (['ups_voltage' => 'ups_battery_voltage', 'ups_current' => 'ups_battery_current'] as $group => $signalId) {
-            if (is_file($dir . '/' . $signalId . '.json')) {
-                $catalog[$group] = ['signal_id' => $signalId, 'current_state' => $ups['state']];
+        foreach (['ups_voltage' => ['ups_battery_voltage'], 'ups_current' => ['ups_shunt_mv', 'ups_battery_current']] as $group => $signalIds) {
+            foreach ($signalIds as $signalId) {
+                if (is_file($dir . '/' . $signalId . '.json')) {
+                    $catalog[$group] = ['signal_id' => $signalId, 'current_state' => $ups['state']];
+                    break;
+                }
             }
         }
 
@@ -304,3 +307,43 @@ if (!function_exists('piratebox_history_catalog')) {
         return $catalog;
     }
 }
+
+if (!function_exists('piratebox_history_ups_current')) {
+    /**
+     * Battery current history at the ACTIVE calibration (2026-12-05).
+     * Until 2026-12-05 the sampler stored a derived current computed at
+     * 0.05 ohm (ups_battery_current); since then it stores the raw shunt
+     * voltage (ups_shunt_mv). Both are converted here with $shuntOhms, so
+     * the chart never mixes two scales. Older points are used only before
+     * the first raw-shunt point. + = charging (raw negative shunt).
+     */
+    function piratebox_history_ups_current(int $rangeSeconds, float $shuntOhms, ?int $now = null, ?string $historyDir = null): array
+    {
+        $shuntOhms = $shuntOhms > 0 ? $shuntOhms : 0.01;
+        $scale = static function (array $p, float $k): array {
+            $out = ['t' => $p['t'], 'v' => round($p['v'] * $k, 4)];
+            if (array_key_exists('min', $p)) {
+                $a = $p['min'] !== null ? $p['min'] * $k : null;
+                $b = $p['max'] !== null ? $p['max'] * $k : null;
+                // a negative factor swaps which end is the minimum
+                $out['min'] = ($k < 0 ? $b : $a) !== null ? round($k < 0 ? $b : $a, 4) : null;
+                $out['max'] = ($k < 0 ? $a : $b) !== null ? round($k < 0 ? $a : $b, 4) : null;
+            }
+            return $out;
+        };
+        $new = piratebox_history_query('ups_shunt_mv', $rangeSeconds, $now, $historyDir);
+        $old = piratebox_history_query('ups_battery_current', $rangeSeconds, $now, $historyDir);
+        $firstNew = $new['points'] !== [] ? $new['points'][0]['t'] : PHP_INT_MAX;
+        $points = [];
+        foreach ($old['points'] as $p) {
+            if ($p['t'] < $firstNew) {
+                $points[] = $scale($p, 0.05 / $shuntOhms);   // stored at 0.05 ohm
+            }
+        }
+        foreach ($new['points'] as $p) {
+            $points[] = $scale($p, -1.0 / 1000.0 / $shuntOhms);
+        }
+        return ['tier' => $new['points'] !== [] ? $new['tier'] : $old['tier'], 'points' => $points];
+    }
+}
+

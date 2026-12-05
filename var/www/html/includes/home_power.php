@@ -29,9 +29,16 @@ declare(strict_types=1);
 //   - Old data is never shown as current: a reading older than
 //     PIRATEBOX_HOME_POWER_STALE_SECONDS, or a stale status helper,
 //     replaces the whole indicator with "not available".
-//   - Runtime stays hidden until PIRATEBOX_HOME_POWER_SHOW_RUNTIME is
-//     set after an endurance run validates the estimate - even once
-//     piratebox_ups.py starts publishing one.
+//   - Runtime (2026-12-05): shown only as the RANGE piratebox_ups.py
+//     publishes from the observed 2026-12-05 discharge, after 10 min on
+//     battery and at a load like the reference run ("about 3-4.5 h
+//     left"); never a single precise number.
+//   - Provisional calibration (2026-12-05): the full discharge showed
+//     the real on-battery draw reads 12-19 mV on the shunt, never near
+//     the 7.5 mV discharge threshold, so "idle" now reliably means the
+//     load is externally supplied. "Battery charged" is shown when idle
+//     near the charge ceiling with the provisional (or a verified)
+//     calibration.
 
 require_once __DIR__ . '/ups.php';
 
@@ -43,7 +50,7 @@ if (!defined('PIRATEBOX_HOME_POWER_STALE_SECONDS')) {
 // Flip only after a supervised endurance run validates the runtime
 // estimate (POWER-UPS-DESIGN.md §10d step 6). Needs calibration too.
 if (!defined('PIRATEBOX_HOME_POWER_SHOW_RUNTIME')) {
-    define('PIRATEBOX_HOME_POWER_SHOW_RUNTIME', false);
+    define('PIRATEBOX_HOME_POWER_SHOW_RUNTIME', true);
 }
 // Idle near the 4.20 V charge ceiling = charge terminated. Only used
 // once calibration is verified (see header).
@@ -77,6 +84,7 @@ if (!function_exists('piratebox_home_power_view')) {
             'state' => 'unavailable', 'tone' => 'muted', 'icon' => 'unknown',
             'primary' => 'Power status unavailable', 'detail' => null,
             'percent' => null, 'remaining' => false, 'percent_first' => false, 'runtime_hours' => null,
+            'runtime_text' => null, 'percent_title' => 'Estimated from battery voltage',
         ];
 
         if (!$helperFresh) {
@@ -126,7 +134,14 @@ if (!function_exists('piratebox_home_power_view')) {
         $flow = $ups['flow'] ?? null;
         $alert = $ups['alert'] ?? null;
         $verified = ($ups['calibration_verified'] ?? false) === true;
+        $calibrated = $verified || ($ups['calibration_provisional'] ?? false) === true;
         $view['percent'] = $pct;
+        if (($ups['percent_kind'] ?? null) === 'usable_before_shutdown') {
+            $view['percent_title'] = 'Estimated usable charge before the automatic safe shutdown, from battery voltage';
+        }
+        $runtimeText = (PIRATEBOX_HOME_POWER_SHOW_RUNTIME && $flow === 'discharging')
+            ? piratebox_ups_runtime_text($ups['runtime_range_hours'] ?? null) : null;
+        $view['runtime_text'] = $runtimeText;
         $view['icon'] = 'battery';
 
         // Debounced voltage alerts first: they only arise when not on
@@ -137,7 +152,7 @@ if (!function_exists('piratebox_home_power_view')) {
                 'state' => $alert, 'tone' => $critical ? 'bad' : 'warn',
                 'primary' => $flow === 'discharging' ? 'Running on battery' : ($critical ? 'Battery critical' : 'Battery low'),
                 'detail' => $flow === 'discharging' ? ($critical ? 'Critically low' : 'Low battery') : null,
-                'remaining' => true,
+                'remaining' => true, 'runtime_text' => $runtimeText,
             ]);
         }
         if ($flow === 'discharging') {
@@ -145,8 +160,8 @@ if (!function_exists('piratebox_home_power_view')) {
             return array_merge($view, [
                 'state' => 'battery', 'tone' => 'neutral', 'primary' => 'Running on battery',
                 'remaining' => true,
-                'runtime_hours' => (PIRATEBOX_HOME_POWER_SHOW_RUNTIME && $verified && is_float($runtime) && $runtime > 0)
-                    ? $runtime : null,
+                'runtime_hours' => ($runtimeText !== null && is_float($runtime) && $runtime > 0) ? $runtime : null,
+                'runtime_text' => $runtimeText,
             ]);
         }
         if ($flow === 'charging') {
@@ -155,10 +170,10 @@ if (!function_exists('piratebox_home_power_view')) {
                 'primary' => 'External power', 'detail' => 'Battery charging',
             ]);
         }
-        if ($flow === 'idle' && $verified && $ups['voltage_v'] >= PIRATEBOX_HOME_POWER_FULL_VOLTAGE) {
+        if ($flow === 'idle' && $calibrated && $ups['voltage_v'] >= PIRATEBOX_HOME_POWER_FULL_VOLTAGE) {
             return array_merge($view, [
                 'state' => 'full', 'tone' => 'ok', 'icon' => 'plug',
-                'primary' => 'External power', 'detail' => 'Battery fully charged', 'percent' => null,
+                'primary' => 'External power', 'detail' => $verified ? 'Battery fully charged' : 'Battery charged', 'percent' => null,
             ]);
         }
         // idle while unverified, or no usable flow: don't guess.
@@ -205,7 +220,7 @@ if (!function_exists('piratebox_home_power_inner_html')) {
         $percent = null;
         if ($view['percent'] !== null) {
             $pct = (int) $view['percent'];
-            $percent = '<span title="Estimated from battery voltage">'
+            $percent = '<span title="' . $h((string) ($view['percent_title'] ?? 'Estimated from battery voltage')) . '">'
                 . '<span aria-hidden="true">~' . $pct . '%</span>'
                 . '<span class="visually-hidden">about ' . $pct . ' percent</span>'
                 . ($view['remaining'] ? ' remaining' : '') . '</span>';
@@ -220,8 +235,9 @@ if (!function_exists('piratebox_home_power_inner_html')) {
         if ($percent !== null) {
             $parts[] = $percent;
         }
-        if ($view['runtime_hours'] !== null) {
-            $parts[] = $h('about ' . rtrim(rtrim(number_format((float) $view['runtime_hours'], 1), '0'), '.') . ' h left');
+        if (($view['runtime_text'] ?? null) !== null) {
+            $parts[] = '<span title="Estimated range to the automatic safe shutdown, from one observed discharge">'
+                . $h($view['runtime_text'] . ' left') . '</span>';
         }
         return piratebox_home_power_icon($view['icon'], $view['percent'])
             . '<span class="power-status-text">' . implode(' <span aria-hidden="true">&middot;</span> ', $parts) . '</span>';

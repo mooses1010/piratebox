@@ -65,10 +65,11 @@ if (!function_exists('piratebox_autoshutdown_label')) {
             return 'Status unknown (protection not reporting)';
         }
         $dry = $a['dry_run'] ? ' (dry run - would not power off)' : '';
+        $live = ($a['mode'] ?? null) === 'enabled' && !$a['dry_run'];
         return match ($a['state']) {
             'disabled' => 'Disabled',
-            'armed' => 'Armed - on external power' . $dry,
-            'monitoring' => 'Monitoring battery voltage' . $dry,
+            'armed' => $live ? 'Enabled - armed, on external power' : 'Armed - on external power' . $dry,
+            'monitoring' => $live ? 'Enabled - watching battery voltage, will power off cleanly' : 'Monitoring battery voltage' . $dry,
             'pending' => 'Low battery - shutdown pending' . $dry,
             'triggered' => ($a['trigger_kind'] === 'test' ? 'Test shutdown in progress' : ($a['dry_run'] || $a['trigger_kind'] === 'dry-run' ? 'Would have shut down (dry run)' : 'Shutting down - low battery')),
             'no_data' => 'No battery reading - cannot protect right now' . $dry,
@@ -108,8 +109,14 @@ if (!function_exists('piratebox_parse_ups_block')) {
             'percent_estimate' => null,
             'runtime_hours_estimate' => null,
             'runtime_basis' => null,
+            'runtime_range_hours' => null,
+            'percent_kind' => null,
+            'percent_basis' => null,
             'alert' => null,
             'calibration_verified' => false,
+            'calibration_provisional' => false,
+            'shunt_ohms' => null,
+            'calibration_basis' => null,
             'problems' => [],
             'read_at' => null,
             'autoshutdown' => piratebox_parse_autoshutdown_block(null),
@@ -142,6 +149,17 @@ if (!function_exists('piratebox_parse_ups_block')) {
         $out['percent_estimate'] = is_int($estimated['percent'] ?? null) ? $estimated['percent'] : null;
         $out['runtime_hours_estimate'] = $num($estimated['runtime_hours'] ?? null);
         $out['runtime_basis'] = is_string($estimated['runtime_basis'] ?? null) ? $estimated['runtime_basis'] : null;
+        $rr = $estimated['runtime_range_hours'] ?? null;
+        if (is_array($rr) && count($rr) === 2 && $num($rr[0] ?? null) !== null && $num($rr[1] ?? null) !== null
+            && $rr[0] >= 0 && $rr[1] > $rr[0] && $rr[1] <= 48) {
+            $out['runtime_range_hours'] = [(float) $rr[0], (float) $rr[1]];
+        }
+        $out['percent_kind'] = in_array($estimated['percent_kind'] ?? null, ['state_of_charge', 'usable_before_shutdown'], true)
+            ? $estimated['percent_kind'] : null;
+        $out['percent_basis'] = is_string($estimated['percent_basis'] ?? null) ? $estimated['percent_basis'] : null;
+        $out['calibration_provisional'] = ($calibration['provisional'] ?? false) === true;
+        $out['shunt_ohms'] = $num($calibration['shunt_ohms'] ?? null);
+        $out['calibration_basis'] = is_string($calibration['basis'] ?? null) ? $calibration['basis'] : null;
         $level = $ups['alert']['level'] ?? null;
         $out['alert'] = in_array($level, ['normal', 'low', 'critical'], true) ? $level : null;
         $out['calibration_verified'] = ($calibration['shunt_scale_verified'] ?? false) === true
@@ -202,9 +220,46 @@ if (!function_exists('piratebox_ups_summary')) {
             $parts[] = '~' . $ups['percent_estimate'] . '% (estimate)';
         }
         $parts[] = strtolower(piratebox_ups_flow_label($ups['flow'])) . ' (inferred)';
+        if ($ups['power_w'] !== null && $ups['flow'] === 'discharging'
+            && (($ups['calibration_verified'] ?? false) || ($ups['calibration_provisional'] ?? false))) {
+            $parts[] = number_format($ups['power_w'], 1) . ' W (' . piratebox_ups_current_label($ups) . ')';
+        }
+        $rt = piratebox_ups_runtime_text($ups['runtime_range_hours'] ?? null);
+        if ($rt !== null) {
+            $parts[] = $rt . ' to automatic shutdown (estimate)';
+        }
         if (in_array($ups['alert'], ['low', 'critical'], true)) {
             $parts[] = strtoupper($ups['alert']) . ' battery warning';
         }
         return implode(', ', $parts);
+    }
+}
+
+if (!function_exists('piratebox_ups_runtime_text')) {
+    /** "about 3-4.5 h" / "under 1 h" from a published range, or null. */
+    function piratebox_ups_runtime_text(?array $range): ?string
+    {
+        if ($range === null) {
+            return null;
+        }
+        $f = static fn(float $x): string => rtrim(rtrim(number_format($x, 1), '0'), '.');
+        if ($range[1] <= 1.0) {
+            return 'under 1 h';
+        }
+        return 'about ' . $f($range[0]) . "\u{2013}" . $f($range[1]) . ' h';
+    }
+}
+
+if (!function_exists('piratebox_ups_current_label')) {
+    /** How a calculated current/power must be qualified, given the calibration. */
+    function piratebox_ups_current_label(array $ups): string
+    {
+        if ($ups['calibration_verified'] ?? false) {
+            return 'calculated';
+        }
+        if ($ups['calibration_provisional'] ?? false) {
+            return 'calculated, provisional calibration';
+        }
+        return 'calculated, calibration unverified';
     }
 }

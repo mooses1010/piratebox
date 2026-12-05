@@ -151,8 +151,9 @@ if (($_GET['history'] ?? '') === '1') {
         $q = piratebox_history_query($historyCatalog['ups_voltage']['signal_id'], $rangeSeconds);
         $series[] = ['label' => 'Battery voltage (measured)', 'points' => $q['points']];
     } elseif ($group === 'ups_current' && $historyCatalog['ups_current'] !== null) {
-        $q = piratebox_history_query($historyCatalog['ups_current']['signal_id'], $rangeSeconds);
-        $series[] = ['label' => 'Battery current (derived, + = charging)', 'points' => $q['points']];
+        $upsNow = piratebox_get_ups_status();
+        $q = piratebox_history_ups_current($rangeSeconds, (float) ($upsNow['shunt_ohms'] ?? 0.01));
+        $series[] = ['label' => 'Battery current (' . piratebox_ups_current_label($upsNow) . ', + = charging)', 'points' => $q['points']];
     } else {
         http_response_code(400);
         echo json_encode(['error' => 'invalid group']);
@@ -409,7 +410,7 @@ function piratebox_env_duration_text(?float $seconds): string
         </div>
         <?php endif; ?>
 
-        <?php foreach (['ups_voltage' => ['Battery Voltage (UPS)', ' V', 'Measured directly at the UPS HAT\'s battery monitor.'], 'ups_current' => ['Battery Current (UPS)', ' A', 'Derived from the battery monitor\'s shunt reading; positive = charging, negative = running on battery. The absolute scale is not yet physically verified.']] as $upsGroup => [$upsTitle, $upsUnit, $upsNote]): ?>
+        <?php foreach (['ups_voltage' => ['Battery Voltage (UPS)', ' V', 'Measured directly at the UPS HAT\'s battery monitor.'], 'ups_current' => ['Battery Current (UPS)', ' A', 'Calculated from the battery monitor\'s measured shunt voltage with the active calibration (provisionally 0.01 ohm since 2026-12-05 - supported by a full discharge, not by an independent meter); older history is converted to the same scale. Positive = charging, negative = running on battery.']] as $upsGroup => [$upsTitle, $upsUnit, $upsNote]): ?>
         <?php if ($historyCatalog[$upsGroup] !== null): ?>
         <div class="history-chart-panel" data-history-group="<?= $upsGroup ?>" data-history-unit="<?= $upsUnit ?>" data-history-decimals="2">
             <h3><?= htmlspecialchars($upsTitle) ?></h3>
