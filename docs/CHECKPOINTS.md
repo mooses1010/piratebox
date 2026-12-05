@@ -1954,3 +1954,15 @@ excludes (nothing tracked there, so safe meanwhile).
   DHCP but none of its browser requests reached nginx. Next check: phone
   with mobile data off (or tap "Sign in to network"), type
   `http://10.0.0.1/` in full.
+
+## 2026-12-04 16:21 replug trust, second fix (`7f37e9d`, deployed web; FieldSync reinstall pending)
+
+- Operator's 2nd unplug/replug (16:17:32-16:18:47) with `11472ef` installed
+  still came back untrusted: on this LAN the internet checks use IPv6 and
+  DNS goes to 192.168.1.100, so nothing resolved the IPv4 gateway's MAC.
+  Probe now nudges ARP (one empty UDP datagram to gateway:9) and re-reads.
+- Phone access issue: operator traced it to a browser permission on the
+  phone; resolved, not a PirateBox fault.
+- Found from the phone's log lines: shared `assets/scripts.js` unread-badge
+  polls used relative URLs -> 404 on every page outside `/` (pre-existing
+  since 2026-02-12). Fixed and deployed; `/chat.php?fetch=1` = 200 JSON.
