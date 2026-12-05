@@ -388,3 +388,34 @@ only for new data sources or real bugs.
 - Tests: `tools/test_live_display.php` 84 checks. JavaScript was
   structure-checked only (no JS engine on the Pi); visual check pending.
 
+
+## 14. Phase 5 corrections (2026-12-04 night) - feature-complete
+
+From the operator's screenshots of all 13 screens. No new screens; Live
+Display is feature-complete for this phase.
+
+- **Christmas Harbor:** the harbour scenery is lower (≤130 px / 15 vh) and
+  at half opacity; footers, Captain's Log stats and Atlas captions sit on
+  an 84 % page-colour backing above the scenery (z-index 3); screens start
+  20 px lower so the garland lights clear the headings. The backing is a
+  shared rule, so every theme's footers gained the same contrast.
+- **Local Weather:** the hourly plot has a minimum height and the screen
+  shrinks spacing below 900 px tall, so the source/freshness line fits.
+- **System Health battery:** one source line from one rule - charging →
+  External, discharging → Battery, terminated charge → External, near-zero
+  current → "Not confirmed (battery idle)" with a note why. The old
+  contradictory "power source not confirmed" + "External - inferred" pair
+  is gone. Uncalibrated current is still never shown as a number.
+- **Atlas rotation:** each map gets a rank from its catalog title and size
+  (`piratebox_display_map_rank`): "(text)" pages, index maps and map keys
+  are excluded from the automatic rotation (6 of 678); physical, relief,
+  ocean and world maps ×2; maps from 1960 or earlier ×1.6; administrative
+  ×0.8; report figures (defence industry, order of battle, quoted report
+  maps) ×0.4; small images ×0.5. Nothing is removed from the library and
+  manual browsing is unchanged. 55 % of the weighted rotation is now rank ≥2.
+- **Controls:** the bar stayed visible after a mouse click because of
+  `:focus-within`. Now it shows on activity or hover, and stays only for
+  keyboard focus (`:has(:focus-visible)`, which older browsers skip
+  harmlessly); it auto-hides otherwise and never covers footers for long.
+- Tests: `tools/test_live_display.php` 96 checks. Visual result not seen by
+  Claude; the operator's next screenshots are the check.

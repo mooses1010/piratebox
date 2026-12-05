@@ -6,6 +6,34 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Field firewall never fails open (2026-12-04 night)
+
+The first field-firewall design reopened SSH and admin on Ethernet whenever
+FieldSync stopped, to avoid locking the operator out. Reversed on review:
+SSH uses password authentication, so a FieldSync crash at a hotel would
+have exposed it to the hotel network. Now a silent FieldSync holds the
+last real verdict only while the same cable stays plugged in, and is
+otherwise *closed*; the only automatic opening is SSH, rate-limited, in the
+first 10 minutes after boot (a power-cycle recovery for a broken
+FieldSync). Lockout recovery relies on paths that do not need SSH: the
+120 s auto-rollback while applying, the visitor-Wi-Fi admin "Trust the
+network on Ethernet now" button (pb-ap is outside the profile), and the
+HDMI console. Do not reintroduce `stopped → accept`.
+
+## HTTPS admin with a device-local, name-constrained CA (2026-12-04 night)
+
+Chosen over a pinned self-signed certificate because renewals and new LAN
+addresses then need no re-enrolment, and the standard "install CA" flows
+work on iOS and Android. The CA is limited by critical name constraints to
+`piratebox`, `piratebox.local` and private IPv4, so its key cannot
+impersonate public sites. HTTPS serves `/admin/` only; the public site and
+captive portal stay plain HTTP and visitors never see a certificate; no
+HSTS. Port-80 admin is redirected only after the operator has used HTTPS
+successfully (`enforce`), and can be restored with `unenforce`. The
+fingerprint the operator compares comes from the OLED or SSH, never from
+the HTTP page, and the OLED reads a root-owned copy the web server cannot
+change.
+
 ## Dev backup retention (2026-12-04 late)
 
 `~/piratebox-backups` had grown to 2.7 GB because pre-deploy copies were
