@@ -167,6 +167,14 @@ foreach ($ic[1] as $arg) {
 t('icon() only receives fixed templates', $okIcon && count($ic[1]) > 5);
 t('display never posts', !preg_match("/method:\s*'POST'|method:\s*\"POST\"/i", $js));
 
+// ---- the HTML shell renders (no fetch parameter)
+$_GET = [];
+ob_start();
+(static function () { include __DIR__ . '/../var/www/html/public/display/index.php'; })();
+$html = ob_get_clean();
+t('shell renders', str_contains($html, 'id="ld-stage"') && str_contains($html, '"sakura"') && str_contains($html, 'display.js?v='));
+t('shell loads no external assets', !preg_match('#(src|href)="https?://#', $html));
+
 rmrf($root);
 echo "$pass passed, " . count($fail) . " failed\n";
 foreach ($fail as $f) echo "  FAIL: $f\n";

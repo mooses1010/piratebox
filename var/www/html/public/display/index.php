@@ -16,6 +16,7 @@ declare(strict_types=1);
 // No login, no writes, no controls of any hardware or radio.
 
 require_once __DIR__ . '/../../includes/live_display.php';
+require_once __DIR__ . '/../../includes/theme.php';
 
 $fetch = is_string($_GET['fetch'] ?? null) ? $_GET['fetch'] : '';
 if ($fetch === 'data' || $fetch === 'maps') {
