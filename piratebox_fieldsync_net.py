@@ -256,21 +256,32 @@ def probe(iface="eth0", trusted=None, salt="", deep=True, runner=None, checks=No
     if not gw:
         res["state"] = "no_gateway"
         return _done(res, t0)
-    try:
-        mac = gateway_lladdr(gw, iface, runner)
-    except ReadError:
-        mac = None
-    fp = fingerprint(iface, gw, mac, salt)
-    if fp and trusted and fp in trusted:
-        res["trusted"] = True
-        res["trust_label"] = trusted[fp]
-        res["fingerprint"] = fp  # only ever exposed for a network already saved as trusted
-    res["_fingerprint_private"] = fp  # stripped before publishing; used only to save "trust this network"
+    def identify():
+        try:
+            mac = gateway_lladdr(gw, iface, runner)
+        except ReadError:
+            mac = None
+        fp = fingerprint(iface, gw, mac, salt)
+        if fp and trusted and fp in trusted:
+            res["trusted"] = True
+            res["trust_label"] = trusted[fp]
+            res["fingerprint"] = fp  # only ever exposed for a network already saved as trusted
+        res["_fingerprint_private"] = fp  # stripped before publishing; used only to save "trust this network"
+        return fp
+
+    fp = identify()
     res["state"] = "local_only"
     if not deep:
         return _done(res, t0)
     res["dns"] = c["resolves"](DNS_NAME)
     res["http"] = c["http"]()
+    if fp is None:
+        # Just after plug-in the kernel's ARP cache is empty (it is flushed on
+        # link loss), so the gateway's MAC isn't known yet and a trusted
+        # network looked untrusted until the next probe (5 min). The DNS/HTTP
+        # checks above go through the gateway and resolve it - read again.
+        # (Found in the 2026-12-04 supervised unplug/replug test.)
+        fp = identify()
     tls, date = c["tls"]()
     res["tls"] = tls
     res["server_date"] = date

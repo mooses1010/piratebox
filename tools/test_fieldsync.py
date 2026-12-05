@@ -446,6 +446,31 @@ class TestNet(unittest.TestCase):
         r = self.runner({k: v for k, v in self.TABLE.items() if "route" not in k})
         self.assertEqual(net.probe("eth0", runner=r, checks=self.checks())["state"], "no_gateway")
 
+    def test_trust_recognised_when_gateway_mac_learned_during_checks(self):
+        # Replug at home: ARP cache empty at first read, filled by the checks.
+        arp = {}
+        table = {k: v for k, v in self.TABLE.items() if "neigh" not in k}
+
+        def r(args):
+            key = " ".join(args[2:])
+            if "neigh show" in key:
+                return json.dumps(arp.get("e", []))
+            for k, v in table.items():
+                if k in key:
+                    return json.dumps(v)
+            return "[]"
+
+        def http():
+            arp["e"] = self.TABLE["neigh show 192.0.2.1"]
+            return "ok"
+        c = self.checks()
+        c["http"] = http
+        fp = net.fingerprint("eth0", "192.0.2.1", "aa:bb:cc:00:11:22", "salt")
+        res = net.probe("eth0", trusted={fp: "Home"}, salt="salt", runner=r, checks=c)
+        self.assertEqual(res["state"], "internet")
+        self.assertTrue(res["trusted"])
+        self.assertEqual(res["trust_label"], "Home")
+
     def test_trust_and_privacy(self):
         r = self.runner(self.TABLE)
         fp = net.fingerprint("eth0", "192.0.2.1", "aa:bb:cc:00:11:22", "salt")
