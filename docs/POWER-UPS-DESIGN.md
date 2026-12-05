@@ -818,6 +818,43 @@ Impact so far: none observed - no service failure, no I2C or USB loss, no
 filesystem errors. The SD-card corruption risk from repeated dips is small
 but real, which keeps this on the list.
 
+### 10h. Unplanned full-day battery run (2026-12-05 07:16:40-13:59, auto-shutdown dry-run)
+
+External power was lost at **07:16:40** (`on_battery` event; cause not
+yet known - not a planned test) and the box ran on battery, normal idle
+load, unattended, until the operator plugged the charger back in at
+~13:59 at **3.268 V** after the critical warning. Automatic shutdown did
+not act because it is in dry-run (by design).
+
+| Time | Event | Voltage |
+|---|---|---|
+| 07:14 | last reading on the charger | 4.18 V |
+| 07:16:40 | `on_battery` | - |
+| 12:47:07 | `battery_low` (3.50 V warning) | 3.50 V |
+| 13:27:57 / 13:29:02 | `autoshutdown_pending` / `autoshutdown_dry_run` (would have shut down here) | 3.396 / 3.392 V |
+| 13:53:32 | `battery_critical` | ~3.30 V |
+| ~13:59 | charger reconnected | 3.268 V |
+
+**Runtime:** 6 h 42 min from full to 3.27 V; 6 h 12 min to the 3.39 V
+point where a live auto-shutdown would have powered off.
+
+**Calibration evidence (strongest so far):** at 3.27 V the shunt read
+18.67 mV. At the configured 0.05 Ω that is 0.37 A (≈1.2 W); over 6.7 h
+that would be ≈8 Wh, only ~21 % of the 38.5 Wh pack - inconsistent with
+going from full to below 3.3 V. At 0.01 Ω it is 1.87 A (≈6.1 W), which
+over 6.7 h matches most of the pack's energy. Together with run 1 (5.3 W
+at 0.01 Ω) this strongly supports **0.01 Ω**. Calibration is still
+unchanged (operator decision; an inline meter would settle it).
+
+**Undervoltage:** 71 kernel events after 07:00 (07 h 18, 08 h 22, 09 h 26,
+10 h 5, none after ~10:30) - while on battery at 4.1-3.8 V, not at the
+low end. No service failures were seen.
+
+**Auto-shutdown dry-run behaved as designed:** pending at 3.396 V,
+triggered (dry-run) after the 5-of-6 sustain check 65 s later, events
+logged to device-history.json. This is the first real end-to-end exercise
+of its decision path on a genuinely discharging pack.
+
 ## 11. Future improvements (not started)
 
 - Flip `SHUNT_SCALE_VERIFIED` / `SIGN_CONVENTION_VERIFIED` after §10;
