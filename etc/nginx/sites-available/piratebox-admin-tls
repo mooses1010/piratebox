@@ -49,6 +49,17 @@ server {
         alias /etc/piratebox/admin-ca-public/piratebox-admin-ca.crt;
         default_type application/x-x509-ca-cert;
     }
+    # 2026-12-05: password-free trust check for the enrolment page. The
+    # page (plain HTTP) fetch()es this; a browser only lets the request
+    # succeed if it already trusts the PirateBox CA - an untrusted
+    # certificate cannot be clicked through from script. Public text, no
+    # secrets, no auth, so CORS * is harmless.
+    location = /tls-check {
+        default_type text/plain;
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header Cache-Control "no-store" always;
+        return 200 "piratebox-admin-tls-ok\n";
+    }
     location ~ /\. { deny all; }
     location / {
         return 302 http://$host$request_uri;

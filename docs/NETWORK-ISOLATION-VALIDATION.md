@@ -1,8 +1,9 @@
 # Network isolation and field-firewall validation
 
-Status (2026-12-04, late night): profile redesigned (no fail-open) and
-validated with real packets in a network namespace; **supervised test on
-the real box pending** (§3).
+Status (2026-12-05): profile redesigned (no fail-open), **blind post-boot
+SSH window replaced by the helper's own home check**, validated with real
+packets in a network namespace (17 states); **supervised test on the real
+box pending** (§3).
 Automated snapshot: `tools/network_isolation_check.sh` (no root, changes
 nothing).
 
@@ -25,11 +26,33 @@ nothing).
 
 Three chains on eth0 only; the visitor side (`pb-ap`) is never touched:
 
-| Chain | Covers | trusted | untrusted / nolink | no report, same cable session | no report, ≤10 min after boot | no report otherwise |
+| Chain | Covers | trusted | untrusted / nolink | no report, same cable session | no report, new cable session | no report, fresh boot |
 |---|---|---|---|---|---|---|
-| `eth0_ssh` | SSH 22 | accept | drop | hold last real verdict | **limit 6 new/min** | drop |
-| `eth0_mgmt` | web+admin 80/443, DNS 53, DHCP-server 67, mDNS 5353 in | accept | drop | hold | drop | drop |
-| `eth0_mdns_out` | our own mDNS announcements out of eth0 | accept | drop | hold | drop | drop |
+| `eth0_ssh` | SSH 22 | accept | drop | hold last real verdict | own check: home → accept, else drop | same |
+| `eth0_mgmt` | web+admin 80/443, DNS 53, DHCP-server 67, mDNS 5353 in | accept | drop | hold | own check | own check |
+| `eth0_mdns_out` | our own mDNS announcements out of eth0 | accept | drop | hold | own check | own check |
+
+**2026-12-05 - the 10-minute post-boot window is gone.** It existed so a
+broken FieldSync could not lock the operator out, but it opened
+*password* SSH (rate-limited) to **any** Ethernet network for 10 minutes
+after every boot in which FieldSync stayed silent - e.g. a hotel. The
+helper now recognises a trusted network by itself: it computes the same
+fingerprint FieldSync uses (`sha256(salt|eth0|gateway|gateway MAC)[:20]`,
+salt and the operator-trusted list read from FieldSync's `state.json`)
+from the kernel's route/neighbour tables, nudging ARP with one 1-byte
+datagram to the gateway's discard port if needed. Verified on the real
+box (read-only): it recognises the home network as "Home", the same
+verdict as FieldSync. Consequences:
+- at home, a dead FieldSync no longer matters: eth0 opens within ~30 s;
+- anywhere else nothing opens without a positive trust decision;
+- boot default is now **closed** until the first helper run (timer 20 s
+  after boot, or FieldSync's first report), not rate-limited-open;
+- no new authority: the fingerprints are the ones the operator trusted,
+  and anyone able to edit `state.json` could already write "trusted" to
+  the trust file;
+- recovery away from home with FieldSync broken = visitor Wi-Fi admin
+  (which needs FieldSync) or the HDMI console. Accepted: that combination
+  is rare, and SSH to a hotel network is the risk being removed.
 
 Plus `forward` policy drop on top of `ip_forward=0`, and the existing
 `iifname != {eth0, lo} tcp dport 22 reject` rule kept verbatim.
@@ -50,17 +73,19 @@ it. The helper runs on every trust-file change (`.path`) and every 30 s
 |---|---|
 | Profile just applied, something wrong | Automatic: transient systemd timer restores the saved ruleset after 120 s unless `--confirm` (from a *second* SSH session) |
 | Field network wrongly untrusted / home not recognised | **Visitor Wi-Fi admin** (`http(s)://10.0.0.1/admin/fieldsync.php` → "Trust the network on Ethernet now"): pb-ap is outside the profile |
-| FieldSync broken (no reports) | Power-cycle: SSH reachable, rate-limited, for 10 min after boot until FieldSync reports |
+| FieldSync broken (no reports), at home | Automatic: the helper's own home check opens eth0 (≤30 s) |
+| FieldSync broken, away from home | HDMI + keyboard console (or get home) |
 | Everything else | HDMI + keyboard console; `sudo systemctl disable --now piratebox-fieldsync-firewall.{path,timer}` and restore `/etc/nftables.conf.pre-fieldsync.*` |
 
 **Tested with real packets, unprivileged:**
 `tools/test_fieldsync_firewall_netns.py` builds a user + network namespace
 with veth `eth0` and `pb-ap`, loads the real profile with `nft`, runs the
 real helper, and sends real TCP/UDP from a "LAN" and a "visitor" namespace
-for 15 states (trusted, untrusted, nolink, stopped within/after the
-recovery window, held across a replug, garbage word, missing file, ...).
-It also proves the visitor side is unchanged in every state, the SSH rate
-limit drops the 7th new connection in a minute, and nothing is forwarded.
+for 17 states (trusted, untrusted, nolink, FieldSync silent at a strange
+network and at home with the ARP entry flushed, held across a replug,
+garbage word, missing file, corrupt state.json, hostile label, ...).
+It also proves the visitor side is unchanged in every state and nothing
+is forwarded.
 
 **Known limitations (documented, not fixed):**
 - Trust is a fingerprint (gateway MAC + network), not authentication. A
@@ -99,10 +124,11 @@ a last resort.
 | 6 | Operator, phone admin | FieldSync → "Forget trusted networks" | within one probe: trust `untrusted`; Claude (session A, established) stays connected; **new** SSH from laptop fails; `http://<pi-lan-ip>/` fails; avahi `piratebox.local` stops resolving on the laptop; FieldSync still syncs (outbound) |
 | 7 | Operator, phone admin | "Trust the network on Ethernet now" | `trusted` → new SSH and LAN admin work again (proves the Wi-Fi recovery path) |
 | 8 | Operator, session A | **while untrusted** (repeat 6): `sudo systemctl stop piratebox-fieldsync` | trust file `stopped`; verdict **held** at drop (no fail-open); new SSH still fails |
-| 9 | Operator | unplug Ethernet 5 s, replug (FieldSync still stopped) | carrier changed → helper "no valid trust - closed" (uptime > 10 min) - still closed |
+| 9 | Operator | unplug Ethernet 5 s, replug (FieldSync still stopped, home forgotten in step 8) | carrier changed → own check finds no trusted fingerprint → "no valid trust - closed" |
+| 9b | Operator, phone admin then session A | FieldSync is stopped, so first `sudo systemctl start piratebox-fieldsync`, phone: "Trust the network on Ethernet now", then `sudo systemctl stop piratebox-fieldsync`; unplug 5 s, replug | own check recognises home → helper log "own check recognised trusted network 'Home'"; new SSH from laptop works within ~30 s (proves at-home recovery without FieldSync) |
 | 10 | Operator | `sudo systemctl start piratebox-fieldsync`, then step 7 | trusted again |
 | 11 | Operator, separate coordinated step | `sudo systemctl kill -s KILL piratebox-fieldsync` (crash) | same as 8; systemd restarts it; trust returns within ~30 s |
-| 12 | Optional, coordinated | reboot | SSH reachable (rate-limited) at boot; `trusted` within ~1 min; visitors unaffected |
+| 12 | Optional, coordinated | reboot | eth0 closed for the first ~20 s, then open (FieldSync report or own check); visitors unaffected; no SSH at any point to an untrusted network |
 | 13 | Claude | rerun the check script; IPv4/IPv6 forwarding still 0; record in CHECKPOINTS.md | |
 
 Steps 8-11 leave session A as the only SSH; established connections are

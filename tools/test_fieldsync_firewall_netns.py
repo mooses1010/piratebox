@@ -28,10 +28,14 @@ ip link set lo up
 # Two client namespaces, each held open by a sleeping process.
 unshare -n sleep 600 & LAN=$!
 unshare -n sleep 600 & WIFI=$!
+unshare -n sleep 600 & WUP=$!
 sleep 0.3
 ip link add eth0 type veth peer name lanpeer
 ip link add pb-ap type veth peer name wifipeer
-ip link set lanpeer netns $LAN; ip link set wifipeer netns $WIFI
+ip link add wlan0 type veth peer name wuppeer
+ip link set lanpeer netns $LAN; ip link set wifipeer netns $WIFI; ip link set wuppeer netns $WUP
+ip addr add 198.51.100.1/24 dev wlan0; ip link set wlan0 up
+nsenter -t $WUP -n sh -c 'ip link set lo up; ip addr add 198.51.100.2/24 dev wuppeer; ip link set wuppeer up'
 ip addr add 192.0.2.1/24 dev eth0; ip link set eth0 up
 ip addr add 10.0.0.1/24 dev pb-ap; ip link set pb-ap up
 nsenter -t $LAN -n sh -c 'ip link set lo up; ip addr add 192.0.2.2/24 dev lanpeer; ip link set lanpeer up'
@@ -48,11 +52,13 @@ for p in (22, 80, 443, 53):
 threading.Event().wait(600)
 PY
 SRV=$!
+trap 'kill $SRV $LAN $WIFI $WUP 2>/dev/null || true' EXIT
 sleep 0.5
-export LAN WIFI
-export PIRATEBOX_TRUST_FILE="$T/trust" PIRATEBOX_FW_STATE_DIR="$T/state" PIRATEBOX_UPTIME_FILE="$T/uptime" PIRATEBOX_CARRIER_CHANGES_FILE="$T/cc"
-python3 -I "$R/tools/test_fieldsync_firewall_netns.py" --inner "$R" "$T"
-rc=$?
+export LAN WIFI WUP
+ip route add default via 192.0.2.2 dev eth0
+export PIRATEBOX_TRUST_FILE="$T/trust" PIRATEBOX_FW_STATE_DIR="$T/state" PIRATEBOX_UPTIME_FILE="$T/uptime" PIRATEBOX_CARRIER_CHANGES_FILE="$T/cc" PIRATEBOX_FS_STATE_FILE="$T/fs-state.json" PIRATEBOX_CARRIER_FILE="$T/carrier"
+echo 1 > "$T/carrier"
+rc=0; python3 -I "$R/tools/test_fieldsync_firewall_netns.py" --inner "$R" "$T" || rc=$?
 kill $SRV $LAN $WIFI 2>/dev/null || true
 exit $rc
 '''
@@ -61,7 +67,7 @@ exit $rc
 def inner(repo, tmp):
     import socket
     import time
-    lan, wifi = os.environ["LAN"], os.environ["WIFI"]
+    lan, wifi, wup = os.environ["LAN"], os.environ["WIFI"], os.environ["WUP"]
     helper = os.path.join(repo, "piratebox_fieldsync_firewall.sh")
     fails = []
 
@@ -108,19 +114,43 @@ def inner(repo, tmp):
         if v != ("refused", "open", "open"):
             fails.append(label + " (visitor side %s)" % (v,))
             print("FAIL   visitor side changed:", v)
+        # Wi-Fi uplink side: never a management path, whatever eth0's trust.
+        w = (tcp(wup, "198.51.100.1", 22), tcp(wup, "198.51.100.1", 80), tcp(wup, "198.51.100.1", 443), tcp(wup, "198.51.100.1", 53))
+        if w != ("refused", "dropped", "dropped", "dropped"):
+            fails.append(label + " (wlan0 side %s)" % (w,))
+            print("FAIL   wlan0 side not closed:", w)
 
+    import hashlib
+    import json
+    # sysfs inside these namespaces still shows the host: ask ip instead.
+    out = subprocess.run(["nsenter", "-t", lan, "-n", "ip", "-o", "link", "show", "lanpeer"],
+                         capture_output=True, text=True).stdout
+    gw_mac = out.split("link/ether ")[1].split()[0].lower()
+    salt = "0123456789abcdef"
+    home_fp = hashlib.sha256(("%s|eth0|192.0.2.2|%s" % (salt, gw_mac)).encode()).hexdigest()[:20]
+
+    def fs_state(trusted):
+        setf("fs-state.json", json.dumps({"salt": salt, "trusted": trusted}))
+
+    fs_state({})
     setf("uptime", "30.0 10.0\n"); setf("cc", "4\n")
-    expect("boot default (profile just loaded, no report)", "open", "dropped", False)
+    expect("boot default (profile just loaded, no helper run yet)", "dropped", "dropped", False)
     run_helper()
-    expect("no report, 30 s after boot -> recovery window", "open", "dropped", False)
+    expect("no report at boot, network NOT trusted -> closed (no blind window)", "dropped", "dropped", False)
+    fs_state({home_fp: "Home"}); subprocess.run(["ip", "neigh", "flush", "dev", "eth0"])
+    run_helper()
+    expect("no report at boot, own check recognises home (ARP nudged) -> open", "open", "open", True)
     setf("trust", "trusted\n"); run_helper()
     expect("trusted", "open", "open", True)
     setf("trust", "stopped\n"); run_helper()
     expect("FieldSync stopped at home, same cable -> hold trusted", "open", "open", True)
+    fs_state({})
     setf("cc", "6\n"); setf("uptime", "5000.0 1\n"); run_helper()
-    expect("FieldSync stopped, cable replugged -> closed (not trust)", "dropped", "dropped", False)
+    expect("FieldSync stopped, cable replugged, other network -> closed", "dropped", "dropped", False)
+    fs_state({home_fp: "Home"}); run_helper()
+    expect("FieldSync stopped, replugged at HOME -> own check opens", "open", "open", True)
     setf("trust", "untrusted\n"); run_helper()
-    expect("untrusted", "dropped", "dropped", False)
+    expect("untrusted report wins over own check", "dropped", "dropped", False)
     setf("trust", "stopped\n"); run_helper()
     expect("stopped after untrusted, same cable -> stays closed", "dropped", "dropped", False)
     os.remove(os.path.join(tmp, "trust")); run_helper()
@@ -129,19 +159,29 @@ def inner(repo, tmp):
     expect("nolink", "dropped", "dropped", False)
     setf("trust", "trusted\n"); run_helper()
     expect("back home: trusted again", "open", "open", True)
-    setf("trust", "garbage\n"); setf("cc", "9\n"); run_helper()
-    expect("garbage word + new cable, after window -> closed", "dropped", "dropped", False)
-    shutil.rmtree(os.path.join(tmp, "state")); setf("uptime", "100.0 1\n"); run_helper()
-    expect("fresh boot (no state), FieldSync dead -> SSH recovery only", "open", "dropped", False)
-    setf("uptime", "601.0 1\n"); run_helper()
-    expect("recovery window expired -> closed", "dropped", "dropped", False)
-    # rate limit in the recovery window: 6/min burst 6 -> some of 12 rapid SYNs dropped
-    setf("uptime", "100.0 1\n"); run_helper()
-    res = [tcp(lan, "192.0.2.1", 22) for _ in range(12)]
-    limited = res.count("dropped") > 0 and res.count("open") >= 1
-    print(("ok   " if limited else "FAIL ") + "recovery window SSH is rate-limited: %s" % res)
-    if not limited:
-        fails.append("rate limit")
+    setf("trust", "garbage\n"); setf("cc", "9\n"); fs_state({"ffffffffffffffffffff": "Elsewhere"}); run_helper()
+    expect("garbage word + new cable + no matching fingerprint -> closed", "dropped", "dropped", False)
+    setf("fs-state.json", "{not json"); run_helper()
+    expect("corrupt FieldSync state -> closed", "dropped", "dropped", False)
+    shutil.rmtree(os.path.join(tmp, "state")); setf("uptime", "100.0 1\n")
+    setf("fs-state.json", json.dumps({"salt": salt, "trusted": {home_fp: "Ho'me\"; rm -rf /"}})); run_helper()
+    expect("hostile label in state.json is harmless; still opens at home", "open", "open", True)
+    # Outbound over the Wi-Fi uplink (what FieldSync needs) still works.
+    srv = subprocess.Popen(["nsenter", "-t", wup, "-n", "python3", "-I", "-c",
+                            "import socket\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)\n"
+                            "s.bind(('0.0.0.0',8443));s.listen(1);s.settimeout(5)\nc,_=s.accept();c.sendall(b'hi');c.close()"])
+    time.sleep(0.4)
+    got = b""
+    try:
+        c = socket.create_connection(("198.51.100.2", 8443), timeout=3)
+        got = c.recv(8)
+        c.close()
+    except OSError:
+        pass
+    srv.wait(timeout=10)
+    print(("ok   " if got == b"hi" else "FAIL ") + "outbound over wlan0 + reply allowed")
+    if got != b"hi":
+        fails.append("wlan0 outbound")
     r = subprocess.run(["nft", "list", "chain", "inet", "filter", "forward"], capture_output=True, text=True)
     fwd = "policy drop" in r.stdout
     print(("ok   " if fwd else "FAIL ") + "forward policy drop")

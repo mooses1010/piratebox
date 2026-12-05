@@ -209,3 +209,59 @@ and the page. The OLED and SSH are channels they cannot touch.
 comparing the fingerprint. Basic Auth has no lockout (nginx); brute force
 over Wi-Fi is bounded only by password strength - use a long one. The CA
 is per device: a second PirateBox has its own CA.
+
+## 10. Enrolment usability and HTTP guard (2026-12-05)
+
+Desktop (Brave) enrolment confirmed by the operator; phone and laptop
+pending. Changes, all inert for visitors (no public page changed):
+
+- **HTTP guard (not enforcement).** On port 80, a request for `/admin/`
+  that carries no `Authorization` header and no `pb_admin_http` cookie is
+  redirected (rewrite phase, before `auth_basic`) to
+  `/admin-cert/?from=http-admin`. That page offers **Open HTTPS admin** and
+  a deliberate **Continue over HTTP (unencrypted)**, which sets
+  `pb_admin_http=1` (path `/admin/`, HttpOnly, SameSite=Lax, 12 h, no
+  secret) and goes to `/admin/` as before. So a password is never
+  requested over HTTP by accident, while HTTP admin keeps working until
+  `enforce`. Applied to the nested `.php` location too (rewrite directives
+  are not inherited). A browser already holding cached Basic credentials
+  goes straight through (it sends `Authorization`).
+- **Password-free trust check.** `https://<host>/tls-check` (no auth,
+  `Access-Control-Allow-Origin: *`, no-store) returns a fixed string. The
+  enrolment page `fetch()`es it: a browser cannot click through a
+  certificate warning from script, so success = "this device trusts the
+  PirateBox CA". Shown on the guard landing and in step 4.
+- **Maintenance notes on the admin page:** server certificate expired or
+  expiring within 60 days → renew instruction; admin reached on a private
+  address not in the certificate (home LAN address changed) → renew or
+  use `piratebox.local`. Renewal keeps the CA: **no device re-enrols**.
+- Tests: `tools/test_admin_tls.py` runs the real nginx files in a private
+  nginx (guard: first visit 302 with no password challenge, `.php` covered,
+  cookie → 401 as before, credentials → 200; `/tls-check` 200 with the CA,
+  fails without it); `tools/test_admin_channel.php` (notes, cookie scope,
+  Host validation).
+
+**Needs** `sudo ./setup_piratebox_admin_tls.sh install` (re-run is safe:
+keeps CA, server cert and enforcement state; only nginx files change).
+
+**Platform notes reviewed.** Android (Chrome honours user CAs), iOS (two
+steps: profile + Certificate Trust Settings), Windows (Current User →
+Trusted Root; Firefox separate), macOS (login keychain, Always Trust),
+Linux (Chrome/Firefox stores or `update-ca-certificates`) - all on the
+enrolment page. Name-constrained CAs are honoured by current versions of
+all of these.
+
+**CA key backup - deliberately none.** If the SD card dies, the CA key is
+lost with it and every device re-enrols once (`install` on a fresh card
+creates a new CA). Copying the key off the box would create a second,
+long-lived place to steal it from; re-enrolling a handful of operator
+devices is cheaper than protecting that copy. The public CA certificate
+and fingerprint are not secret.
+
+**Offline:** nothing in this path needs the internet; clients check
+certificates with their own clocks; PirateBox's clock matters only when
+issuing (guarded against a reset clock).
+
+**Unchanged:** enforcement and the password change wait for the
+operator's approval after phone and laptop enrolment.
+

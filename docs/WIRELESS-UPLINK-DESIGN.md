@@ -1,7 +1,9 @@
-# FieldSync Wireless Uplink - design (not implemented)
+# FieldSync Wireless Uplink - design
 
-Status (2026-12-04, late night): **design updated after the field-firewall
-and HTTPS-admin work; nothing activated.** Scenario and first sketch:
+Status (2026-12-05): **software built and tested in isolation; nothing
+installed or activated** (§9). wlan0 is still unmanaged; no NM change.
+Earlier status (2026-12-04, late night): design updated after the
+field-firewall and HTTPS-admin work. Scenario and first sketch:
 PROJECT-REVIEW-2026-12.md §3. Prerequisites now in place in the repo:
 the per-service field firewall (NETWORK-ISOLATION-VALIDATION.md) and HTTPS
 administration (SECURE-ADMIN-DESIGN.md). Both still need their supervised
@@ -46,13 +48,25 @@ AP/STA concurrency compromise and no visitor disruption from scanning.
 
 ## 3. Privileged boundary
 
-One root helper, `/usr/local/sbin/piratebox-uplink` (sudoers: www-data may
-run exactly this path with a fixed verb list; no shell, no free arguments):
+**Revised 2026-12-05:** PHP on this box cannot run programs at all
+(`disable_functions` includes `proc_open`, `exec`, ...), which is the
+better hardening to keep - so there is **no sudoers line**. Instead:
+PHP drops one JSON request (`{verb, req, at}`) into
+`/run/piratebox-uplink/inbox/<16 hex>.json` (tmpfs, dir 0730 root:www-data
+so the web user can create but not list), `piratebox-uplink.path`
+(DirectoryNotEmpty) starts the oneshot `piratebox_uplink.py serve-inbox`
+as root, which **deletes each request before acting**, rejects anything
+older than 120 s, symlinks, junk names and over-size files, and answers in
+`out/<id>.json` (0640 root:www-data, pruned after 10 min). PHP polls for
+the answer. No daemon. The same verbs work over SSH
+(`sudo piratebox_uplink.py <verb>` with JSON on stdin).
+
+The original sudoers sketch, kept for the verb list:
 
 | Verb | Input (validated) | Effect |
 |---|---|---|
 | `scan` | none | `nmcli -t -f SSID,BSSID,SIGNAL,CHAN,FREQ,SECURITY dev wifi list --rescan yes ifname wlan0`, at most once per 20 s; JSON out |
-| `add` | SSID (1-32 bytes), PSK on **stdin** (8-63 printable or 64 hex), or `open` | `nmcli connection add ... wifi-sec.psk-flags 0` - stored by NM in `/etc/NetworkManager/system-connections/*.nmconnection` (0600 root) |
+| `add` | SSID (1-32 bytes, no control chars), PSK (8-63 printable or 64 hex) or `null` for open | **as built:** the helper writes NM's keyfile itself (`/etc/NetworkManager/system-connections/pb-uplink-<uuid>.nmconnection`, created 0600 with O_EXCL, fsync, rename) and runs `nmcli connection load <file>` - so the passphrase is **never in any argv** (`nmcli connection add ... psk <x>` would show it in `ps`). SSID stored as a byte list (no escaping issues). Max 10 profiles; duplicate SSID refused |
 | `up` / `down` / `forget` | profile UUID from `list` | `nmcli connection up/down/delete uuid` |
 | `list` | none | saved profiles: UUID, SSID, autoconnect, last used - **never secrets** (`nmcli -s` is never called) |
 
@@ -74,8 +88,8 @@ The field profile's management chains are keyed by interface today
   **always untrusted** unless the operator marks one (fingerprint = BSSID set
   + gateway MAC, hashed);
 - SSH is never opened on `wlan0`, even when trusted (Ethernet stays the
-  wired recovery path); the post-boot SSH recovery window applies to eth0
-  only.
+  wired recovery path). (The post-boot SSH window was removed 2026-12-05;
+  the firewall helper's own fingerprint check applies to eth0 only.)
 - The namespace test (`tools/test_fieldsync_firewall_netns.py`) gains a
   `wlan0` veth and the same assertions before anything ships.
 
@@ -120,3 +134,32 @@ data use per session regardless of uplink.
    rollback = restore + `systemctl reload NetworkManager`); verify `pb-ap`
    untouched and visitors connected throughout.
 8. Real test with a phone hotspot (known, controllable), then a public network.
+
+## 9. Built 2026-12-05 (not installed, not activated)
+
+| Piece | File | Tested by |
+|---|---|---|
+| Root helper: status / scan / list / add / up / down / forget / serve-inbox | `piratebox_uplink.py` | `tools/test_uplink_helper.py` (fake nmcli; 13 tests: passphrase never in argv/output/answers, keyfile 0600 + contents, open networks never autoconnect, only own `pb-uplink-` profiles controllable, validation, keyfile escaping, scan dedupe/hidden SSIDs dropped/20 s rate limit, everything refused while wlan0 unmanaged, inbox expiry/junk/symlink handling, PHP round trip) |
+| Exchange dirs + path/service units | `etc/tmpfiles.d/piratebox-uplink.conf`, `etc/systemd/system/piratebox-uplink.{path,service}` | |
+| Web side | `includes/uplink.php`, `public/admin/uplink.php` (linked from admin) | PHP round trip in the same test |
+| FieldSync: optional secondary uplink | `wifi_uplink_interface` (default `None` = unchanged); used only while eth0 has no internet; never trusted, never given the trust list, never writes the trust file; status `uplink.kind` = ethernet/wifi | `tools/test_fieldsync.py` TestSecondaryUplink (6) |
+| Firewall: wlan0 never a management path | `etc/nftables-fieldsync.conf` (inbound: replies, DHCP/RA, ICMP errors only; no mDNS out) | `tools/test_fieldsync_firewall_netns.py`: wlan0 closed in every eth0 state; outbound + reply over wlan0 works |
+| Install / enable / disable | `setup_piratebox_wifi_uplink.sh` | `enable` refuses unless HTTPS-only admin is enforced, the field firewall with wlan0 rules is loaded and the AP is healthy; rolls itself back if pb-ap/hostapd are disturbed |
+
+Admin page behaviour: shows "not enabled" and the three prerequisites
+until enabled; then status, saved networks (Connect/Disconnect/Forget),
+scan (onboard radio only) and Add. **Add is refused unless the request
+arrived over HTTPS (or on the box)** - checked server-side, and the
+passphrase is never echoed, logged or written outside NM's 0600 keyfile.
+
+Checked live (read-only): hostapd and dnsmasq use `pb-ap`; `wlan0` is
+idle in managed mode and unmanaged by NM; NM's Wi-Fi radio switch is
+enabled; rfkill shows no block on either radio. (The header comment in
+`99-piratebox.conf` still calls wlan0 "the production AP radio" - stale
+since the ALFA migration; `enable` rewrites only the setting line.)
+
+Supervised enabling sequence (after HTTPS enforcement and the firewall
+test): `sudo ./setup_piratebox_wifi_uplink.sh install` → `... enable`
+(watch visitors stay connected) → add a phone hotspot over HTTPS admin →
+unplug Ethernet → FieldSync shows "Wi-Fi", syncs → `disable` to roll back.
+

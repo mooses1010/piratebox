@@ -69,6 +69,34 @@ function piratebox_admin_tls_info(?string $file = null): array
             'server_san' => is_string($d['server_san'] ?? null) ? substr($d['server_san'], 0, 200) : null];
 }
 
+/**
+ * Maintenance notes for the HTTPS admin certificate (2026-12-05), plain
+ * text, [] when nothing is due. Renewal re-signs with the same CA, so no
+ * device ever has to re-enrol for either reason below.
+ */
+function piratebox_admin_tls_notes(array $tls, ?int $now = null, ?string $serverAddr = null): array
+{
+    if (empty($tls['installed'])) return [];
+    $now = $now ?? time();
+    $notes = [];
+    $exp = is_string($tls['server_not_after'] ?? null) ? strtotime($tls['server_not_after']) : false;
+    if ($exp !== false) {
+        $days = (int) floor(($exp - $now) / 86400);
+        if ($days < 0) {
+            $notes[] = 'The server certificate EXPIRED ' . (-$days) . ' day(s) ago - browsers now warn. Renew over SSH: sudo ./setup_piratebox_admin_tls.sh renew (devices stay enrolled).';
+        } elseif ($days <= 60) {
+            $notes[] = "The server certificate expires in $days day(s). Renew over SSH: sudo ./setup_piratebox_admin_tls.sh renew (devices stay enrolled).";
+        }
+    }
+    $addr = $serverAddr ?? (string) ($_SERVER['SERVER_ADDR'] ?? '');
+    if (filter_var($addr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && $addr !== '127.0.0.1'
+        && !filter_var($addr, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE)
+        && is_string($tls['server_san'] ?? null) && strpos($tls['server_san'] . ',', 'IPAddress:' . $addr . ',') === false) {
+        $notes[] = "This address ($addr) is not in the certificate, so HTTPS on it shows a warning. If the home network address changed: sudo ./setup_piratebox_admin_tls.sh renew (devices stay enrolled), or use https://piratebox.local/admin/.";
+    }
+    return $notes;
+}
+
 /** Banner HTML for the top of every admin page ('' when nothing to say). */
 function piratebox_admin_channel_banner(?string $channel = null, ?string $trust = null): string
 {

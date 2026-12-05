@@ -1,0 +1,9 @@
+[Unit]
+Description=PirateBox Wi-Fi uplink: admin requests waiting (docs/WIRELESS-UPLINK-DESIGN.md)
+
+[Path]
+DirectoryNotEmpty=/run/piratebox-uplink/inbox
+MakeDirectory=no
+
+[Install]
+WantedBy=multi-user.target
