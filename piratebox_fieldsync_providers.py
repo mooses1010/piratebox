@@ -378,10 +378,18 @@ class NwsForecast(Provider):
         if meta.get("hourly"):
             try:
                 hr = http.get_json(meta["hourly"], self.max_bytes, conditional=False)
-                for per in ((hr or {}).get("properties") or {}).get("periods", [])[:24]:
+                # 48 h so the cache still covers the next day after several
+                # hours offline; wind/humidity/dew point are already in this
+                # response (no extra request).
+                for per in ((hr or {}).get("properties") or {}).get("periods", [])[:48]:
+                    dp = per.get("dewpoint") or {}
                     out["hourly"].append({"start": ts_iso(per.get("startTime")), "temp": per.get("temperature"),
                                           "unit": per.get("temperatureUnit"),
                                           "pop": ((per.get("probabilityOfPrecipitation") or {}).get("value")),
+                                          "wind": plain(per.get("windSpeed"), 20),
+                                          "wind_dir": plain(per.get("windDirection"), 4),
+                                          "humidity": ((per.get("relativeHumidity") or {}).get("value")),
+                                          "dewpoint_c": dp.get("value") if str(dp.get("unitCode", "")).endswith("degC") else None,
                                           "short": plain(per.get("shortForecast"), 60)})
             except FetchError:
                 pass  # hourly is a bonus; the daily forecast already succeeded

@@ -19,6 +19,31 @@ require_once __DIR__ . '/../../includes/live_display.php';
 require_once __DIR__ . '/../../includes/theme.php';
 
 $fetch = is_string($_GET['fetch'] ?? null) ? $_GET['fetch'] : '';
+if ($fetch === 'basemap') {
+    // Static Natural Earth geometry (tools/build_display_basemap.py). Sent
+    // compressed and cached by the browser for a day, so a display fetches
+    // it about once per day rather than on every page load.
+    $f = __DIR__ . '/basemap.json';
+    $etag = '"bm-' . (@filemtime($f) ?: 0) . '"';
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: public, max-age=86400');
+    header('ETag: ' . $etag);
+    header('X-Content-Type-Options: nosniff');
+    if (($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) {
+        http_response_code(304);
+        exit;
+    }
+    if (!is_file($f)) {
+        http_response_code(404);
+        echo '{}';
+        exit;
+    }
+    if (str_contains((string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''), 'gzip')) {
+        ob_start('ob_gzhandler');
+    }
+    readfile($f);
+    exit;
+}
 if ($fetch === 'data' || $fetch === 'maps') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');

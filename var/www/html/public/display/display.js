@@ -23,6 +23,7 @@
         weather: { title: 'Local Weather', icon: '☁' },
         forecast: { title: 'Forecast', icon: '☂' },
         alerts: { title: 'Emergency Watch', icon: '⚠' },
+        regional: { title: 'Regional Watch', icon: '◎' },
         world: { title: 'World Watch', icon: '◍' },
         news: { title: 'News Briefing', icon: '✎' },
         mesh: { title: 'Mesh Watch', icon: '⌁' },
@@ -35,20 +36,22 @@
     var ORDER = Object.keys(SCREENS);
 
     var PROFILES = {
-        everything: { label: 'Everything', screens: ['clock', 'weather', 'forecast', 'alerts', 'world', 'news', 'captain', 'environment', 'system', 'fieldsync', 'mesh', 'atlas'] },
-        situation: { label: 'Situation Room', screens: ['weather', 'forecast', 'alerts', 'world', 'news', 'clock', 'news'] },
-        command: { label: 'Command Center', screens: ['system', 'environment', 'fieldsync', 'mesh', 'alerts', 'clock'] },
-        emergency: { label: 'Emergency Watch', screens: ['alerts', 'weather', 'system', 'mesh', 'alerts', 'forecast', 'fieldsync', 'world'] },
+        everything: { label: 'Everything', screens: ['clock', 'weather', 'forecast', 'alerts', 'regional', 'world', 'news', 'captain', 'environment', 'system', 'fieldsync', 'mesh', 'atlas'] },
+        situation: { label: 'Situation Room', screens: ['weather', 'forecast', 'alerts', 'regional', 'world', 'news', 'clock', 'news'] },
+        command: { label: 'Command Center', screens: ['system', 'environment', 'fieldsync', 'mesh', 'regional', 'alerts', 'clock'] },
+        emergency: { label: 'Emergency Watch', screens: ['alerts', 'regional', 'weather', 'system', 'mesh', 'alerts', 'forecast', 'fieldsync', 'world'] },
         ambient: { label: 'Ambient', screens: ['clock', 'weather', 'atlas', 'captain', 'forecast', 'atlas', 'environment'] },
         atlas: { label: 'Atlas', screens: ['atlas'] },
         custom: { label: 'Custom', screens: null }
     };
-    var DEFAULT_DUR = { atlas: 25, news: 24, alerts: 24, captain: 24 };
+    var DEFAULT_DUR = { atlas: 25, news: 24, alerts: 28, captain: 24, regional: 28, world: 24 };
 
     // ------------------------------------------------------------- settings
     var defaults = {
         profile: 'everything', duration: 20, theme: '', showProgress: true, showTitle: true,
         skipEmpty: true, clock24: true, preferLocalMaps: true,
+        units: 'site',      // 'site' (PirateBox setting), 'imperial' or 'metric'
+        zone: 'local',      // 'local' (configured location) or 'utc'
         custom: { screens: ['clock', 'weather', 'forecast', 'alerts', 'system'], durations: {} }
     };
     var S = load();
@@ -63,6 +66,8 @@
         if (!out.custom || !Array.isArray(out.custom.screens)) out.custom = JSON.parse(JSON.stringify(defaults.custom));
         out.custom.screens = out.custom.screens.filter(function (x) { return SCREENS[x]; });
         if (!out.custom.durations || typeof out.custom.durations !== 'object') out.custom.durations = {};
+        if (['site', 'imperial', 'metric'].indexOf(out.units) === -1) out.units = 'site';
+        if (out.zone !== 'utc') out.zone = 'local';
         return out;
     }
     function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { } }
@@ -74,6 +79,7 @@
     // --------------------------------------------------------------- state
     var data = null, dataAt = 0, serverOffset = 0, lastOk = 0;
     var maps = null, mapsLoading = false, recentMaps = [];
+    var basemap = null, basemapLoading = false;
     var rotation = [], idx = -1, current = null, timer = null, startedAt = 0, holdUntil = 0;
     var paused = false, pausedLeft = 0, curDur = 20000;
     var newsPage = 0, tickers = [];
@@ -97,7 +103,10 @@
     // Fixed SVG templates only (see SAFETY above).
     function icon(svg, cls) { var s = el('span', 'ld-ico ' + (cls || '')); s.innerHTML = svg; s.setAttribute('aria-hidden', 'true'); return s; }
     function now() { return Date.now() / 1000 + serverOffset; }   // the Pi's clock, never the viewer's
-    function tz() { return (data && data.clock && data.clock.tz) || undefined; }
+    // Times are always the PirateBox clock in the configured location's zone
+    // (or UTC if this display is set to UTC) - never the viewer's own zone.
+    function tz() { return S.zone === 'utc' ? 'UTC' : ((data && data.clock && data.clock.tz) || 'UTC'); }
+    function zoneLabel() { return S.zone === 'utc' ? 'UTC' : ((data && data.clock && data.clock.tz_abbr) || ''); }
     function fmtTime(ts, opts) {
         if (!ts) return '—';
         var o = { hour: 'numeric', minute: '2-digit', timeZone: tz() };
@@ -120,13 +129,28 @@
         var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
         return d ? d + 'd ' + h + 'h' : (h ? h + 'h ' + m + 'm' : m + 'm');
     }
-    function unit() { return (data && data.meta && data.meta.temp_unit) === 'F' ? 'F' : 'C'; }
-    function tempC(c) { if (c === null || c === undefined) return null; return unit() === 'F' ? Math.round(c * 9 / 5 + 32) : Math.round(c); }
-    function tempF(f, u) { // forecast temps arrive in the forecast's own unit
-        if (f === null || f === undefined) return null;
-        if ((u || 'F') === unit()) return Math.round(f);
-        return unit() === 'C' ? Math.round((f - 32) * 5 / 9) : Math.round(f * 9 / 5 + 32);
+    function unit() {
+        if (S.units === 'imperial') return 'F';
+        if (S.units === 'metric') return 'C';
+        return (data && data.meta && data.meta.temp_unit) === 'F' ? 'F' : 'C';
     }
+    function imperial() { return unit() === 'F'; }
+    // A temperature that arrives in unit u ('C'|'F'), converted for display.
+    function tconv(v, u) {
+        if (v === null || v === undefined) return null;
+        if ((u || 'C') === unit()) return v;
+        return unit() === 'F' ? v * 9 / 5 + 32 : (v - 32) * 5 / 9;
+    }
+    function dist(km) { return km === null || km === undefined ? '—' : imperial() ? Math.round(km * 0.6214) + ' mi' : Math.round(km) + ' km'; }
+    function speed(kmh) { return kmh === null || kmh === undefined ? '—' : imperial() ? Math.round(kmh * 0.6214) + ' mph' : Math.round(kmh) + ' km/h'; }
+    // NWS wind text ("5 to 10 mph") into the display's units.
+    function windText(t) {
+        if (!t) return '';
+        if (imperial()) return t;
+        return String(t).replace(/(\d+)(\s*to\s*(\d+))?\s*mph/g, function (m, a, b, c) { return Math.round(a * 1.609) + (c ? '–' + Math.round(c * 1.609) : '') + ' km/h'; });
+    }
+    function tempC(c) { var v = tconv(c, 'C'); return v === null ? null : Math.round(v); }
+    function tempF(f, u) { var v = tconv(f, u || 'F'); return v === null ? null : Math.round(v); }   // forecast temps arrive in the forecast's own unit
     function deg() { return '°' + unit(); }
     function bytes(b) {
         if (!b && b !== 0) return '—';
@@ -213,6 +237,54 @@
         add(svg, svgEl('path', { d: d, class: 'ld-spark-line', 'vector-effect': 'non-scaling-stroke' }));
         return svg;
     }
+    // History chart with readable scale: y labels (top/bottom of the scale),
+    // time labels, and line breaks wherever a bucket has no samples.
+    // series: { points: [[t, v|null]...], min, max, range_s }
+    function chart(series, o) {
+        o = o || {};
+        var fmt = o.fmt || function (v) { return v.toFixed(1); };
+        var wrap = el('div', 'ld-chart ' + (o.cls || ''));
+        var pts = (series && series.points) || [];
+        var vals = pts.map(function (p) { return p[1]; }).filter(function (v) { return v !== null; });
+        if (!vals.length) { add(wrap, el('div', 'ld-chart-none', o.none || 'No history recorded yet')); return wrap; }
+        var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+        var span = o.minSpan || 1;
+        if (hi - lo < span) { var mid = (hi + lo) / 2; lo = mid - span / 2; hi = mid + span / 2; }
+        if (o.floor !== undefined && lo < o.floor) { hi += o.floor - lo; lo = o.floor; }
+        var pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+        if (o.floor !== undefined && lo < o.floor) lo = o.floor;
+        var W = 300, H = 100;
+        var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+        var t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+        var X = function (t) { return (W * (t - t0) / Math.max(1, t1 - t0)).toFixed(1); };
+        var Y = function (v) { return (H - H * (v - lo) / (hi - lo)).toFixed(1); };
+        [0.25, 0.5, 0.75].forEach(function (f) { add(svg, svgEl('line', { x1: 0, x2: W, y1: H * f, y2: H * f, class: 'ld-chart-grid', 'vector-effect': 'non-scaling-stroke' })); });
+        var d = '', fill = '', run = [];
+        var flush = function () {
+            if (!run.length) return;
+            if (run.length === 1) d += 'M' + X(run[0][0]) + ' ' + Y(run[0][1]) + 'h0.01';
+            else {
+                d += run.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[1]); }).join('');
+                fill += 'M' + X(run[0][0]) + ' ' + H + run.map(function (p) { return 'L' + X(p[0]) + ' ' + Y(p[1]); }).join('') + 'L' + X(run[run.length - 1][0]) + ' ' + H + 'Z';
+            }
+            run = [];
+        };
+        pts.forEach(function (p) { if (p[1] === null) flush(); else run.push(p); });
+        flush();
+        if (fill) add(svg, svgEl('path', { d: fill, class: 'ld-chart-fill' }));
+        add(svg, svgEl('path', { d: d, class: 'ld-chart-line', 'vector-effect': 'non-scaling-stroke' }));
+        var hours = Math.round(((series && series.range_s) || (t1 - t0)) / 3600);
+        add(wrap, add(el('div', 'ld-chart-plot'), svg,
+            el('span', 'ld-chart-y ld-chart-hi', fmt(hi)), el('span', 'ld-chart-y ld-chart-lo', fmt(lo))),
+            add(el('div', 'ld-chart-x'), el('span', null, hours + ' h ago'), el('span', null, Math.round(hours / 2) + ' h'), el('span', null, 'now')));
+        return wrap;
+    }
+    function trendTxt(perH, fmtDelta) {
+        if (perH === null || perH === undefined) return null;
+        var a = Math.abs(perH);
+        var arrow = a < 0.05 ? '→' : perH > 0 ? '↑' : '↓';
+        return arrow + ' ' + (a < 0.05 ? 'steady' : (perH > 0 ? '+' : '−') + fmtDelta(a) + ' per hour');
+    }
     function bar(frac, cls) {
         var b = el('div', 'ld-bar ' + (cls || ''));
         var f = el('span'); f.style.width = clamp((frac || 0) * 100, 0, 100).toFixed(1) + '%';
@@ -259,9 +331,9 @@
         var sec = svgEl('circle', { cx: 100, cy: 100, r: 76, class: 'ld-dial-sec', transform: 'rotate(-90 100 100)' });
         add(dial, svgEl('circle', { cx: 100, cy: 100, r: 76, class: 'ld-dial-track' }), sec);
         var time = el('div', 'ld-clock-time'), secs = el('span', 'ld-clock-secs');
-        var date = el('div', 'ld-clock-date'), zone = el('div', 'ld-clock-zone');
+        var date = el('div', 'ld-clock-date'), zone = el('div', 'ld-clock-zone'), other = el('div', 'ld-clock-other');
         add(face, dial, add(el('div', 'ld-clock-center'), add(time), secs));
-        add(s, face, add(el('div', 'ld-clock-info'), date, zone));
+        add(s, face, add(el('div', 'ld-clock-info'), date, zone, other));
 
         var row = el('div', 'ld-clock-row');
         var c = data && data.clock;
@@ -278,7 +350,8 @@
         if (c) {
             var conf = c.confidence || {};
             add(s, add(el('p', 'ld-clock-source ld-tone-' + (conf.level === 'synced' || conf.level === 'rtc' ? 'ok' : 'warn')),
-                document.createTextNode((conf.label || 'Time source unknown') + (c.rtc ? ' · RTC present' : '') + ' · shown in PirateBox time, not this screen\'s')));
+                document.createTextNode((conf.label || 'Time source unknown') + (c.rtc ? ' · RTC present' : '') + ' · PirateBox\'s clock, not this screen\'s' +
+                    (c.tz_source === 'location' ? ' · time zone from the FieldSync location' : c.tz_source === 'default' ? ' · no time zone configured, showing UTC' : ''))));
         }
         function tick() {
             var t = now();
@@ -293,7 +366,10 @@
             secs.textContent = ss + (ap ? ' ' + ap : '');
             sec.setAttribute('stroke-dasharray', (2 * Math.PI * 76 * (+ss / 60)).toFixed(1) + ' 999');
             date.textContent = fmtDate(t);
-            zone.textContent = (c ? (c.tz_abbr || '') + ' · ' + (c.tz || '') : '') + (placeName() ? ' · ' + placeName() : '');
+            zone.textContent = S.zone === 'utc' ? 'UTC · Coordinated Universal Time' : (c ? (c.tz_abbr || '') + ' · ' + (c.tz || '') : '') + (placeName() ? ' · ' + placeName() : '');
+            var o2 = { hour: '2-digit', minute: '2-digit', timeZone: S.zone === 'utc' ? ((c && c.tz) || 'UTC') : 'UTC' };
+            if (S.clock24) o2.hourCycle = 'h23'; else o2.hour12 = true;
+            try { other.textContent = (S.zone === 'utc' ? 'Local (' + ((c && c.tz_abbr) || 'local') + ') ' : 'UTC ') + new Intl.DateTimeFormat(undefined, o2).format(new Date(t * 1000)); } catch (e) { other.textContent = ''; }
         }
         tick();
         tickers.push(setInterval(tick, 1000));
@@ -323,42 +399,82 @@
     // Weather -------------------------------------------------------------
     R.weather = function () {
         var w = data.weather, o = w.observation, s = screenShell('weather');
-        var head = add(el('div', 'ld-wx-hero'));
+        var top = el('div', 'ld-wx-top');
         if (o) {
-            add(head, icon(wxIcon(o.text, isDaytime()), 'ld-wx-big'),
+            add(top, add(el('div', 'ld-wx-hero'), icon(wxIcon(o.text, isDaytime()), 'ld-wx-big'),
                 add(el('div', 'ld-wx-now'),
                     el('div', 'ld-wx-temp', o.temp_c !== null ? tempC(o.temp_c) + deg() : '—'),
                     el('div', 'ld-wx-text', o.text || 'Conditions not reported'),
-                    el('div', 'ld-wx-where', (o.station || w.near || '') + (o.at ? ' · observed ' + fmtTime(o.at) + ' (' + ago(o.at) + ')' : ''))));
+                    el('div', 'ld-wx-where', (o.station || w.near || '') + (o.at ? ' · observed ' + fmtTime(o.at) + ' ' + zoneLabel() + ' (' + ago(o.at) + ')' : '')))));
             var grid = el('div', 'ld-wx-grid');
             add(grid,
                 stat('Humidity', o.humidity !== null ? o.humidity + '%' : '—', o.dewpoint_c !== null ? 'dew point ' + tempC(o.dewpoint_c) + deg() : null),
                 windStat(o),
-                stat('Pressure', o.pressure_hpa !== null ? o.pressure_hpa + ' hPa' : '—', o.pressure_hpa !== null ? (o.pressure_hpa * 0.02953).toFixed(2) + ' inHg' : null),
-                stat('Visibility', o.visibility_km !== null ? (unit() === 'F' ? (o.visibility_km * 0.6214).toFixed(1) + ' mi' : o.visibility_km + ' km') : '—'));
+                stat('Pressure', o.pressure_hpa === null ? '—' : imperial() ? (o.pressure_hpa * 0.02953).toFixed(2) + ' inHg' : o.pressure_hpa + ' hPa',
+                    o.pressure_hpa === null ? null : imperial() ? o.pressure_hpa + ' hPa' : (o.pressure_hpa * 0.02953).toFixed(2) + ' inHg'),
+                stat('Visibility', o.visibility_km !== null ? dist(o.visibility_km) : '—', o.visibility_km !== null && o.visibility_km >= 16 ? 'clear (sensor maximum)' : null));
             var p0 = w.periods[0];
             if (p0) add(grid, stat(p0.name || 'Next', p0.temp !== null ? tempF(p0.temp, p0.unit) + deg() : '—', (p0.short || '') + (p0.pop ? ' · ' + p0.pop + '% precip.' : '')));
-            add(s, head, grid);
+            add(top, grid);
         } else {
-            add(s, empty('No current observation', w.periods.length ? 'The forecast below is from the last download.' : 'Connect PirateBox to the internet once to collect weather.'));
+            add(top, empty('No current observation', w.periods.length ? 'The forecast below is from the last download.' : 'Connect PirateBox to the internet once to collect weather.'));
         }
-        if (w.hourly && w.hourly.length) {
-            var strip = el('div', 'ld-wx-hours');
-            w.hourly.filter(function (h) { return h.start >= now() - 3600; }).slice(0, 12).forEach(function (h) {
-                var d = new Date(h.start * 1000);
-                add(strip, add(el('div', 'ld-wx-hour'), el('span', 'ld-wx-h', fmtTime(h.start, { minute: undefined })),
-                    icon(wxIcon(h.short, true), 'ld-wx-small'), el('b', null, tempF(h.temp, h.unit) + '°'),
-                    h.pop ? el('span', 'ld-wx-pop', h.pop + '%') : el('span', 'ld-wx-pop', ' ')));
-                void d;
-            });
-            add(s, strip);
-        }
-        add(s, add(el('div', 'ld-foot'), freshChip(w.fresh, 'Weather'), el('span', 'ld-src', 'National Weather Service · cached on PirateBox')));
+        add(s, top);
+        if (w.hourly && w.hourly.length >= 2) add(s, hourlyPanel(w.hourly.slice(0, 24)));
+        add(s, add(el('div', 'ld-foot'), freshChip(w.fresh, 'Weather'), el('span', 'ld-src', 'National Weather Service · cached on PirateBox · times ' + zoneLabel())));
         return s;
     };
+    // Next hours: temperature line, precipitation-chance bars, icons and
+    // local hour labels, all on one time axis.
+    function hourlyPanel(hours) {
+        var p = panel('Next ' + hours.length + ' hours', 'ld-wx-hourly');
+        var temps = hours.map(function (h) { return tempF(h.temp, h.unit); });
+        var tv = temps.filter(function (v) { return v !== null; });
+        var lo = Math.min.apply(null, tv), hi = Math.max.apply(null, tv);
+        var span = imperial() ? 8 : 4;
+        if (hi - lo < span) { var m = (hi + lo) / 2; lo = m - span / 2; hi = m + span / 2; }
+        var n = hours.length, W = 1000, H = 220, top = 46, bot = 150;
+        var X = function (i) { return (W * (i + 0.5) / n); };
+        var Y = function (v) { return bot - (bot - top) * (v - lo) / (hi - lo); };
+        var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', class: 'ld-hr-svg', 'aria-hidden': 'true' });
+        hours.forEach(function (h, i) {
+            if (h.pop) add(svg, svgEl('rect', { x: X(i) - W / n * 0.32, width: W / n * 0.64, y: H - 4 - 60 * h.pop / 100, height: 60 * h.pop / 100, class: 'ld-hr-pop' }));
+        });
+        var d = '';
+        temps.forEach(function (v, i) { if (v !== null) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); });
+        add(svg, svgEl('path', { d: d, class: 'ld-hr-line', 'vector-effect': 'non-scaling-stroke' }));
+        var area = add(el('div', 'ld-hr-area'), svg);
+        var plot = add(el('div', 'ld-hr-plot'), area);
+        var step = n > 16 ? 3 : 2;
+        hours.forEach(function (h, i) {
+            if (i % step !== 0) return;
+            var x = (100 * (i + 0.5) / n).toFixed(2) + '%';
+            var lbl = el('div', 'ld-hr-lbl');
+            lbl.style.left = x;
+            add(lbl, el('b', 'ld-hr-t', temps[i] !== null ? temps[i] + '°' : ''));
+            lbl.style.top = (100 * Y(temps[i] !== null ? temps[i] : lo) / H).toFixed(1) + '%';
+            add(area, lbl);
+            var col = el('div', 'ld-hr-col');
+            col.style.left = x;
+            var night = data.clock.sun && data.clock.sun[0] ? !isDayAt(h.start) : false;
+            add(col, el('span', 'ld-hr-h', fmtTime(h.start, S.clock24 ? { minute: '2-digit' } : { minute: undefined })), icon(wxIcon(h.short, !night), 'ld-wx-small'),
+                el('span', 'ld-hr-p', h.pop ? h.pop + '%' : ''),
+                h.wind ? el('span', 'ld-hr-w', windText(h.wind) + (h.wind_dir ? ' ' + h.wind_dir : '')) : null);
+            add(plot, col);
+        });
+        add(p, plot, add(el('div', 'ld-hr-legend'), el('span', 'ld-lg-line', 'temperature ' + deg()), el('span', 'ld-lg-bar', 'chance of precipitation')));
+        return p;
+    }
+    function isDayAt(t) {
+        var sun = (data.clock && data.clock.sun) || [];
+        for (var i = 0; i < sun.length; i++) {
+            if (sun[i] && sun[i].sunrise && t >= sun[i].sunrise - 43200 && t < sun[i].sunrise + 43200) return t >= sun[i].sunrise && t < sun[i].sunset;
+        }
+        var h = +fmtTime(t, { hour: 'numeric', minute: undefined, hourCycle: 'h23', hour12: undefined }); return h >= 7 && h < 18;
+    }
     function windStat(o) {
-        var st = stat('Wind', o.wind_kmh !== null ? (unit() === 'F' ? Math.round(o.wind_kmh * 0.6214) + ' mph' : o.wind_kmh + ' km/h') : '—',
-            o.wind_kmh ? compass(o.wind_dir) + (o.gust_kmh ? ' · gusts ' + (unit() === 'F' ? Math.round(o.gust_kmh * 0.6214) + ' mph' : o.gust_kmh + ' km/h') : '') : 'calm');
+        var st = stat('Wind', o.wind_kmh !== null ? speed(o.wind_kmh) : '—',
+            o.wind_kmh ? compass(o.wind_dir) + (o.gust_kmh ? ' · gusts ' + speed(o.gust_kmh) : '') : 'calm');
         if (o.wind_kmh && o.wind_dir !== null) {
             var svg = svgEl('svg', { viewBox: '0 0 40 40', class: 'ld-windrose', 'aria-hidden': 'true' });
             add(svg, svgEl('circle', { cx: 20, cy: 20, r: 17, class: 'ld-windrose-ring' }));
@@ -368,43 +484,53 @@
         return st;
     }
 
+    // Forecast: one column per calendar day (in the location's zone), with
+    // that day's daytime and night periods stacked. Ended periods are
+    // already removed by the server.
     R.forecast = function () {
         var w = data.weather, s = screenShell('forecast');
         if (!w.periods.length) return add(s, empty('No forecast downloaded yet', 'PirateBox collects the forecast whenever it has internet access.'));
-        // Pair day + night periods into columns.
-        var cols = [], cur = null;
+        var dayKey = function (t) { return fmtTime(t, { year: 'numeric', month: '2-digit', day: '2-digit', hour: undefined, minute: undefined, hour12: undefined, hourCycle: undefined }); };
+        var cols = [], byKey = {};
         w.periods.forEach(function (p) {
-            if (p.day || !cur) { cur = { day: p.day ? p : null, night: p.day ? null : p }; cols.push(cur); }
-            else cur.night = p;
-            if (!p.day) cur = null;
+            // A night period belongs to the evening it starts on.
+            var k = dayKey(p.start);
+            if (!byKey[k]) { byKey[k] = { key: k, t: p.start, day: null, night: null }; cols.push(byKey[k]); }
+            if (p.day) byKey[k].day = p; else byKey[k].night = p;
         });
-        var row = el('div', 'ld-fc-row');
         var allT = [];
-        cols.forEach(function (c) { [c.day, c.night].forEach(function (p) { if (p && p.temp !== null) allT.push(tempF(p.temp, p.unit)); }); });
+        w.periods.forEach(function (p) { if (p.temp !== null) allT.push(tempF(p.temp, p.unit)); });
         var lo = allT.length ? Math.min.apply(null, allT) : 0, hi = allT.length ? Math.max.apply(null, allT) : 1;
+        var row = el('div', 'ld-fc-row');
         cols.slice(0, 7).forEach(function (c, i) {
-            var p = c.day || c.night;
             var col = el('div', 'ld-fc-col' + (i === 0 ? ' ld-fc-first' : ''));
-            add(col, el('div', 'ld-fc-name', i === 0 ? (p.name || 'Today') : fmtTime(p.start, { weekday: 'short', hour: undefined, minute: undefined })));
-            add(col, icon(wxIcon(p.short, !!c.day), 'ld-fc-ico'));
+            var first = c.day || c.night;
+            add(col, add(el('div', 'ld-fc-name'), el('b', null, i === 0 ? (first.name || 'Today') : fmtTime(c.t, { weekday: 'short', hour: undefined, minute: undefined })),
+                el('small', null, fmtTime(c.t, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }))));
             var tHi = c.day && c.day.temp !== null ? tempF(c.day.temp, c.day.unit) : null;
             var tLo = c.night && c.night.temp !== null ? tempF(c.night.temp, c.night.unit) : null;
-            var range = el('div', 'ld-fc-range');
-            var span = el('span');
+            var range = el('div', 'ld-fc-range'), span = el('span');
             var a = tLo !== null ? tLo : tHi, b = tHi !== null ? tHi : tLo;
             span.style.left = ((a - lo) / Math.max(1, hi - lo) * 100).toFixed(1) + '%';
             span.style.right = (100 - (b - lo) / Math.max(1, hi - lo) * 100).toFixed(1) + '%';
             add(range, span);
             add(col, add(el('div', 'ld-fc-temps'), el('b', 'ld-fc-hi', tHi !== null ? tHi + '°' : '—'), el('span', 'ld-fc-lo', tLo !== null ? tLo + '°' : '')), range);
-            add(col, el('div', 'ld-fc-short', p.short || ''));
-            var pop = Math.max((c.day && c.day.pop) || 0, (c.night && c.night.pop) || 0);
-            add(col, add(el('div', 'ld-fc-pop'), el('span', 'ld-fc-pop-label', pop ? pop + '% precip.' : 'dry'), bar(pop / 100, 'ld-bar-rain')));
+            [['day', c.day], ['night', c.night]].forEach(function (x) {
+                var p = x[1];
+                if (!p) return;
+                add(col, add(el('div', 'ld-fc-part ld-fc-' + x[0]),
+                    add(el('div', 'ld-fc-part-top'), icon(wxIcon(p.short, x[0] === 'day'), 'ld-fc-ico'),
+                        add(el('div', 'ld-fc-part-txt'), el('span', 'ld-fc-when', x[0] === 'day' ? 'Day' : 'Night'), el('span', 'ld-fc-short', p.short || ''))),
+                    add(el('div', 'ld-fc-meta'), el('span', 'ld-fc-pop-label', p.pop ? '☂ ' + p.pop + '%' : '☂ —'), p.wind ? el('span', 'ld-fc-wind', '≋ ' + windText(p.wind)) : null),
+                    bar((p.pop || 0) / 100, 'ld-bar-rain')));
+            });
             add(row, col);
         });
-        var first = w.periods[0];
         add(s, row);
-        if (first && first.detail) add(s, add(el('blockquote', 'ld-fc-detail'), el('b', null, (first.name || 'Next') + ': '), document.createTextNode(first.detail)));
-        add(s, add(el('div', 'ld-foot'), freshChip(w.fresh, 'Forecast'), el('span', 'ld-src', 'National Weather Service' + (w.near ? ' · ' + w.near : ''))));
+        var first = w.periods[0];
+        if (first && first.detail) add(s, add(el('blockquote', 'ld-fc-detail'), el('b', null, (first.name || 'Next') + ': '), document.createTextNode(windText(first.detail))));
+        add(s, add(el('div', 'ld-foot'), freshChip(w.fresh, 'Forecast'),
+            el('span', 'ld-src', 'National Weather Service' + (w.near ? ' · ' + w.near : '') + (w.forecast_ends ? ' · forecast runs to ' + fmtTime(w.forecast_ends, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '') + ' · ' + zoneLabel())));
         return s;
     };
 
@@ -440,54 +566,76 @@
         var sev = (x.severity || 'Unknown').toLowerCase();
         var c = el('article', 'ld-alert ld-sev-' + sev + (x.status === 'unknown' ? ' ld-alert-unknown' : ''));
         add(c, add(el('div', 'ld-alert-top'), el('span', 'ld-alert-sev', x.severity || 'Alert'), x.urgency ? el('span', 'ld-alert-urg', x.urgency) : null,
-            el('span', 'ld-alert-scope', x.scope === 'local' ? 'LOCAL' : 'STATE')));
+            el('span', 'ld-alert-scope', x.scope === 'local' ? 'LOCAL' : 'STATEWIDE'), x.msg_type && x.msg_type !== 'Alert' ? el('span', 'ld-alert-urg', x.msg_type) : null));
         add(c, el('h2', 'ld-alert-event', x.event || x.title || 'Official alert'));
-        if (x.area) add(c, el('p', 'ld-alert-area', x.area));
+        if (x.area) {
+            // NWS lists affected zones separated by ";" - long lists get summarised.
+            var areas = x.area.split(/\s*;\s*/).filter(Boolean);
+            add(c, el('p', 'ld-alert-area', areas.length > 5 ? areas.slice(0, 5).join(' · ') + ' and ' + (areas.length - 5) + ' more areas' : areas.join(' · ')));
+        }
         add(c, el('p', 'ld-alert-when', x.status === 'unknown' ? 'Cannot confirm whether still in effect (clock unverified)'
-            : (x.expires ? 'In effect until ' + fmtTime(x.expires, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'No end time given')));
-        if (x.description) add(c, el('p', 'ld-alert-desc', x.description));
-        if (x.instruction) add(c, add(el('p', 'ld-alert-instr'), el('b', null, 'What to do: '), document.createTextNode(x.instruction)));
-        add(c, el('p', 'ld-alert-src', (x.sender || 'National Weather Service') + (x.published ? ' · issued ' + ago(x.published) : '')));
+            : (x.expires ? 'In effect until ' + fmtTime(x.expires, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' ' + zoneLabel() : 'No end time given')));
+        // Full official text scrolls slowly inside the card when it doesn't fit.
+        var body = el('div', 'ld-alert-body');
+        var inner = el('div', 'ld-alert-scroll');
+        if (x.description) add(inner, el('p', 'ld-alert-desc', x.description));
+        if (x.instruction) add(inner, add(el('p', 'ld-alert-instr'), el('b', null, 'What to do: '), document.createTextNode(x.instruction)));
+        if (x.description || x.instruction) add(c, add(body, inner));
+        add(c, el('p', 'ld-alert-src', (x.sender || 'National Weather Service') + (x.published ? ' · issued ' + fmtTime(x.published, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' (' + ago(x.published) + ')' : '') + ' · full text also on the Situation Room page'));
         return c;
+    }
+    // After a screen is on the page: let overflowing official text scroll
+    // through once within the time the screen is shown (no motion: it stays
+    // put and the card says where the full text is).
+    function armScrollers(node, ms) {
+        var list = node.querySelectorAll('.ld-alert-body');
+        for (var i = 0; i < list.length; i++) {
+            var b = list[i], inner = b.firstElementChild;
+            var over = inner.scrollHeight - b.clientHeight;
+            if (over <= 8) continue;
+            b.classList.add('ld-overflow');
+            if (reducedMotion()) continue;
+            inner.style.setProperty('--ld-scroll', -over + 'px');
+            inner.style.animationDuration = Math.max(8, (ms / 1000) * 0.85) + 's';
+            inner.classList.add('ld-scrolling');
+        }
     }
 
     // World Watch ---------------------------------------------------------
     R.world = function () {
         var w = data.world, s = screenShell('world');
+        loadBasemap();
         var map = worldPlot(w);
         var q = panel('Earthquakes · past day', 'ld-w-quakes');
         if (w.quakes.items.length) {
             var ul = el('ul', 'ld-list');
-            w.quakes.items.slice(0, 5).forEach(function (x) {
+            w.quakes.items.slice(0, 5).forEach(function (x, i) {
                 add(ul, add(el('li', 'ld-li'), el('span', 'ld-mag ld-mag-' + (x.mag >= 6 ? 'hi' : x.mag >= 4.5 ? 'mid' : 'lo'), x.mag !== null ? x.mag.toFixed(1) : '?'),
-                    add(el('span', 'ld-li-main'), el('b', null, x.place || 'Unknown location'),
-                        el('small', null, ago(x.published) + (x.depth_km !== null ? ' · ' + x.depth_km + ' km deep' : '') + (x.dist_km !== null && x.dist_km < 1000 ? ' · ' + Math.round(unit() === 'F' ? x.dist_km * 0.6214 : x.dist_km) + (unit() === 'F' ? ' mi' : ' km') + ' away' : '') + (x.tsunami ? ' · tsunami flag' : '')))));
+                    add(el('span', 'ld-li-main'), el('b', null, (i < 3 ? (i + 1) + '. ' : '') + (x.place || 'Unknown location')),
+                        el('small', null, ago(x.published) + (x.depth_km !== null ? ' · ' + dist(x.depth_km) + ' deep' : '') + (x.dist_km !== null && x.dist_km < 1500 ? ' · ' + dist(x.dist_km) + ' away' : '') + (x.tsunami ? ' · tsunami flag' : '')))));
             });
-            add(q, el('p', 'ld-kicker', w.quakes.count + ' recorded at M2.5+'), ul);
+            add(q, el('p', 'ld-kicker', w.quakes.count + ' recorded at M2.5+ · numbers match the map'), ul);
         } else add(q, empty(w.quakes.available ? 'No earthquakes M2.5+ in the downloaded day' : 'Not downloaded yet', null, 'ld-empty-sm'));
         add(q, freshChip(w.quakes.fresh));
 
-        var g = panel('Global disasters', 'ld-w-gdacs');
+        var g = panel('Global disasters · GDACS', 'ld-w-gdacs');
         if (w.disasters.items.length) {
             var ul2 = el('ul', 'ld-list');
             w.disasters.items.slice(0, 4).forEach(function (x) {
-                add(ul2, add(el('li', 'ld-li'), el('span', 'ld-dot ld-lvl-' + (x.level || 'x').toLowerCase(), ''),
+                add(ul2, add(el('li', 'ld-li'), el('span', 'ld-dia ld-lvl-' + (x.level || 'x').toLowerCase(), ''),
                     add(el('span', 'ld-li-main'), el('b', null, x.title || x.kind), el('small', null, (x.level ? x.level + ' alert · ' : '') + (x.detail || '') + (x.published ? ' · ' + ago(x.published) : '')))));
             });
-            add(g, ul2);
+            add(g, el('p', 'ld-kicker', w.disasters.count + ' current events'), ul2);
         } else add(g, empty(w.disasters.available ? 'No current GDACS events' : 'Not downloaded yet', null, 'ld-empty-sm'));
         add(g, freshChip(w.disasters.fresh));
 
         var f = panel('Wildfires · ' + ((data.meta.location && data.meta.location.subdivision) || 'state'), 'ld-w-fires');
         if (w.fires.items.length) {
+            add(f, el('p', 'ld-kicker', (w.fires.active_count || 0) + ' active · ' + (w.fires.count - (w.fires.active_count || 0)) + ' contained or not recently updated this season'));
             var ul3 = el('ul', 'ld-list');
-            w.fires.items.slice(0, 4).forEach(function (x) {
-                add(ul3, add(el('li', 'ld-li'), icon(IC.fire, 'ld-li-ico'),
-                    add(el('span', 'ld-li-main'), el('b', null, x.title), el('small', null, (x.acres !== null ? x.acres.toLocaleString() + ' acres' : '') + (x.county ? ' · ' + x.county + ' County' : '')),
-                        x.contained !== null ? add(el('span', 'ld-contain'), bar(x.contained / 100, 'ld-bar-ok'), el('small', null, x.contained + '% contained')) : null)));
-            });
+            w.fires.items.slice(0, 4).forEach(function (x) { add(ul3, fireLi(x)); });
             add(f, ul3);
-        } else add(f, empty(w.fires.available ? 'No active incidents listed' : 'Not downloaded yet', null, 'ld-empty-sm'));
+        } else add(f, empty(w.fires.available ? 'No incidents listed' : 'Not downloaded yet', null, 'ld-empty-sm'));
         add(f, freshChip(w.fires.fresh));
 
         var sp = panel('Space weather & tropics', 'ld-w-space');
@@ -506,27 +654,184 @@
         add(s, map, add(el('div', 'ld-w-grid'), q, g, f, sp));
         return s;
     };
+    function fireLi(x, withDist) {
+        var st = { active: ['Active', 'ld-fire-active'], quiet: ['Not updated in 3+ days', 'ld-fire-quiet'], contained: ['Contained', 'ld-fire-contained'] }[x.status] || ['', ''];
+        return add(el('li', 'ld-li ' + st[1]), icon(IC.fire, 'ld-li-ico'),
+            add(el('span', 'ld-li-main'), add(el('b'), document.createTextNode(x.title + ' '), el('span', 'ld-fire-tag', st[0])),
+                el('small', null, [x.acres !== null ? x.acres.toLocaleString() + ' acres' : '', x.county ? x.county + ' County' : '',
+                    withDist && x.dist_km !== null ? dist(x.dist_km) + ' away' : '', x.updated ? 'updated ' + ago(x.updated) : ''].filter(Boolean).join(' · ')),
+                x.contained !== null && x.status !== 'contained' ? add(el('span', 'ld-contain'), bar(x.contained / 100, 'ld-bar-ok'), el('small', null, x.contained + '% contained')) : null));
+    }
+    // Basemap: Natural Earth (public domain), fetched once per page load and
+    // then kept by the browser cache. Same lon/lat coordinates as markers.
+    function loadBasemap() {
+        if (basemap || basemapLoading) return;
+        basemapLoading = true;
+        fetch('?fetch=basemap').then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (j) {
+            basemap = j;
+            if (current === 'world' || current === 'regional') show(current, { refresh: true });
+        }).catch(function () { }).then(function () { basemapLoading = false; });
+    }
     function worldPlot(w) {
+        // World layer units are 0.1 degree: x = lon*10, y = -lat*10.
         var wrap = el('div', 'ld-worldplot');
-        var svg = svgEl('svg', { viewBox: '0 0 360 180', preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
-        var gr = svgEl('g', { class: 'ld-graticule' });
-        for (var lon = -150; lon <= 150; lon += 30) add(gr, svgEl('line', { x1: lon + 180, y1: 0, x2: lon + 180, y2: 180 }));
-        for (var lat = -60; lat <= 60; lat += 30) add(gr, svgEl('line', { x1: 0, y1: 90 - lat, x2: 360, y2: 90 - lat, class: lat === 0 ? 'ld-equator' : '' }));
-        add(svg, svgEl('rect', { x: 0, y: 0, width: 360, height: 180, class: 'ld-plot-bg' }), gr);
-        var L = data.meta.location;
-        (w.disasters.items || []).forEach(function (x) {
-            if (x.lat === null || x.lon === null) return;
-            add(svg, svgEl('circle', { cx: x.lon + 180, cy: 90 - x.lat, r: 4, class: 'ld-pt ld-pt-gdacs ld-lvl-' + (x.level || 'x').toLowerCase() }));
-        });
-        (w.quakes.items || []).forEach(function (x) {
-            if (x.lat === null || x.lon === null) return;
-            add(svg, svgEl('circle', { cx: x.lon + 180, cy: 90 - x.lat, r: Math.max(1.6, (x.mag || 3) - 2), class: 'ld-pt ld-pt-quake' }));
-        });
-        if (L && L.lat !== null && L.lon !== null) {
-            add(svg, svgEl('circle', { cx: L.lon + 180, cy: 90 - L.lat, r: 3, class: 'ld-pt-home' }));
-            add(svg, svgEl('circle', { cx: L.lon + 180, cy: 90 - L.lat, r: 7, class: 'ld-pt-home-ring' }));
+        var svg = svgEl('svg', { viewBox: '-1800 -840 3600 1580', preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': 'World map of current earthquakes and disaster alerts' });
+        add(svg, svgEl('rect', { x: -1800, y: -900, width: 3600, height: 1800, class: 'ld-plot-bg' }));
+        if (basemap && basemap.world) {
+            var g = svgEl('g', { class: 'ld-land' });
+            basemap.world.countries.forEach(function (d) { add(g, svgEl('path', { d: d, 'vector-effect': 'non-scaling-stroke' })); });
+            add(svg, g);
         }
-        add(wrap, svg, add(el('div', 'ld-plot-legend'), el('span', 'ld-lg ld-lg-q', 'earthquakes'), el('span', 'ld-lg ld-lg-g', 'disaster alerts'), el('span', 'ld-lg ld-lg-h', 'PirateBox')));
+        var gr = svgEl('g', { class: 'ld-graticule' });
+        for (var lon = -150; lon <= 150; lon += 30) add(gr, svgEl('line', { x1: lon * 10, y1: -900, x2: lon * 10, y2: 900, 'vector-effect': 'non-scaling-stroke' }));
+        for (var lat = -60; lat <= 60; lat += 30) add(gr, svgEl('line', { x1: -1800, y1: -lat * 10, x2: 1800, y2: -lat * 10, class: lat === 0 ? 'ld-equator' : '', 'vector-effect': 'non-scaling-stroke' }));
+        add(svg, gr);
+        // Cluster markers that would overlap at this scale (within ~4 degrees).
+        var marks = [];
+        (w.disasters.items || []).forEach(function (x) { if (x.lat !== null && x.lon !== null) marks.push({ k: 'g', x: x.lon * 10, y: -x.lat * 10, lvl: (x.level || 'green').toLowerCase(), w: x.level === 'Red' ? 3 : x.level === 'Orange' ? 2 : 1 }); });
+        (w.quakes.items || []).forEach(function (x, i) { if (x.lat !== null && x.lon !== null) marks.push({ k: 'q', x: x.lon * 10, y: -x.lat * 10, mag: x.mag || 3, rank: i }); });
+        var groups = [];
+        marks.forEach(function (m) {
+            for (var i = 0; i < groups.length; i++) {
+                var gg = groups[i];
+                if (gg.k === m.k && Math.abs(gg.x - m.x) < 40 && Math.abs(gg.y - m.y) < 40) { gg.n++; if ((m.mag || m.w) > (gg.mag || gg.w)) { gg.mag = m.mag; gg.w = m.w; gg.lvl = m.lvl; } if (m.rank !== undefined && (gg.rank === undefined || m.rank < gg.rank)) gg.rank = m.rank; return; }
+            }
+            m.n = 1; groups.push(m);
+        });
+        groups.sort(function (a, b) { return (a.k === 'g' ? 0 : 1) - (b.k === 'g' ? 0 : 1); });
+        groups.forEach(function (m) {
+            if (m.k === 'g') {
+                var r = 22 + m.w * 6;
+                add(svg, svgEl('path', { d: 'M' + m.x + ' ' + (m.y - r) + 'L' + (m.x + r) + ' ' + m.y + 'L' + m.x + ' ' + (m.y + r) + 'L' + (m.x - r) + ' ' + m.y + 'Z', class: 'ld-pt-gdacs ld-lvl-' + m.lvl, 'vector-effect': 'non-scaling-stroke' }));
+            } else {
+                add(svg, svgEl('circle', { cx: m.x, cy: m.y, r: Math.max(10, (m.mag - 2) * 9), class: 'ld-pt ld-pt-quake' + (m.mag >= 6 ? ' ld-pt-big' : '') }));
+                if (m.rank !== undefined && m.rank < 3) add(svg, svgText(m.x + 22, m.y - 18, String(m.rank + 1), 'ld-pt-label'));
+            }
+            if (m.n > 1) add(svg, svgText(m.x + 24, m.y + 34, '×' + m.n, 'ld-pt-count'));
+        });
+        var L = data.meta.location;
+        if (L && L.lat !== null && L.lon !== null) {
+            add(svg, svgEl('circle', { cx: L.lon * 10, cy: -L.lat * 10, r: 60, class: 'ld-pt-home-ring' }));
+            add(svg, svgEl('circle', { cx: L.lon * 10, cy: -L.lat * 10, r: 16, class: 'ld-pt-home' }));
+            add(svg, svgText(L.lon * 10 + 30, -L.lat * 10 + 60, (L.city || 'PirateBox'), 'ld-pt-home-label'));
+        }
+        add(wrap, svg, add(el('div', 'ld-plot-legend'), el('span', 'ld-lg ld-lg-q', 'earthquakes (size = magnitude)'), el('span', 'ld-lg ld-lg-g', 'GDACS disaster alerts (colour = level)'), el('span', 'ld-lg ld-lg-h', 'PirateBox')),
+            basemap ? el('div', 'ld-map-credit', 'Basemap: Natural Earth (public domain)') : null);
+        return wrap;
+    }
+    function svgText(x, y, t, cls) { var e = svgEl('text', { x: x, y: y, class: cls }); e.textContent = t; return e; }
+
+    // Regional Watch -------------------------------------------------------
+    // A map of the home region from the bundled basemap plus nearby hazards
+    // FieldSync already caches, then official alerts split by how close
+    // they are: LOCAL (this county's zones), STATEWIDE, and REGION hazards.
+    R.regional = function () {
+        var s = screenShell('regional');
+        loadBasemap();
+        var L = data.meta.location || {}, rg = data.regional || { quakes: { items: [] }, fires: { items: [] }, disasters: [] };
+        var mapP = add(el('div', 'ld-rg-map'), regionMap(L, rg));
+        var col = el('div', 'ld-rg-side');
+        var local = data.alerts.active.concat(data.alerts.unknown).filter(function (a) { return a.scope === 'local'; });
+        var state = data.alerts.active.concat(data.alerts.unknown).filter(function (a) { return a.scope !== 'local'; });
+        var lp = panel('Local · ' + (L.county || L.city || 'this area'), 'ld-rg-local');
+        if (local.length) local.slice(0, 2).forEach(function (a) { add(lp, rgAlert(a)); });
+        else add(lp, el('p', 'ld-rg-none', data.alerts.any_data ? 'No active official alerts for this area in the downloaded information.' : 'No alert information downloaded — this does not mean there are none.'));
+        var sp = panel('Statewide · ' + (L.subdivision || 'state'), 'ld-rg-state');
+        if (state.length) {
+            state.slice(0, 3).forEach(function (a) { add(sp, rgAlert(a)); });
+            if (state.length > 3) add(sp, el('p', 'ld-note', '+' + (state.length - 3) + ' more on Emergency Watch'));
+        } else add(sp, el('p', 'ld-rg-none', data.alerts.any_data ? 'No other active alerts in the state.' : 'Not downloaded yet.'));
+        var hz = panel('Region · within ' + dist(rg.radius_km || 400), 'ld-rg-hazards');
+        var active = rg.fires.items.filter(function (f) { return f.status === 'active'; });
+        var ul = el('ul', 'ld-list');
+        active.slice(0, 3).forEach(function (f) { add(ul, fireLi(f, true)); });
+        rg.quakes.items.slice(0, 2).forEach(function (x) {
+            add(ul, add(el('li', 'ld-li'), el('span', 'ld-mag ld-mag-' + (x.mag >= 4.5 ? 'mid' : 'lo'), x.mag !== null ? x.mag.toFixed(1) : '?'),
+                add(el('span', 'ld-li-main'), el('b', null, x.place || 'Earthquake'), el('small', null, ago(x.published) + ' · ' + dist(x.dist_km) + ' away'))));
+        });
+        if (!ul.childNodes.length) add(ul, el('li', 'ld-rg-none', (rg.fires.available || rg.quakes.available) ? 'No active wildfires or M2.5+ earthquakes nearby in the downloaded data.' : 'Hazard data not downloaded yet.'));
+        add(hz, ul, el('p', 'ld-fine', (rg.fires.items.length - active.length) + ' contained or quiet fires this season shown faded on the map · earthquakes: past day, M2.5+'));
+        var wx = data.weather, o = wx.observation, p0 = wx.periods[0];
+        var cp = panel('Conditions', 'ld-rg-wx');
+        add(cp, add(el('div', 'ld-row'),
+            o ? stat('Now', (o.temp_c !== null ? tempC(o.temp_c) + deg() : '—'), o.text || null) : stat('Now', '—', 'no observation'),
+            p0 ? stat(p0.name || 'Next', p0.temp !== null ? tempF(p0.temp, p0.unit) + deg() : '—', (p0.short || '') + (p0.pop ? ' · ☂ ' + p0.pop + '%' : '')) : null,
+            o && o.wind_kmh !== null ? stat('Wind', speed(o.wind_kmh), compass(o.wind_dir) || null) : null));
+        var news = (data.news.filter(function (g) { return g.level === 'Regional' && g.items.length; })[0]);
+        if (news) add(cp, add(el('p', 'ld-rg-news'), el('span', 'ld-news-badge', 'NEWS · ' + news.source), document.createTextNode(' ' + news.items[0].title)));
+        add(col, lp, sp, hz, cp);
+        add(s, add(el('div', 'ld-rg-grid'), mapP, col));
+        return s;
+    };
+    function rgAlert(a) {
+        var sev = (a.severity || 'unknown').toLowerCase();
+        return add(el('div', 'ld-rg-alert ld-sev-' + sev), add(el('b'), document.createTextNode(a.event || 'Alert')),
+            el('small', null, (a.area ? a.area.split(/\s*;\s*/).slice(0, 3).join(' · ') + (a.area.split(';').length > 3 ? ' …' : '') + ' · ' : '') +
+                (a.status === 'unknown' ? 'status unknown' : a.expires ? 'until ' + fmtTime(a.expires, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '')));
+    }
+    function regionMap(L, rg) {
+        var wrap = el('figure', 'ld-rg-figure');
+        if (L.lat === null || L.lat === undefined || L.lon === null) { add(wrap, empty('No coordinates configured', 'Set the location in FieldSync settings to draw the regional map.')); return wrap; }
+        var R0 = basemap && basemap.region, bb = R0 && R0.bbox;
+        var inside = bb && L.lon >= bb[0] && L.lon <= bb[2] && L.lat >= bb[1] && L.lat <= bb[3];
+        // Units: 0.01 degree. Horizontal scale cos(lat) keeps shapes true.
+        var k = Math.cos(L.lat * Math.PI / 180);
+        var halfLat = 3.0, halfLon = 4.6;
+        var cx = L.lon * 100 * k, cy = -L.lat * 100;
+        var vw = halfLon * 2 * 100 * k, vh = halfLat * 2 * 100;
+        var svg = svgEl('svg', { viewBox: (cx - vw / 2).toFixed(0) + ' ' + (cy - vh / 2).toFixed(0) + ' ' + vw.toFixed(0) + ' ' + vh.toFixed(0), preserveAspectRatio: 'xMidYMid slice', role: 'img', 'aria-label': 'Map of the region around ' + (L.city || 'PirateBox') });
+        add(svg, svgEl('rect', { x: cx - vw, y: cy - vh, width: vw * 2, height: vh * 2, class: 'ld-plot-bg' }));
+        var geo = svgEl('g', { transform: 'scale(' + k.toFixed(5) + ' 1)' });
+        if (inside) {
+            add(geo, svgEl('path', { d: R0.land, class: 'ld-rg-land', 'vector-effect': 'non-scaling-stroke' }));
+            add(geo, svgEl('path', { d: R0.lakes, class: 'ld-rg-water', 'vector-effect': 'non-scaling-stroke' }));
+            R0.rivers.forEach(function (r) { add(geo, svgEl('path', { d: r.d, class: 'ld-rg-river', 'vector-effect': 'non-scaling-stroke' })); });
+            add(geo, svgEl('path', { d: R0.states, class: 'ld-rg-states', 'vector-effect': 'non-scaling-stroke' }));
+        } else if (basemap && basemap.world) {
+            // Outside the bundled regional detail: the world layer (0.1 degree units) still gives coastlines.
+            var gw = svgEl('g', { transform: 'scale(10 10)', class: 'ld-rg-landw' });
+            basemap.world.countries.forEach(function (d) { add(gw, svgEl('path', { d: d, 'vector-effect': 'non-scaling-stroke' })); });
+            add(geo, gw);
+        }
+        add(svg, geo);
+        var P = function (lon, lat) { return [lon * 100 * k, -lat * 100]; };
+        // Distance rings: 50 / 100 / 200 km (or miles when imperial).
+        var ringsKm = imperial() ? [80.5, 160.9, 321.9] : [50, 100, 200];
+        var ringLbl = imperial() ? ['50 mi', '100 mi', '200 mi'] : ['50 km', '100 km', '200 km'];
+        var h = P(L.lon, L.lat);
+        ringsKm.forEach(function (km, i) {
+            var r = km / 111.2 * 100;
+            add(svg, svgEl('circle', { cx: h[0], cy: h[1], r: r, class: 'ld-rg-ring', 'vector-effect': 'non-scaling-stroke' }));
+            add(svg, svgText(h[0] + 4, h[1] - r - 6, ringLbl[i], 'ld-rg-ring-lbl'));
+        });
+        if (inside) {
+            var shown = 0;
+            R0.places.forEach(function (pl) {
+                if (shown >= 14) return;
+                var q = P(pl[1], pl[2]);
+                if (Math.abs(q[0] - cx) > vw / 2 - 20 || Math.abs(q[1] - cy) > vh / 2 - 20) return;
+                if (Math.abs(pl[1] - L.lon) < 0.12 && Math.abs(pl[2] - L.lat) < 0.12) return;   // the home label covers it
+                shown++;
+                add(svg, svgEl('circle', { cx: q[0], cy: q[1], r: pl[4] ? 7 : 5, class: 'ld-rg-place' + (pl[4] ? ' ld-rg-cap' : '') }));
+                add(svg, svgText(q[0] + 10, q[1] + 6, pl[0], 'ld-rg-place-lbl' + (pl[3] > 500000 ? ' ld-rg-big' : '')));
+            });
+        }
+        rg.fires.items.slice().reverse().forEach(function (f) {
+            if (f.lat === null || f.lon === null) return;
+            var q = P(f.lon, f.lat), r = clamp(6 + Math.sqrt(f.acres || 0) / 40, 7, 26);
+            add(svg, svgEl('path', { d: 'M' + q[0] + ' ' + (q[1] - r) + 'L' + (q[0] + r * 0.87) + ' ' + (q[1] + r / 2) + 'L' + (q[0] - r * 0.87) + ' ' + (q[1] + r / 2) + 'Z', class: 'ld-rg-fire ld-fire-' + f.status }));
+            if (f.status === 'active') add(svg, svgText(q[0] + r + 4, q[1] + 6, f.title.replace(/ Fire$/, ''), 'ld-rg-fire-lbl'));
+        });
+        rg.quakes.items.forEach(function (x) {
+            if (x.lat === null) return;
+            var q = P(x.lon, x.lat);
+            add(svg, svgEl('circle', { cx: q[0], cy: q[1], r: Math.max(8, (x.mag - 2) * 10), class: 'ld-pt ld-pt-quake' }));
+        });
+        add(svg, svgEl('circle', { cx: h[0], cy: h[1], r: 26, class: 'ld-pt-home-ring' }));
+        add(svg, svgEl('circle', { cx: h[0], cy: h[1], r: 9, class: 'ld-pt-home' }));
+        add(svg, svgText(h[0] + 14, h[1] + 26, L.city || 'PirateBox', 'ld-rg-home-lbl'));
+        add(wrap, svg, add(el('figcaption', 'ld-plot-legend'), el('span', 'ld-lg ld-lg-h', L.city || 'PirateBox'), el('span', 'ld-lg ld-lg-fa', 'active wildfire'), el('span', 'ld-lg ld-lg-fc', 'contained / quiet'), el('span', 'ld-lg ld-lg-q', 'earthquake'),
+            el('span', 'ld-map-credit', basemap ? 'Natural Earth (public domain)' + (inside ? '' : ' · outside the bundled regional detail') : 'loading map…')));
         return wrap;
     }
 
@@ -590,58 +895,94 @@
     };
 
     // Environment ---------------------------------------------------------
+    // Eight cards in a 4 x 2 grid: five enclosure probes, ambient light, the
+    // ESP32's own chip temperature, and the not-yet-fitted battery cell probe
+    // (stated, not invented). Charts keep a minimum scale so a few tenths of
+    // a degree don't look like a heatwave, and break across recording gaps.
     R.environment = function () {
         var e = data.environment, s = screenShell('environment');
-        var u = '°' + (e.unit === 'F' ? 'F' : 'C');
+        var eu = e.unit === 'F' ? 'F' : 'C';                       // unit the server converted to
+        var T = function (v) { var x = tconv(v, eu); return x === null ? null : x; };
+        var u = deg();
+        var conv = function (h) { return { points: (h.points || []).map(function (p) { return [p[0], T(p[1])]; }), min: T(h.min), max: T(h.max), range_s: h.range_s, trend_per_h: h.trend_per_h == null ? null : (imperial() !== (eu === 'F') ? (imperial() ? h.trend_per_h * 9 / 5 : h.trend_per_h * 5 / 9) : h.trend_per_h) }; };
+        var span = imperial() ? 5 : 3;
         var grid = el('div', 'ld-env-grid');
+        var card = function (cls, label, sub, value, h, fmt, spanV, note) {
+            var c = panel(null, 'ld-env-card ' + cls);
+            add(c, add(el('div', 'ld-env-top'), add(el('span', 'ld-env-id'), el('span', 'ld-env-label', label), sub ? el('small', 'ld-env-role', sub) : null),
+                el('span', 'ld-env-val', value)));
+            var tr = h ? trendTxt(h.trend_per_h, function (a) { return fmt(a); }) : null;
+            add(c, el('div', 'ld-env-trend', tr || (note || '')));
+            add(c, chart(h, { fmt: fmt, minSpan: spanV, none: 'No history recorded yet' }));
+            add(c, el('div', 'ld-env-range', h && h.min !== null ? '24 h low ' + fmt(h.min) + ' · high ' + fmt(h.max) : ''));
+            return c;
+        };
+        var tf = function (v) { return v.toFixed(1) + u; };
         e.probes.forEach(function (p) {
-            var c = panel(null, 'ld-env-card' + (p.state !== 'AVAILABLE' ? ' ld-env-bad' : ''));
-            var vals = p.history.map(function (x) { return x[1]; }).filter(function (v) { return v !== null; });
-            add(c, add(el('div', 'ld-env-top'), el('span', 'ld-env-label', p.label), el('span', 'ld-env-state', p.state === 'AVAILABLE' ? '' : 'no reading')),
-                el('div', 'ld-env-val', p.value !== null ? p.value.toFixed(1) + u : '—'), sparkline(p.history, { minSpan: 1 }),
-                el('div', 'ld-env-range', vals.length ? '24 h: ' + Math.min.apply(null, vals).toFixed(1) + '–' + Math.max.apply(null, vals).toFixed(1) + u : 'no history yet'));
-            add(grid, c);
+            var h = conv(p.history);
+            add(grid, card('ld-env-probe' + (p.state !== 'AVAILABLE' ? ' ld-env-bad' : ''), p.label,
+                p.role_assigned ? 'enclosure probe' : 'enclosure probe · location not assigned yet',
+                p.value !== null && p.state === 'AVAILABLE' ? tf(T(p.value)) : 'no reading', h, tf, span, p.state === 'AVAILABLE' ? '' : 'Not reporting now'));
         });
-        if (e.internal.value !== null) {
-            add(grid, add(panel(null, 'ld-env-card ld-env-chip'), add(el('div', 'ld-env-top'), el('span', 'ld-env-label', 'Supervisor chip')), el('div', 'ld-env-val', e.internal.value.toFixed(1) + u), sparkline(e.internal.history, { minSpan: 2 }), el('div', 'ld-env-range', 'ESP32-S3 internal sensor')));
-        }
         var l = e.light;
-        var lightP = panel(null, 'ld-env-card ld-env-light');
-        add(lightP, add(el('div', 'ld-env-top'), el('span', 'ld-env-label', 'Ambient light')),
-            el('div', 'ld-env-val', l.available && l.lux !== null ? (l.lux < 10 ? l.lux.toFixed(1) : Math.round(l.lux)) + ' lx' : '—'),
-            sparkline(l.history, { minSpan: 5 }), el('div', 'ld-env-range', l.label ? l.label + (l.description ? ' — ' + l.description : '') : 'Sensor not reporting'));
-        add(grid, lightP);
+        add(grid, card('ld-env-light', 'Ambient light', l.label ? l.label : 'light sensor',
+            l.available && l.lux !== null ? (l.lux < 10 ? l.lux.toFixed(1) : Math.round(l.lux)) + ' lx' : 'no reading',
+            l.history && l.history.points ? l.history : null, function (v) { return (v < 10 ? v.toFixed(1) : Math.round(v)) + ' lx'; }, 20, l.description || ''));
+        add(grid, card('ld-env-chip', 'Supervisor chip', 'ESP32-S3 internal · runs warmer than the air',
+            e.internal.value !== null ? tf(T(e.internal.value)) : 'no reading', conv(e.internal.history || {}), tf, span));
+        var cell = panel(null, 'ld-env-card ld-env-cell');
+        add(cell, add(el('div', 'ld-env-top'), add(el('span', 'ld-env-id'), el('span', 'ld-env-label', 'Battery cells'), el('small', 'ld-env-role', 'dedicated probe not fitted yet')), el('span', 'ld-env-val', '—')),
+            el('p', 'ld-env-cellnote', 'PirateBox does not measure its battery cell temperature yet. The enclosure probes show air temperature inside the case, which is not the same thing.'));
+        add(grid, cell);
         add(s, grid);
-        if (!e.probes.length) add(s, el('p', 'ld-note', 'No temperature probes are reporting.'));
-        add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', 'Enclosure sensors via the ESP32-S3 supervisor (' + (e.link === 'AVAILABLE' ? 'link OK' : 'link: ' + String(e.link).toLowerCase()) + ') · probes measure air inside the case, not battery cells')));
+        add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', 'Sensors via the ESP32-S3 supervisor (' + (e.link === 'AVAILABLE' ? 'link OK' : 'link: ' + String(e.link).toLowerCase()) + ') · charts: last 24 h, gaps where nothing was recorded')));
         return s;
     };
 
     // System --------------------------------------------------------------
     R.system = function () {
         var y = data.system, s = screenShell('system');
+        var hist = y.history || {};
         var pw = y.power;
         var batt = panel('Power', 'ld-sys-power ld-tone-' + pw.tone);
         var pct = pw.percent_estimate;
         var b = el('div', 'ld-batt');
         var fill = el('span', 'ld-batt-fill'); fill.style.width = (pct !== null ? clamp(pct, 0, 100) * 0.76 : 0).toFixed(1) + '%';
         add(b, icon(IC.battery, 'ld-batt-shell'), fill, el('b', 'ld-batt-pct', pct !== null ? '~' + pct + '%' : '—'));
-        add(batt, b, el('p', 'ld-sys-primary', (pw.primary || '') + (pw.detail ? ' · ' + pw.detail : '')),
-            add(el('div', 'ld-row'), stat('Battery', pw.voltage_v !== null ? pw.voltage_v.toFixed(2) + ' V' : '—', 'measured'), stat('Source', pw.source === 'external' ? 'External' : pw.source === 'battery' ? 'Battery' : '—', 'inferred'),
-                stat('Auto-shutdown', pw.autoshutdown.mode || '—', pw.autoshutdown.state)),
-            el('p', 'ld-fine', 'Percentage is estimated from battery voltage. Current and runtime are not shown until the battery monitor is calibrated.'));
+        add(batt, add(el('div', 'ld-sys-pw-top'), b,
+            add(el('div', 'ld-sys-pw-txt'), el('p', 'ld-sys-primary', (pw.primary || '') + (pw.detail ? ' · ' + pw.detail : '')),
+                add(el('div', 'ld-row'), stat('Battery', pw.voltage_v !== null ? pw.voltage_v.toFixed(2) + ' V' : '—', 'measured'),
+                    stat('Charge', pct !== null ? '~' + pct + '%' : '—', 'estimated from voltage'),
+                    stat('Source', pw.source === 'external' ? 'External' : pw.source === 'battery' ? 'Battery' : '—', 'inferred')))));
+        add(batt, chart(hist.battery_v, { fmt: function (v) { return v.toFixed(2) + ' V'; }, minSpan: 0.2, cls: 'ld-chart-batt', none: 'No battery history yet' }));
+        var as = pw.autoshutdown || {};
+        add(batt, el('p', 'ld-sys-as' + (as.mode === 'dry-run' ? '' : ' ld-tone-warn'),
+            as.mode === 'dry-run' ? 'Low-battery auto-shutdown: DRY RUN — it only logs what it would do and will not power PirateBox off.'
+                : as.mode ? 'Low-battery auto-shutdown: ' + as.mode + (as.state ? ' (' + as.state + ')' : '') : 'Low-battery auto-shutdown: status unknown'),
+            el('p', 'ld-fine', 'Charge is estimated from voltage; it reads high while charging. Current, power and runtime are not shown until the battery monitor is calibrated.'));
+
         var cpu = panel('Processor', 'ld-sys-cpu');
         var t = y.cpu_temp_c;
-        add(cpu, ring(t !== null ? clamp((t - 30) / 55, 0, 1) : 0, t !== null ? Math.round(t) + '°C' : '—', 'SoC temperature', t !== null && t > 75 ? 'ld-ring-warn' : ''),
-            add(el('div', 'ld-row'), stat('Load', y.load[0] !== null ? y.load[0].toFixed(2) : '—', '1 / 5 / 15 min: ' + y.load.map(function (v) { return v === null ? '—' : v.toFixed(2); }).join(' / ')), stat('Uptime', dur(y.uptime_s))));
+        var ld = y.load || [null, null, null], cores = y.cpus || 4;
+        add(cpu, add(el('div', 'ld-sys-cpu-top'),
+            ring(t !== null ? clamp((t - 30) / 55, 0, 1) : 0, t !== null ? Math.round(t) + '°C' : '—', 'SoC temperature', t !== null && t > 75 ? 'ld-ring-warn' : ''),
+            add(el('div', 'ld-sys-cpu-stats'),
+                add(el('div', 'ld-meter'), el('span', null, 'Load (1 min)'), el('b', null, ld[0] !== null ? ld[0].toFixed(2) + ' · ' + Math.round(100 * ld[0] / cores) + '% of ' + cores + ' cores' : '—'), bar(ld[0] !== null ? ld[0] / cores : 0, ld[0] / cores > 0.8 ? 'ld-bar-warn' : '')),
+                stat('Load 1 / 5 / 15 min', ld.map(function (v) { return v === null ? '—' : v.toFixed(2); }).join(' / ')),
+                stat('Uptime', dur(y.uptime_s), y.uptime_s ? 'since ' + fmtTime(now() - y.uptime_s, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : null))));
+        add(cpu, chart(hist.cpu_temp_c, { fmt: function (v) { return Math.round(v) + '°C'; }, minSpan: 10, none: 'Temperature history starts after the history sampler update is installed' }));
+
         var mem = panel('Memory & storage', 'ld-sys-mem');
         var mt = y.mem.total_kb, ma = y.mem.avail_kb;
         var used = mt ? (mt - ma) / mt : 0;
         var swUsed = y.mem.swap_total_kb ? (y.mem.swap_total_kb - y.mem.swap_free_kb) / y.mem.swap_total_kb : 0;
-        add(mem, add(el('div', 'ld-meter'), el('span', null, 'Memory'), el('b', null, bytes(ma * 1024) + ' free of ' + bytes(mt * 1024)), bar(used, used > .85 ? 'ld-bar-warn' : '')),
-            add(el('div', 'ld-meter'), el('span', null, 'Compressed swap'), el('b', null, bytes((y.mem.swap_total_kb - y.mem.swap_free_kb) * 1024) + ' used'), bar(swUsed, swUsed > .6 ? 'ld-bar-warn' : '')));
-        if (y.disk) add(mem, add(el('div', 'ld-meter'), el('span', null, 'Storage'), el('b', null, bytes(y.disk.free) + ' free of ' + bytes(y.disk.total)), bar(1 - y.disk.free / y.disk.total, '')));
-        var net = panel('Visitors & services', 'ld-sys-net');
+        add(mem, add(el('div', 'ld-meter'), el('span', null, 'Memory'), el('b', null, bytes(ma * 1024) + ' available of ' + bytes(mt * 1024)), bar(used, used > .85 ? 'ld-bar-warn' : '')),
+            add(el('div', 'ld-meter'), el('span', null, 'Compressed swap'), el('b', null, bytes((y.mem.swap_total_kb - y.mem.swap_free_kb) * 1024) + ' used of ' + bytes(y.mem.swap_total_kb * 1024)), bar(swUsed, swUsed > .6 ? 'ld-bar-warn' : '')));
+        if (y.disk) add(mem, add(el('div', 'ld-meter'), el('span', null, 'Storage (SD card)'), el('b', null, bytes(y.disk.total - y.disk.free) + ' used · ' + bytes(y.disk.free) + ' free of ' + bytes(y.disk.total)), bar(1 - y.disk.free / y.disk.total, (1 - y.disk.free / y.disk.total) > .9 ? 'ld-bar-warn' : '')));
+        else add(mem, stat('Storage', '—', 'not readable'));
+        add(mem, el('p', 'ld-chart-cap', 'Available memory, 24 h'), chart(hist.mem_avail_mb, { fmt: function (v) { return Math.round(v) + ' MB'; }, minSpan: 100, floor: 0, none: 'Memory history starts after the history sampler update is installed' }));
+
+        var net = panel('Visitors, services & supply', 'ld-sys-net');
         add(net, add(el('div', 'ld-row'), stat('Connected now', y.clients !== null ? String(y.clients) : '—', 'devices on PirateBox Wi-Fi'), stat('Last 24 h', y.visitors_24h !== null ? String(y.visitors_24h) : '—', y.peak_24h !== null ? 'peak ' + y.peak_24h + ' at once' : null)));
         var svc = el('ul', 'ld-svc');
         var names = { hostapd: 'Wi-Fi access point', dnsmasq: 'Network (DHCP/DNS)', nginx: 'Web server', 'php8.4-fpm': 'Web pages' };
@@ -650,8 +991,15 @@
         var esp = data.environment.link;
         add(svc, add(el('li', 'ld-svc-' + (esp === 'AVAILABLE' ? 'ok' : 'bad')), el('span', 'ld-dot'), document.createTextNode('Hardware supervisor')));
         add(net, svc);
-        var supply = y.undervoltage_now ? ['bad', 'Undervoltage right now'] : y.undervoltage_since_boot ? ['warn', 'Brief supply dips since boot'] : y.throttled === '0x0' ? ['ok', 'Supply voltage normal'] : ['unk', 'Supply status unknown'];
-        add(net, add(el('p', 'ld-supply ld-tone-' + supply[0]), el('span', 'ld-dot'), document.createTextNode(supply[1] + (y.throttled ? ' (' + y.throttled + ')' : ''))));
+        var th = y.throttle;
+        var sup = el('div', 'ld-supply-box');
+        if (th) {
+            add(sup, add(el('p', 'ld-supply ld-tone-' + (th.now.undervoltage ? 'bad' : 'ok')), el('span', 'ld-dot'), el('b', null, 'Right now: '), document.createTextNode(th.now.undervoltage ? 'UNDERVOLTAGE' : 'supply voltage OK') ),
+                add(el('p', 'ld-supply ld-tone-' + (th.since_boot.undervoltage ? 'warn' : 'ok')), el('span', 'ld-dot'), el('b', null, 'Since boot: '),
+                    document.createTextNode(th.since_boot.undervoltage ? 'brief undervoltage has occurred' + (th.since_boot.throttled ? ' (CPU was throttled at times)' : '') : 'no undervoltage recorded')),
+                el('p', 'ld-fine', 'Raspberry Pi firmware flags ' + y.throttled + '. Past dips are history, not a current fault.'));
+        } else add(sup, add(el('p', 'ld-supply ld-tone-unk'), el('span', 'ld-dot'), document.createTextNode('Supply status unknown')));
+        add(net, sup);
         add(s, add(el('div', 'ld-sys-grid'), batt, cpu, mem, net));
         if (!y.helper_fresh) add(s, el('p', 'ld-note ld-tone-warn', 'PirateBox\'s status report is out of date; readings may be old.'));
         return s;
@@ -726,15 +1074,20 @@
             node('PirateBox', syncing && f.session ? 'syncing ' + f.session.done + '/' + f.session.total : online ? 'connected' : 'offline', 'ld-fs-box', IC.sat),
             el('div', 'ld-fs-link ld-fs-link2'),
             node('Offline cache', f.last_success ? 'saved ' + ago(f.last_success) : 'empty', 'ld-fs-cache', IC.cloud));
-        add(s, add(el('div', 'ld-fs-status ld-tone-' + sum.tone), el('h1', null, sum.text), el('p', null, sum.detail)), pipe);
+        add(s, add(el('div', 'ld-fs-status ld-tone-' + sum.tone), el('h1', null, sum.text), el('p', null, sum.detail + (f.safe_to_disconnect && online && !syncing ? ' · Safe to unplug the Ethernet cable.' : syncing ? ' · Keep the cable connected until this finishes.' : ''))), pipe);
         if (syncing && f.session) add(s, add(el('div', 'ld-fs-prog'), bar(f.session.total ? f.session.done / f.session.total : 0, 'ld-bar-xp'), el('small', null, f.session.current ? 'now: ' + f.session.current : '')));
         var grid = el('ul', 'ld-fs-sources');
+        var word = { fresh: 'Fresh', cached: 'Cached', stale: 'Stale', never: 'Never downloaded' };
         f.providers.forEach(function (p) {
             var age = p.age_s, frac = p.class === 'never' ? 0 : clamp(1 - (age || 0) / 86400, 0.04, 1);
-            add(grid, add(el('li', 'ld-fs-src ld-fresh-' + p.class), add(el('div', 'ld-fs-src-top'), el('b', null, p.name), p.official ? el('span', 'ld-off', 'official') : null),
-                bar(frac, 'ld-bar-' + p.class), el('small', null, p.class === 'never' ? (p.unavailable ? 'unavailable' : 'not downloaded') : (agoS(age) + (p.failing ? ' · retrying' : '')))));
+            add(grid, add(el('li', 'ld-fs-src ld-fresh-' + p.class), add(el('div', 'ld-fs-src-top'), el('b', null, p.name), p.official ? el('span', 'ld-off', 'official') : el('span', 'ld-off ld-off-news', p.category === 'news' ? 'news' : '')),
+                bar(frac, 'ld-bar-' + p.class),
+                add(el('div', 'ld-fs-src-bot'), el('span', 'ld-fs-word', word[p.class] || p.class), el('small', null, p.class === 'never' ? (p.unavailable ? 'not available here' : (p.enabled === false ? 'turned off' : 'waiting for internet')) : (agoS(age) + (p.failing ? ' · last try failed, will retry' : ''))))));
         });
-        add(s, grid);
+        add(s, grid, add(el('div', 'ld-fs-legend'), el('span', null, 'Bar = how recent: full just after an update, empty after 24 h.'),
+            add(el('span', 'ld-fresh ld-fresh-fresh'), document.createTextNode('Fresh: within its normal refresh')),
+            add(el('span', 'ld-fresh ld-fresh-cached'), document.createTextNode('Cached: older, still useful')),
+            add(el('span', 'ld-fresh ld-fresh-stale'), document.createTextNode('Stale: over a day old'))));
         add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', (f.sessions_complete || 0) + ' complete sync sessions' + (f.offline_since ? ' · offline since ' + fmtTime(f.offline_since, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '') + ' · Offline first. Internet enhanced. Never internet dependent.')));
         return s;
     };
@@ -752,10 +1105,15 @@
         img.onerror = function () { frame.classList.add('ld-atlas-missing'); };
         img.onload = function () { frame.classList.add('ld-atlas-ready'); };
         img.src = m.u;
+        var yr = +fmtTime(now(), { year: 'numeric', hour: undefined, minute: undefined, hour12: undefined, hourCycle: undefined }) || 2026;
+        var historical = m.y && yr - m.y >= 20;
         var cap = el('figcaption', 'ld-atlas-cap');
-        add(cap, el('span', 'ld-kicker', [m.g, m.k && m.k.replace(/-/g, ' '), m.y].filter(Boolean).join(' · ')), el('h2', null, m.t), el('small', null, (m.c || '') + (m.l ? ' · ' + m.l : '')));
-        add(frame, img, cap);
-        add(s, frame);
+        add(cap, add(el('div', 'ld-atlas-cap-main'), el('h2', null, m.t),
+            el('span', 'ld-kicker', [m.g, m.k && m.k.replace(/-/g, ' ')].filter(Boolean).join(' · '))),
+            historical ? el('span', 'ld-atlas-hist', 'Historical map · ' + m.y + ' — borders and names may have changed') : m.y ? el('span', 'ld-atlas-year', m.y) : null,
+            el('small', 'ld-atlas-credit', (m.c || '') + (m.l ? ' · ' + m.l : '')));
+        add(frame, add(el('div', 'ld-atlas-imgbox'), img));
+        add(s, frame, cap);
         return s;
     };
     function loadMaps() {
@@ -794,6 +1152,7 @@
             case 'weather': return !!(data.weather.observation || data.weather.periods.length);
             case 'forecast': return data.weather.periods.length > 0;
             case 'world': var w = data.world; return w.quakes.available || w.disasters.available || w.fires.available || w.space.available;
+            case 'regional': return !!(data.meta.location && data.meta.location.lat !== null && data.regional);
             case 'news': return data.news.some(function (g) { return g.items.length; });
             case 'mesh': return data.mesh.installed;
             case 'environment': return data.environment.probes.length > 0 || data.environment.light.available;
@@ -840,7 +1199,10 @@
             stage.textContent = '';
             stage.appendChild(node);
         }
-        requestAnimationFrame(function () { node.classList.remove('ld-enter'); });
+        requestAnimationFrame(function () {
+            node.classList.remove('ld-enter');
+            setTimeout(function () { armScrollers(node, opts.refresh ? Math.max(4000, curDur - (Date.now() - startedAt)) : durationFor(name) * (opts.hold ? 2 : 1)); }, 650);
+        });
         current = name;
         document.body.setAttribute('data-screen', name);
         $('ld-title').textContent = SCREENS[name].title;
@@ -940,7 +1302,7 @@
         if (data.system.clients !== null) add(c, add(el('span', 'ld-chip'), el('span', 'ld-chip-k', 'Aboard'), document.createTextNode(String(data.system.clients))));
         var clk = el('span', 'ld-chip ld-chip-clock');
         add(c, clk);
-        var t = function () { clk.textContent = fmtTime(now()); };
+        var t = function () { clk.textContent = fmtTime(now()) + (S.zone === 'utc' ? ' UTC' : ''); };
         t();
         $('ld-place').textContent = placeName() ? '· ' + placeName() : '';
     }
@@ -957,7 +1319,7 @@
             renderChips();
             if (first) { buildRotation(); step(1); }
             else if (modeChanged) { idx = -1; buildRotation(); step(1); }
-            else if (current && current !== 'atlas' && current !== 'news' && current !== 'clock') show(current, { refresh: true });
+            else if (current && current !== 'atlas' && current !== 'news' && current !== 'clock' && current !== 'alerts') show(current, { refresh: true });
             handlePriority();
         }).catch(function () {
             handlePriority();
@@ -1048,7 +1410,7 @@
         var box = sheet('Display settings');
         var form = el('div', 'ld-form');
         var row = function (label, ctl, hint) { return add(el('label', 'ld-field'), el('span', null, label), ctl, hint ? el('small', null, hint) : null); };
-        var chk = function (key) { var c = el('input'); c.type = 'checkbox'; c.checked = !!S[key]; c.onchange = function () { S[key] = c.checked; save(); applyPrefs(); }; return c; };
+        var chk = function (key) { var c = el('input'); c.type = 'checkbox'; c.checked = !!S[key]; c.onchange = function () { S[key] = c.checked; save(); applyPrefs(); if (current && key === 'clock24') show(current, { refresh: true }); }; return c; };
         var prof = el('select');
         Object.keys(PROFILES).forEach(function (k) { var o = el('option', null, PROFILES[k].label); o.value = k; prof.appendChild(o); });
         prof.value = S.profile;
@@ -1065,6 +1427,15 @@
             if (t && t !== 'default') document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
             show(current, { refresh: true });
         };
+        var opts = function (pairs, key, after) {
+            var sl = el('select');
+            pairs.forEach(function (x) { var o = el('option', null, x[1]); o.value = x[0]; sl.appendChild(o); });
+            sl.value = S[key];
+            sl.onchange = function () { S[key] = sl.value; save(); applyPrefs(); if (current) show(current, { refresh: true }); };
+            return sl;
+        };
+        var unitsSel = opts([['site', 'Same as PirateBox'], ['imperial', 'Imperial (°F, mph, miles)'], ['metric', 'Metric (°C, km/h, km)']], 'units');
+        var zoneSel = opts([['local', 'Local time (' + ((data && data.clock.tz) || 'configured zone') + ')'], ['utc', 'UTC']], 'zone');
         var mot = el('input'); mot.type = 'checkbox'; mot.checked = document.documentElement.getAttribute('data-motion') !== 'off';
         mot.onchange = function () {
             try { if (mot.checked) localStorage.removeItem('piratebox_motion'); else localStorage.setItem('piratebox_motion', 'off'); } catch (e) { }
@@ -1074,7 +1445,9 @@
             row('Theme animations', mot, 'Shared with the rest of PirateBox on this device. Reduced-motion settings always win.'),
             row('Show progress bar', chk('showProgress')), row('Show screen title and position', chk('showTitle')),
             row('Skip screens with no information', chk('skipEmpty'), 'Emergency Watch is never skipped.'),
-            row('24-hour clock', chk('clock24')), row('Prefer maps of this area', chk('preferLocalMaps')));
+            row('24-hour clock', chk('clock24')), row('Units', unitsSel, 'PirateBox setting is currently ' + (data && data.meta.temp_unit === 'F' ? 'imperial (°F)' : 'metric (°C)') + '.'),
+            row('Times shown in', zoneSel, 'Always PirateBox\'s own clock; this only picks the zone.'),
+            row('Prefer maps of this area', chk('preferLocalMaps')));
         add(box, form);
         if (S.profile === 'custom') {
             var cu = el('fieldset', 'ld-custom'); add(cu, el('legend', null, 'Custom rotation'));

@@ -96,6 +96,52 @@ def sample_ups(block, now: float, recorded: list, skipped: list) -> None:
             skipped.append((signal_id, "gap_guard"))
 
 
+# Pi system signals (2026-12-04, Live Display System Health graphs).
+# Read straight from the kernel, the same files the web pages read; no
+# new process. (path, parser, signal id)
+PI_THERMAL = "/sys/class/thermal/thermal_zone0/temp"
+PI_MEMINFO = "/proc/meminfo"
+PI_LOADAVG = "/proc/loadavg"
+
+
+def _read_pi_signals(thermal=PI_THERMAL, meminfo=PI_MEMINFO, loadavg=PI_LOADAVG) -> dict:
+    """{signal_id: value} for whichever system readings are available.
+    A file that can't be read or parsed is simply absent (a gap)."""
+    out = {}
+    try:
+        with open(thermal, encoding="ascii") as f:
+            milli = int(f.read().strip())
+        if -40000 < milli < 125000:
+            out["pi_cpu_temp"] = round(milli / 1000.0, 1)
+    except Exception:
+        pass
+    try:
+        with open(meminfo, encoding="ascii") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    out["pi_mem_avail_mb"] = round(int(line.split()[1]) / 1024.0, 1)
+                    break
+    except Exception:
+        pass
+    try:
+        with open(loadavg, encoding="ascii") as f:
+            out["pi_load1"] = float(f.read().split()[0])
+    except Exception:
+        pass
+    return out
+
+
+def sample_pi(now: float, recorded: list, skipped: list, readings: dict = None) -> None:
+    readings = _read_pi_signals() if readings is None else readings
+    for signal_id in ("pi_cpu_temp", "pi_mem_avail_mb", "pi_load1"):
+        if signal_id not in readings:
+            skipped.append((signal_id, "unreadable"))
+        elif history.record_sample(signal_id, now, readings[signal_id]):
+            recorded.append(signal_id)
+        else:
+            skipped.append((signal_id, "gap_guard"))
+
+
 def sample_once(now: float = None) -> dict:
     """Reads the current diagnostics once, decides validity per signal,
     records every currently-valid one. Returns a small summary dict
@@ -153,6 +199,7 @@ def sample_once(now: float = None) -> dict:
             skipped.append((signal_id, "gap_guard"))
 
     sample_ups(read_ups_block(), now, recorded, skipped)
+    sample_pi(now, recorded, skipped)
     return {"recorded": recorded, "skipped": skipped}
 
 

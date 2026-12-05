@@ -132,12 +132,21 @@ if (!function_exists('piratebox_get_device_timezone')) {
      * default is UTC - but the Pi itself is configured with a real zone
      * (timedatectl / /etc/localtime). Order: an explicit php.ini
      * date.timezone, then the /etc/localtime symlink target, then
-     * /etc/timezone, then UTC. Read-only; never changes any setting.
+     * /etc/timezone, then the timezone of the active FieldSync location
+     * (Settings -> FieldSync), then UTC. Read-only; never changes any
+     * setting.
+     *
+     * Why the location step (2026-12-04): php-fpm's open_basedir does not
+     * include /etc, so under the web server the two system files cannot be
+     * read and every page fell back to UTC. The operator-configured
+     * location zone is readable (it lives under the web root) and is the
+     * zone the operator asked for; it handles daylight saving through the
+     * normal IANA rules.
      *
      * @return array{name:string, source:string}
-     *   source is 'php', 'system' or 'default'.
+     *   source is 'php', 'system', 'location' or 'default'.
      */
-    function piratebox_get_device_timezone(?string $localtimePath = null, ?string $timezoneFile = null): array
+    function piratebox_get_device_timezone(?string $localtimePath = null, ?string $timezoneFile = null, ?string $locationConfig = null): array
     {
         $valid = static function (string $name): bool {
             return $name !== '' && ($name === 'UTC' || in_array($name, DateTimeZone::listIdentifiers(), true));
@@ -158,6 +167,18 @@ if (!function_exists('piratebox_get_device_timezone')) {
         $file = trim((string) @file_get_contents($timezoneFile));
         if ($file !== '' && $valid($file)) {
             return ['name' => $file, 'source' => 'system'];
+        }
+        $locationConfig = $locationConfig ?? __DIR__ . '/../data/fieldsync/config.json';
+        $raw = @file_get_contents($locationConfig, false, null, 0, 200000);
+        $cfg = is_string($raw) ? json_decode($raw, true) : null;
+        if (is_array($cfg) && is_array($cfg['location'] ?? null)) {
+            $l = $cfg['location'];
+            // Same rule as piratebox_fs_active_location().
+            $active = ($l['active'] ?? 'home') === 'operating' && !empty($l['operating']) ? 'operating' : 'home';
+            $name = is_string($l[$active]['timezone'] ?? null) ? trim($l[$active]['timezone']) : '';
+            if ($valid($name)) {
+                return ['name' => $name, 'source' => 'location'];
+            }
         }
         return ['name' => 'UTC', 'source' => 'default'];
     }

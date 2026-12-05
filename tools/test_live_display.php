@@ -61,6 +61,25 @@ put("$fs/state/data/nws_alerts_local.json", ['items' => [
      'published' => $now - 3600, 'expires' => $now + 7200, 'description' => str_repeat('Strong winds. ', 200)],
     ['id' => 'urn:oid:OLD', 'event' => 'Frost Advisory', 'severity' => 'Minor', 'scope' => 'local', 'published' => $now - 90000, 'expires' => $now - 3600],
 ]]);
+put("$fs/state/data/nws_forecast.json", ['periods' => [
+    ['name' => 'This Morning', 'start' => $now - 7200, 'end' => $now - 60, 'day' => true, 'temp' => 50, 'unit' => 'F', 'short' => 'Sunny'],
+    ['name' => 'This Afternoon', 'start' => $now - 60, 'end' => $now + 3600, 'day' => true, 'temp' => 55, 'unit' => 'F', 'short' => 'Sunny'],
+    ['name' => 'Tonight', 'start' => $now + 3600, 'end' => $now + 40000, 'day' => false, 'temp' => 40, 'unit' => 'F', 'short' => 'Clear'],
+], 'hourly' => [
+    ['start' => $now - 7300, 'temp' => 48, 'unit' => 'F'],
+    ['start' => $now - 1800, 'temp' => 52, 'unit' => 'F', 'wind' => '5 mph', 'wind_dir' => 'W', 'humidity' => 60],
+    ['start' => $now + 1800, 'temp' => 54, 'unit' => 'F'],
+]]);
+put("$fs/state/data/nifc_fires.json", ['items' => [
+    ['title' => 'Old Fire', 'acres' => 90000, 'contained' => 100, 'updated' => $now - 86400 * 60, 'dist_km' => 120, 'lat' => 45.0, 'lon' => -121.0],
+    ['title' => 'Live Fire', 'acres' => 500, 'contained' => 20, 'updated' => $now - 3600, 'dist_km' => 80, 'lat' => 45.2, 'lon' => -121.9],
+    ['title' => 'Forgotten Fire', 'acres' => 40, 'contained' => 70, 'updated' => $now - 86400 * 20, 'dist_km' => 200],
+    ['title' => 'Far Fire', 'acres' => 9000, 'contained' => 5, 'updated' => $now - 600, 'dist_km' => 900],
+]]);
+put("$fs/state/data/usgs_quakes.json", ['items' => [
+    ['mag' => 3.1, 'place' => 'near Mount Hood', 'dist_km' => 60, 'lat' => 45.37, 'lon' => -121.7, 'published' => $now - 900],
+    ['mag' => 6.4, 'place' => 'Fiji region', 'dist_km' => 9456, 'lat' => -21.9, 'lon' => -179.6, 'published' => $now - 9000],
+]]);
 put("$fs/state/data/news_npr.json", ['source' => 'NPR', 'items' => [
     ['title' => '<script>alert(1)</script> Headline', 'summary' => 'Summary', 'published' => $now - 100, 'url' => 'https://example.org/x'],
 ]]);
@@ -96,7 +115,7 @@ t('uplink is a state word only', $p['fieldsync']['uplink'] === 'internet');
 t('active severe alert present', count($p['alerts']['active']) === 1 && $p['alerts']['active'][0]['event'] === 'High Wind Warning');
 t('expired alert not active', $p['alerts']['expired_count'] === 1);
 t('alert id hashed', strlen($p['alerts']['active'][0]['id']) === 16);
-t('alert description capped', mb_strlen($p['alerts']['active'][0]['description']) <= 600);
+t('alert description kept in full up to the cap', mb_strlen($p['alerts']['active'][0]['description']) > 600 && mb_strlen($p['alerts']['active'][0]['description']) <= 4000);
 t('stale/failing coverage reported', (static function () use ($p) {
     foreach ($p['alerts']['coverage'] as $c) if ($c['class'] === 'stale' && $c['failing']) return true;
     return false;
@@ -104,6 +123,43 @@ t('stale/failing coverage reported', (static function () use ($p) {
 $kinds = array_column($p['priority'], 'kind');
 t('severe alert becomes an alert-kind priority', in_array('alert', $kinds, true));
 t('priority keys do not leak alert ids', !str_contains(json_encode($p['priority']), 'SECRET'));
+
+// ---- weather: ended periods / hours are not presented as upcoming
+t('ended forecast period dropped', array_column($p['weather']['periods'], 'name') === ['This Afternoon', 'Tonight'] && $p['weather']['expired_periods'] === 1);
+t('ended hours dropped, current hour kept', array_column($p['weather']['hourly'], 'temp') === [52, 54]);
+t('hourly wind passed through only when present', $p['weather']['hourly'][0]['wind'] === '5 mph' && $p['weather']['hourly'][1]['wind'] === null);
+
+// ---- fires: active vs contained vs not recently updated
+$fs_ = array_column($p['world']['fires']['items'], 'status', 'title');
+t('fire statuses', $fs_ === ['Live Fire' => 'active', 'Far Fire' => 'active', 'Forgotten Fire' => 'quiet', 'Old Fire' => 'contained']
+    || ($fs_['Live Fire'] === 'active' && $fs_['Old Fire'] === 'contained' && $fs_['Forgotten Fire'] === 'quiet'));
+t('active fires listed first', $p['world']['fires']['items'][0]['status'] === 'active' && $p['world']['fires']['active_count'] === 2);
+
+// ---- regional: only nearby hazards
+t('regional quakes are nearby only', array_column($p['regional']['quakes']['items'], 'place') === ['near Mount Hood']);
+t('regional fires within radius, active first', array_column($p['regional']['fires']['items'], 'title') === ['Live Fire', 'Forgotten Fire', 'Old Fire']);
+
+// ---- throttle decoding: now vs since boot
+$th = piratebox_display_throttle('0x50000');
+t('0x50000 = past undervoltage + throttling, nothing now', $th['now']['undervoltage'] === false && $th['since_boot']['undervoltage'] === true && $th['since_boot']['throttled'] === true);
+$th = piratebox_display_throttle('0x50005');
+t('0x50005 = undervoltage now', $th['now']['undervoltage'] === true && $th['now']['throttled'] === true);
+t('bad throttle text -> null', piratebox_display_throttle('rm -rf') === null);
+
+// ---- history series: gaps stay gaps, scale facts reported
+$hd = "$root/hist";
+@mkdir($hd, 0700, true);
+$raw = [];
+for ($t = $now - 86400 + 300; $t < $now - 50000; $t += 300) $raw[] = ['t' => $t, 'v' => 20.0];
+for ($t = $now - 20000; $t <= $now - 60; $t += 300) $raw[] = ['t' => $t, 'v' => 21.0 + ($t > $now - 2000 ? 0.5 : 0)];
+file_put_contents("$hd/ds18b20_test.json", json_encode(['schema_version' => 1, 'raw' => $raw, 'hourly' => [], 'daily' => []]));
+$ser = piratebox_display_series('ds18b20_test', 86400, 48, null, $now, $hd);
+$nulls = count(array_filter($ser['points'], static fn($x) => $x[1] === null));
+t('series has 48 buckets with a gap in the middle', count($ser['points']) === 48 && $nulls >= 15 && $nulls <= 22);
+t('series min/max', $ser['min'] === 20.0 && $ser['max'] === 21.5);
+t('series trend per hour', $ser['trend_per_h'] !== null && $ser['trend_per_h'] > 0);
+$ser2 = piratebox_display_series('ds18b20_none', 86400, 48, null, $now, $hd);
+t('missing series -> all gaps, no min', $ser2['min'] === null && count(array_filter($ser2['points'], static fn($x) => $x[1] !== null)) === 0);
 
 // ---- untrusted content is data, not markup
 t('headline kept as plain text (escaped by the client)', str_contains($p['news'][0]['items'][0]['title'], '<script>'));
