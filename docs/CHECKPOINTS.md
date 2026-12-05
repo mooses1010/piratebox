@@ -2012,3 +2012,19 @@ excludes (nothing tracked there, so safe meanwhile).
 - Deferred hardware items unchanged (mesh radio, shunt calibration,
   undervoltage, auto-shutdown, power cutoff/restart, cell probe, RTC
   oscillator, field firewall).
+
+## 2026-12-04 ~18:30 Live Display third pass, homepage card, Christmas Harbor, project review
+
+- Deployed (merge after `1c71293`): Live Display polish (clock date
+  rollover, hourly scales + 0-100 % rain band with n/a, forecast parts,
+  NWS alert sections, regional label collision avoidance, world date-line
+  padding, news, lux floor, storage wording, uplink wording, settings);
+  homepage Live Display card + Emergency link + Help entries; Christmas
+  Harbor theme (seasonal group, opt-in).
+- Tests: live display 71, landing layout 33, theme system 414, regression
+  0 failing. Live privacy scan clean. All pages 200.
+- Review recorded: docs/PROJECT-REVIEW-2026-12.md (incl. FieldSync
+  Wireless Uplink design note). Stale roadmap rows corrected.
+- Dev backup before deploy: ~/piratebox-backups/ld3-pre-20261204-180551
+  (1.2 GB full-site copy; candidate for the retention rule).
+- Deferred hardware items unchanged.

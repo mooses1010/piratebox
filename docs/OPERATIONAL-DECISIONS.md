@@ -6,6 +6,21 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Seasonal themes are opt-in and never expire (2026-12-04 night)
+
+Christmas Harbor lives in its own "Seasonal" theme group. Nothing selects
+it by date and nothing removes it after the holidays: a visitor's saved
+theme is never changed for them. Decorative cranberry (#b3203a) is kept
+distinct from `--color-danger` (#ff7f86) so alerts stay readable as alerts.
+
+## Wireless uplink waits for a secure admin channel (2026-12-04 night)
+
+Recorded, not built (docs/PROJECT-REVIEW-2026-12.md §3). Typing a Wi-Fi
+password into the HTTP admin site on an open access point would expose it
+to every visitor, so the credential-entry channel (Ethernet/SSH-prepared
+profiles, local HTTPS, or a WPA2 operator SSID) is decided first, together
+with the field firewall, before `wlan0` stops being NetworkManager-unmanaged.
+
 ## Web pages use the FieldSync location timezone when /etc is unreadable (2026-12-04 evening)
 
 php-fpm's `open_basedir` excludes `/etc`, so `piratebox_get_device_timezone()`

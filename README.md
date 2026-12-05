@@ -18,6 +18,28 @@ This configuration has been tested on a Raspberry Pi Zero 2 W running Raspberry 
 <a target="_blank" rel="noopener noreferrer" href="https://github.com/teklynk/piratebox/blob/main/Screenshot%20from%202026-01-11%2001-03-28.png?raw=true"><img src="https://github.com/teklynk/piratebox/blob/main/Screenshot%20from%202026-01-11%2001-03-28.png?raw=true" style="max-width: 100%;"></a>
 </div>
 
+
+## What's new (December 2026)
+
+- **Situation Room** (`/situation/`) - official alerts, forecast, earthquakes,
+  wildfires, space weather, global disasters and headlines, downloaded by
+  **FieldSync** whenever PirateBox has an Ethernet uplink and kept for offline
+  use, each labelled with its age. Never shares the uplink with visitors.
+- **Live Display** (`/display/`) - a fullscreen, rotating information display
+  for a spare tablet, monitor or TV (13 screens, profiles, per-device
+  settings, works offline).
+- **Mesh Communications** (`/mesh/`) - software foundation for a
+  bring-your-own Meshtastic/MeshCore radio over USB; receive-first, website
+  transmission off by default, guest trust tiers and a moderated queue.
+  Not yet tested with a real radio.
+- **Themes** - 19 themes including Midnight Sakura, The Wired, Mariner,
+  Neo Tokyo, Cascadia, MAGI and the seasonal Christmas Harbor.
+- **Hardware** - UPS HAT battery telemetry (calibration still unverified),
+  ESP32-S3 sensor supervisor with five temperature probes, OLED status pages.
+
+Design notes: `docs/FIELDSYNC-DESIGN.md`, `docs/LIVE-DISPLAY-DESIGN.md`,
+`docs/MESH-DESIGN.md`, `docs/PROJECT-REVIEW-2026-12.md`.
+
 ## WiFi QR Code
 **SSID: PirateBox**
 

@@ -2,7 +2,8 @@
 
 Status (2026-12-04): **implemented and deployed** at `/display/`. First pass
 visually checked by the operator on a desktop browser (all 12 screens).
-**Second pass (§11) deployed; awaiting the operator's visual check.**
+Second pass (§11) visually checked by the operator (all 13 screens, Midnight Sakura).
+**Third pass (§12) deployed; awaiting the operator's visual check.**
 
 A fullscreen, automatically rotating, read-only information display for any
 device on the PirateBox Wi-Fi: an old tablet, a spare monitor, a laptop, a
@@ -278,3 +279,66 @@ still shared through the 10 s cache.
 periods, fire status, regional radius, throttle decoding, gap-preserving
 series); `tools/test_home_clock.php` 38 (location timezone fallback);
 `tools/test_history_sampler.py` 20 (Pi signals).
+
+## 12. Third pass (2026-12-04 night)
+
+Targeted fixes from the operator's review of all 13 screens; no redesign.
+The auto-hiding control bar is unchanged (it was only visible in the
+screenshots because the operator was stepping through screens).
+
+- **Clock:** smaller face (52vh) so date, zones, sun times and the source
+  note fit; the other-zone line shows its own weekday/date whenever its
+  calendar day differs from the local one (e.g. after 16:00 PST UTC is
+  already tomorrow), otherwise "same day".
+- **Hourly weather:** whole-degree reference lines with labels; precipitation
+  in a fixed 0/50/100 % band on every screen; an hour with no reported
+  probability is drawn as a hatched outline labelled "n/a", never as 0 %.
+- **Forecast:** each day/night part shows its own temperature, a larger icon
+  and condition text, the rain bar beside its percentage, and wind. The
+  official NWS sentence is shown as written; when the display uses other
+  units it says "Official NWS wording · temperatures in °F, wind in mph".
+- **Emergency Watch:** NWS descriptions that use the `* WHAT... * WHERE...
+  * WHEN... * IMPACTS...` convention are split into labelled sections; text
+  without that pattern is shown unchanged. Instructions become a
+  "Precautions" section. Every word is kept; if the server had to shorten
+  very long text (> 4000 / 1500 characters), a `truncated` flag makes the
+  card say so and point to the Situation Room.
+- **Regional Watch:** label placement with collision avoidance: the home
+  label is placed first and always wins; distance-ring labels go to the
+  south-east of each ring; cities are tried in population order at four
+  positions (right, left, above, below) and are dropped rather than drawn
+  over another label. Works for any configured location because it uses
+  only projected boxes, no hand-placed offsets. Active-fire names join the
+  same collision set.
+- **World Watch:** stronger land contrast; 6° of padding at both date-line
+  edges so markers there are drawn whole; Antarctica below 62°S trimmed to
+  give inhabited areas more room (same projection, no distortion); labels
+  near the right edge flip inward; side lists shortened by one row so
+  panels don't cut items.
+- **News:** secondary headlines 1.32em with a two-line summary for the first
+  two and weekday/time + age.
+- **Environment:** light axis floored at 0 lx; card header as a two-column
+  grid so names, roles and readings align.
+- **System Health:** storage worded "N available of M" plus "x % not
+  available: files plus the filesystem's own reserve" (matches `df`:
+  total - available includes the ext4 reserve). CPU temperature and memory
+  history now populate (history installer was run).
+- **FieldSync:** the Internet node names the uplink and its actual state
+  ("reachable over Ethernet", "Ethernet: login page / restricted",
+  "no cable plugged in").
+- **Settings:** checkbox rows sit beside their label, selects share a
+  height, and the theme list shows names instead of ids.
+- **Christmas Harbor:** wreath-and-bow clock, a string of lights across the
+  top of the stage (twinkle stops with reduced motion / animations off),
+  gold-edged panels with a cranberry crown, star-flanked titles,
+  evergreen-tinted basemaps; snow and the harbour come from the site theme.
+
+**Homepage entry.** A compact, fully clickable card between the two landing
+sides and the upload form (Normal Mode); a plain link in Emergency Mode's
+"Also on this network" row so essentials stay first. The "N rotating
+screens" figure is read from `display.js`'s `SCREENS` table
+(`includes/display_entry.php`), so it can't go stale. Help lists Live
+Display and the Situation Room.
+
+**Bug caught by tests before deploy:** the display page did not load the
+i18n helper; the new translated theme names would have produced a 500.

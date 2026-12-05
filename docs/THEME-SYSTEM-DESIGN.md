@@ -172,3 +172,24 @@ so real rendering and script execution are not tested here. scripts.js was
 checked only for structure (balanced brackets, strings and regexes) by a
 throwaway checker. A look at each theme on a phone and a desktop browser is
 still owed.
+
+## 8. Christmas Harbor (seasonal, 2026-12-04)
+
+A harbour on a winter night, in its own **Seasonal** group: opt-in only,
+never selected by date, never removed after the holidays.
+
+- **Palette:** evergreen-midnight page `#0b1a1d`, panels `#12282b`, ivory
+  text `#f7f0e1`, warm gold accent `#e8c26a`; decorative cranberry `#b3203a`
+  is deliberately *not* the danger colour (`#ff7f86`), so alerts stay alerts.
+  All pairs pass the same WCAG AA checks as the other themes.
+- **Motifs (original art, `tools/theme_art.py` `christmas-*`):** a harbour
+  silhouette fixed along the bottom (snowy hills, lit cottages, a lighthouse
+  with a soft beam, a schooner "dressed" with a tree of masthead lights);
+  an evergreen garland swag with ornaments and a bow on hero cards; a string
+  of lights under the navigation bar; faint snowflake/star page texture;
+  star-centred heading rules; Palatino-family headings (local fonts only).
+- **Motion:** falling snow (one transform-only layer, 38 s loop) and a slow
+  opacity twinkle on the light string. Both stop under
+  `prefers-reduced-motion` and the site's animations-off switch.
+- **Live Display:** wreath-and-bow clock, light string across the stage,
+  gold-edged panels with a cranberry crown (see LIVE-DISPLAY-DESIGN.md §12).

@@ -23,6 +23,14 @@ sign-off and a power-budget check before it becomes permanent.
 The Pi's internal Wi-Fi is the intended uplink radio; the ALFA AWUS036ACM
 stays dedicated to the visitor access point in every stage.
 
+**FieldSync Wireless Uplink (operator scenario, 2026-12-04):** hotel-style
+"scan, pick, enter password, sync" from an authenticated admin page is
+recorded with feasibility, security design and prerequisites in
+`docs/PROJECT-REVIEW-2026-12.md` §3. Key finding: `wlan0` is currently
+NetworkManager-*unmanaged* (left over from when it was the AP), and the
+admin site's plain HTTP on an open AP means credential entry needs a
+secure channel decision before anything is built.
+
 ## 2. Physical requirements
 
 | Item | Requirement | Notes |
