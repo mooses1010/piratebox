@@ -1941,3 +1941,16 @@ excludes (nothing tracked there, so safe meanwhile).
   Evidence only - calibration unchanged.
 - Next physical tests: docs/FIELD-VALIDATION-PLAN.md §0 (installs), §1
   (Ethernet), §2 (mesh radio, receive only).
+
+## 2026-12-04 16:05-16:09 supervised Ethernet unplug/replug (physical test 1)
+
+- PASS: offline detection, cached homepage/Situation Room served
+  throughout, OLED states observed by operator, recovery to `internet`
+  2 s after DHCP. Details: docs/FIELD-VALIDATION-PLAN.md §1 result.
+- Bug found + fixed (`11472ef`): trusted home network reported untrusted
+  for up to 5 min after replug (gateway MAC not yet in ARP cache).
+  Pending: operator reinstall of FieldSync, then a short repeat of test 1.
+- Open: operator's Android phone (Galaxy, Android 17) associated and got
+  DHCP but none of its browser requests reached nginx. Next check: phone
+  with mobile data off (or tap "Sign in to network"), type
+  `http://10.0.0.1/` in full.

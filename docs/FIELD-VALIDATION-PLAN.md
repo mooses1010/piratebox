@@ -50,6 +50,24 @@ the recorder runs on its own and the next session reads its log.
 Recovery: none needed - plugging back in restores everything; if SSH does
 not return within a minute, check the cable/link LEDs.
 
+**Result 2026-12-04 (16:02-16:17, log `~/piratebox-field-tests/ethernet-20261204-160235.log`):
+PASS with one bug found and fixed.** Unplug 16:05:53 → FieldSync
+`no_link` immediately, homepage chip "Offline - updated 9 min ago" by
+16:06:08; homepage and `/situation/` served HTTP 200 on every 5 s sample
+(≤ 230 ms) for the whole outage; operator saw the OLED offline/uplink/
+complete states as expected. Replug: NetworkManager lease 16:08:52,
+`internet` 16:08:54, sync check 16:08:55 (nothing due). **Bug:** home
+came back as *untrusted* until the next 5-min probe (16:13:57) - the ARP
+cache is flushed on link loss, so the gateway MAC was unknown at the
+first probe. Fixed in `11472ef` (re-read after the connectivity checks);
+needs `sudo ./setup_piratebox_fieldsync.sh`, then repeat test 1 to
+confirm. Separately, the operator's Android phone (joined 16:04, before
+the unplug) could not open `piratebox/` or `10.0.0.1`: hostapd/DHCP
+succeeded and one system request reached nginx at 16:04:20, but no
+browser request ever arrived - the phone sent them elsewhere (most likely
+mobile data, because the Wi-Fi has no internet). Not caused by the
+Ethernet test; see the CHECKPOINTS entry for the follow-up check.
+
 Optional 1b (later): unplug **during** a sync (operator presses "Sync now"
 on /admin/fieldsync.php and unplugs while the OLED shows SYNC n/m) to
 confirm completed sources stay and the partial session never replaces
