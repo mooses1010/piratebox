@@ -193,3 +193,15 @@ never selected by date, never removed after the holidays.
   `prefers-reduced-motion` and the site's animations-off switch.
 - **Live Display:** wreath-and-bow clock, light string across the stage,
   gold-edged panels with a cranberry crown (see LIVE-DISPLAY-DESIGN.md §12).
+
+**Final polish (2026-12-04, late):** the harbour strip was redrawn as a
+layered scene (≈13 KB SVG, same 1200×200 box): far snow-capped ridges,
+mid hills with a snow line and snowy firs, six cottages with snow-laden
+roofs, chimneys, warm glowing windows and red doors reflected in the
+water, a striped lighthouse with lantern glow and a soft beam, and a
+two-masted schooner (bowsprit, rigging, cabin light, light string with a
+star topper) with reflections. The garland gained snow dabs and pine cones.
+Static art only - no new animation. Height `min(200px, 24vh)` at 0.75
+opacity so it stays behind content; in Emergency Mode (homepage
+`.hero-emergency` or Live Display `.ld-emergency`) the snowfall and light
+twinkle stop.

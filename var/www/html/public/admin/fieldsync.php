@@ -9,6 +9,7 @@ session_start();
 // firewall or system settings.
 
 require_once __DIR__ . '/../../includes/config.php';
+require_once __DIR__ . '/../../includes/admin_channel.php';
 require_once __DIR__ . '/../../includes/fieldtools_time.php';
 require_once __DIR__ . '/../../includes/fieldsync.php';
 
@@ -103,6 +104,7 @@ $locField = static function (string $prof, string $key, string $label, string $h
     <div class="sit-page admin-fs">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; FieldSync</p>
         <h1>FieldSync</h1>
+        <?= piratebox_admin_channel_banner() ?>
         <p class="muted">Refreshes the <a href="/situation/">Situation Room</a> whenever PirateBox is plugged into Ethernet with internet access. Outbound HTTPS to the listed sources only; visitors never get internet access, and nothing about them is uploaded.</p>
 
         <?php if ($result): ?>

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 session_start();
 require_once __DIR__ . '/../../includes/config.php';
+require_once __DIR__ . '/../../includes/admin_channel.php';
 require_once __DIR__ . '/../../includes/helpers.php';
 require_once __DIR__ . '/../../includes/metrics.php';
 require_once __DIR__ . '/../../includes/content_profile.php';
@@ -368,6 +369,8 @@ $connStats = piratebox_get_connection_stats();
             <li><a href="/">Back to PirateBox</a></li>
         </ul>
     </nav>
+
+    <?= piratebox_admin_channel_banner() ?>
 
     <?php if ($actionResult !== null): ?>
         <p style="text-align:center;">

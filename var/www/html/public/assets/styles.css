@@ -4847,3 +4847,13 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
     max-width: 700px;
     margin: 1rem auto;
 }
+
+/* Admin: warning when the request arrived over the open visitor Wi-Fi
+   (includes/admin_channel.php). Uses the semantic warning colour so every
+   theme keeps it distinct from decoration. */
+.admin-channel-warn {
+    max-width: 60rem; margin: .8rem auto; padding: .7rem 1rem;
+    border: 2px solid var(--color-warning); border-radius: 6px;
+    background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+    color: var(--text-primary, inherit); line-height: 1.45;
+}

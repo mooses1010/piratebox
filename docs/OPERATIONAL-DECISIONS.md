@@ -6,6 +6,59 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Dev backup retention (2026-12-04 late)
+
+`~/piratebox-backups` had grown to 2.7 GB because pre-deploy copies were
+full `cp -a` of `/var/www/html`, including 870 MB of map images and 280 MB
+of library documents that code deploys never change. From now on:
+
+- **Pre-deploy snapshots:** `tools/dev_backup.sh snapshot <label>` - code
+  only (excludes `public/utility/maps/library/`, `public/utility/library/
+  files/`, `public/uploads/`), hard-linked to the previous snapshot,
+  `MANIFEST.txt` records HEAD, live VERSION and the excluded trees' counts
+  and sizes. Refuses to report an empty snapshot (two earlier "backups"
+  were empty directories from a bare `mkdir`).
+- **Categories:** *system* (hardware/OS/security work: ups-, esp32, alfa,
+  php-cve …) kept; *checkpoint* (named in CHECKPOINTS.md or containing a
+  `KEEP` file) kept; *full-site* kept and listed for the operator; *empty*
+  removable; *routine* - newest 10 and anything under 14 days kept.
+- **Retention:** `tools/dev_backup.sh retention` is a dry run;
+  `--apply` removes only empty and old routine entries. Nothing else is
+  ever deleted by the tool.
+- `ld3-pre-20261204-180551` holds a KEEP file and is the designated
+  full copy of the offline assets. Slimming the duplicate full-site
+  `mesh-web-pre-20261204-152901` (~1.15 GB) waits for the operator.
+- Live community data has its own backup (`piratebox-backup.timer` →
+  `~/piratebox-data-backups`); this tool is not a substitute.
+
+## Visitor AP health is reported, never auto-recovered (2026-12-04 late)
+
+`piratebox_ap_health.py` runs inside the existing 30 s status poll (no new
+service) and reports each layer. It takes no recovery action: the udev
+rule + hostapd `BindsTo`/`Restart=always` path, physically validated by
+USB unplug/replug, stays the only recovery mechanism, so two mechanisms
+can never fight. "ok" with no associated device is labelled *not
+confirmed by a client*. State changes are edge-triggered into
+`device-history.json` `ap_events` (≤ 50, no identifiers).
+
+## Admin over the open Wi-Fi is warned about, not blocked (2026-12-04 late)
+
+Admin uses Basic auth over plain HTTP and answers on 10.0.0.1. Every admin
+page now shows a warning when the request came over the visitor Wi-Fi (or
+an untrusted Ethernet network). It is not blocked yet because the
+operator's phone has no secure alternative until the local-HTTPS phase
+(docs/SECURE-ADMIN-DESIGN.md); blocking becomes an option then.
+
+## Field firewall fails open when FieldSync stops (2026-12-04 late)
+
+If FieldSync stopped or crashed after reporting an untrusted network, the
+field firewall (when installed) kept SSH/admin closed indefinitely. The
+FieldSync unit now writes `stopped` on exit and the firewall helper treats
+`stopped`/missing as accept - the same choice as the boot default: a
+broken FieldSync must never lock the operator out. Trade-off: on a field
+network with FieldSync dead, eth0 management is open; acceptable, since
+the alternative is a lockout with no console.
+
 ## Seasonal themes are opt-in and never expire (2026-12-04 night)
 
 Christmas Harbor lives in its own "Seasonal" theme group. Nothing selects

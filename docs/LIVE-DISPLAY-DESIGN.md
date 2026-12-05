@@ -342,3 +342,49 @@ Display and the Situation Room.
 
 **Bug caught by tests before deploy:** the display page did not load the
 i18n helper; the new translated theme names would have produced a 500.
+
+## 13. Final polish pass (2026-12-04 late)
+
+The last substantial visual pass for the current feature set; later work
+only for new data sources or real bugs.
+
+- **Transitions:** `show()` now marks *every* current child of the stage as
+  leaving (not just the first) and keeps at most one leaving screen, and a
+  leaving screen becomes `visibility:hidden` when its fade ends. Rapid
+  manual navigation could previously leave an old screen (World Watch)
+  visible under the new one (News) - the operator's screenshot.
+- **Forecast:** day and night halves are separate tinted blocks (warm/gold
+  vs blue) with a ☀/☾ header and temperature, a larger icon that takes the
+  spare height (≤12 vh; 7 vh portrait), short forecast, rain line and wind.
+  Missing halves say why ("Daytime has ended", "Night forecast not issued
+  yet"). Official wording and unit notes unchanged.
+- **Emergency Watch:** the STATEWIDE badge implied whole-state coverage. Each
+  alert now carries a scope chip from its own area: *THIS AREA · <county>*
+  when it touches the configured county, otherwise *ELSEWHERE IN <state>*,
+  plus an explicit "Affected area:" line. The panel says it is the
+  statewide *feed*.
+- **Regional Watch labels:** generic, priority-ordered placement. The home
+  label tries the side with least collision; ring labels try SE/SW/NE;
+  each city tries four adjacent positions; important cities (≥300 k people
+  or capitals) fall back to a leader line in 8 directions at 3 distances,
+  preferring directions away from home; anything still colliding is
+  dropped rather than overlapped. Simulated for Gresham: all 15 cities
+  placed, Portland and Vancouver without leaders. No place-specific code.
+- **World Watch:** names wrap to two lines; rows show the event's own time
+  (`weekday hh:mm · N h ago`); any time more than 10 min in the future
+  shows "time not certain". Root cause of "just now" GDACS events was in
+  FieldSync (offset-less UTC parsed as local) - fixed there.
+- **Captain's Log:** up to 18 achievements, newest earned first, then
+  locked; dense grid when more than 10; "+ N more … all on the Captain's
+  Log page" when capped. Stats moved to their own row below the panels,
+  with bottom padding.
+- **FieldSync:** duplicate "Safe to disconnect. Safe to unplug…" removed;
+  one sentence per state.
+- **System Health:** extra bottom padding; new **Visitor Wi-Fi** block from
+  `ap_health` (layers with dots, "only a connected device proves the
+  network can be joined"); a down/degraded AP becomes a hardware warning
+  in the priority list (seen on HDMI/Ethernet displays).
+- **Emergency Mode:** the stage's decorative overlay animation stops.
+- Tests: `tools/test_live_display.php` 84 checks. JavaScript was
+  structure-checked only (no JS engine on the Pi); visual check pending.
+
