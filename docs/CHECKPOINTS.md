@@ -2062,3 +2062,40 @@ on external power). Run 2 (30 min) ready - POWER-UPS-DESIGN §10f.
 **Rollback:** `git revert -m1 df085a1` + redeploy; or restore
 `~/piratebox-backups/ld4-pre-20261204-202835` (code-only - maps/library
 were not touched by this deploy).
+
+## 2026-12-04 night - Phase 5: Live Display final corrections, field firewall redesign, HTTPS admin built
+
+**Deployed `c70a5e2`** (21:15 PST, code-only backup `p5-pre-20261204-211503`).
+Live: pages 200, admin 401, display feed 0.19 s, `/admin-cert/` says HTTPS
+not set up yet, privacy scan of the display feed clean, mode normal, AP
+health ok (no client - not confirmed), 0 failed units. Regression: 55
+suites, 0 failed.
+
+**Verified installed from the previous phase:** AP health (`ap_health`
+"ok" in status.json) and FieldSync reinstall (files match, `ExecStopPost`
+present, trust `trusted`).
+
+**Live Display (deployed, visual check pending):** Christmas scenery and
+lights clear text; weather source line fits; one truthful battery source
+line; Atlas rotation ranked (text pages excluded from rotation, 6 of 678);
+controls no longer pinned by mouse focus. Feature-complete.
+
+**Field firewall (repo only, NOT applied):** fail-open on FieldSync stop
+removed; hold-within-cable-session / closed; SSH rate-limited for 10 min
+after boot; real-packet namespace test (15 states). Supervised procedure:
+NETWORK-ISOLATION-VALIDATION.md §3.
+
+**HTTPS admin (repo + deployed web parts, nginx/certs NOT installed):**
+`setup_piratebox_admin_tls.sh`, name-constrained local CA, :443 for
+/admin/ only, `/admin-cert/` enrolment page, OLED ADMIN CERT page (needs
+`tools/update_progression.sh`), hardened admin session cookie (admin
+sessions now use `PBADMIN`; anyone signed in must reload once). Tests:
+real nginx + curl (33), installer flow incl. restore (21), OLED (4),
+admin channel (30).
+
+**Undervoltage:** 33 events this boot; 15-min 1 Hz run shows no CPU-load
+correlation after charge termination (POWER-UPS-DESIGN §10g).
+
+**Rollback:** `git revert -m1 c70a5e2` + redeploy, or restore
+`~/piratebox-backups/p5-pre-20261204-211503`. Nothing in nginx, nftables,
+NetworkManager or SSH was changed on the box.
