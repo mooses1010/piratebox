@@ -510,6 +510,7 @@ if (!function_exists('piratebox_display_str')) {
             'undervoltage_since_boot' => isset($power['undervoltage_since_boot']) ? (bool) $power['undervoltage_since_boot'] : null,
             'oled' => isset($st['hardware']['oled_service_active']) ? (bool) $st['hardware']['oled_service_active'] : null,
             'ap' => is_array($st['visitor_ap'] ?? null) ? piratebox_display_str($st['visitor_ap']['provider'] ?? null, 20) : null,
+            'ap_health' => piratebox_display_ap_health($st['ap_health'] ?? null),
             'version' => piratebox_display_str(@file_get_contents(__DIR__ . '/VERSION') ?: null, 40),
         ];
     }
@@ -633,6 +634,26 @@ if (!function_exists('piratebox_display_str')) {
     }
 
     /**
+     * Visitor AP health from the status helper (piratebox_ap_health.py):
+     * a whitelist of fields, counts only, never device identifiers.
+     */
+    function piratebox_display_ap_health($a): ?array
+    {
+        if (!is_array($a) || !in_array($a['state'] ?? null, ['ok', 'degraded', 'down', 'unknown'], true)) {
+            return null;
+        }
+        $checks = [];
+        foreach (array_slice(is_array($a['checks'] ?? null) ? $a['checks'] : [], 0, 12) as $c) {
+            if (!is_array($c)) continue;
+            $checks[] = ['label' => piratebox_display_str($c['label'] ?? null, 60), 'ok' => isset($c['ok']) ? (bool) $c['ok'] : null,
+                         'detail' => piratebox_display_str($c['detail'] ?? null, 120)];
+        }
+        return ['state' => $a['state'], 'summary' => piratebox_display_str($a['summary'] ?? null, 200),
+                'confirmed_by_client' => (bool) ($a['confirmed_by_client'] ?? false),
+                'clients' => piratebox_display_int($a['clients'] ?? null), 'checks' => $checks];
+    }
+
+    /**
      * Ordered list of things that may interrupt or overlay the rotation.
      * Kinds are kept apart on purpose: PirateBox's own hardware, the
      * physical Emergency Mode switch, official external alerts, FieldSync.
@@ -663,6 +684,13 @@ if (!function_exists('piratebox_display_str')) {
         if ($down) {
             $out[] = ['level' => 'critical', 'kind' => 'hardware', 'key' => 'svc_' . implode(',', $down), 'title' => 'Core service down',
                       'detail' => implode(', ', $down)];
+        }
+        $aph = $sys['ap_health'] ?? null;
+        if ($sys['helper_fresh'] && is_array($aph) && in_array($aph['state'], ['down', 'degraded'], true)) {
+            // Seen on an HDMI/Ethernet-connected display; a viewer on the
+            // visitor Wi-Fi itself would of course have lost the page.
+            $out[] = ['level' => $aph['state'] === 'down' ? 'critical' : 'warning', 'kind' => 'hardware', 'key' => 'ap_' . $aph['state'],
+                      'title' => $aph['state'] === 'down' ? 'Visitor Wi-Fi down' : 'Visitor Wi-Fi problem', 'detail' => $aph['summary']];
         }
         if (($sys['cpu_temp_c'] ?? 0) >= 80) {
             $out[] = ['level' => 'warning', 'kind' => 'hardware', 'key' => 'hot', 'title' => 'Processor running hot',

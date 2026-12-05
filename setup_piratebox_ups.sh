@@ -43,11 +43,11 @@ fi
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_DIR="/home/moose/piratebox-backups/ups-hat-d-pre-$(date +%Y%m%d-%H%M%S)"
 
-FILES_0755="piratebox_ups.py piratebox_status_helper.sh piratebox_history_sampler.py piratebox_oled_daemon.py set_piratebox_ups_autoshutdown.sh"
+FILES_0755="piratebox_ups.py piratebox_status_helper.sh piratebox_ap_health.py piratebox_history_sampler.py piratebox_oled_daemon.py set_piratebox_ups_autoshutdown.sh"
 FILES_0644="piratebox_glance.py piratebox_ups_shutdown.py"
 
 echo "== Pre-flight: syntax-check every file before installing anything =="
-for f in piratebox_ups.py piratebox_ups_shutdown.py piratebox_history_sampler.py piratebox_oled_daemon.py piratebox_glance.py; do
+for f in piratebox_ups.py piratebox_ups_shutdown.py piratebox_ap_health.py piratebox_history_sampler.py piratebox_oled_daemon.py piratebox_glance.py; do
     python3 -m py_compile "$REPO_DIR/$f"
 done
 bash -n "$REPO_DIR/piratebox_status_helper.sh"

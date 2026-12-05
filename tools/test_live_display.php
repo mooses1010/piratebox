@@ -185,6 +185,16 @@ t('future timestamps never read as "just now"', str_contains($js, "if (ts - now(
 t('partial forecast days explain the missing half', str_contains($js, 'Night forecast not issued yet') && str_contains($js, 'Daytime has ended'));
 t('regional placement has leader lines and home-side choice', str_contains($js, 'ld-rg-leader') && str_contains($js, 'var homeAt = homeCands[0]'));
 
+// ---- visitor AP health (whitelisted, counts only)
+$aph = piratebox_display_ap_health(['state' => 'down', 'summary' => 'Visitor Wi-Fi is down: access point mode - kernel reports type managed',
+    'confirmed_by_client' => false, 'clients' => 0, 'macs' => ['aa:bb:cc:dd:ee:ff'],
+    'checks' => [['id' => 'ap_mode', 'label' => 'Access point mode', 'ok' => false, 'detail' => 'kernel reports type managed', 'severity' => 'down']]]);
+t('AP health passes state, summary and checks', $aph['state'] === 'down' && $aph['checks'][0]['ok'] === false);
+t('AP health drops unknown fields (no device identifiers)', !str_contains(json_encode($aph), 'aa:bb'));
+t('AP health rejects an unknown state', piratebox_display_ap_health(['state' => 'great']) === null && piratebox_display_ap_health(null) === null);
+$src = (string) file_get_contents(__DIR__ . '/../var/www/html/includes/live_display.php');
+t('a down/degraded AP interrupts as a hardware warning', str_contains($src, "'title' => \$aph['state'] === 'down' ? 'Visitor Wi-Fi down' : 'Visitor Wi-Fi problem'"));
+
 // ---- untrusted content is data, not markup
 t('headline kept as plain text (escaped by the client)', str_contains($p['news'][0]['items'][0]['title'], '<script>'));
 t('news labelled with geographic level', $p['news'][0]['level'] === 'National');

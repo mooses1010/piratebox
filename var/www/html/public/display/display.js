@@ -1140,6 +1140,16 @@
         var esp = data.environment.link;
         add(svc, add(el('li', 'ld-svc-' + (esp === 'AVAILABLE' ? 'ok' : 'bad')), el('span', 'ld-dot'), document.createTextNode('Hardware supervisor')));
         add(net, svc);
+        // Visitor Wi-Fi, layer by layer: "service active" is not "Wi-Fi works".
+        var aph = y.ap_health;
+        if (aph) {
+            var apBox = add(el('div', 'ld-ap ld-ap-' + aph.state), add(el('p', 'ld-ap-head'), el('span', 'ld-dot'), el('b', null, 'Visitor Wi-Fi: '), document.createTextNode(aph.summary || aph.state)));
+            var apl = el('ul', 'ld-ap-checks');
+            aph.checks.forEach(function (c) { add(apl, add(el('li', 'ld-svc-' + (c.ok === true ? 'ok' : c.ok === false ? 'bad' : 'unk')), el('span', 'ld-dot'), document.createTextNode(c.label), c.ok === false ? el('small', null, ' ' + c.detail) : null)); });
+            add(apBox, apl);
+            if (!aph.confirmed_by_client && aph.state === 'ok') add(apBox, el('p', 'ld-fine', 'Only a connected device proves the network can actually be joined.'));
+            add(net, apBox);
+        }
         var th = y.throttle;
         var sup = el('div', 'ld-supply-box');
         if (th) {
