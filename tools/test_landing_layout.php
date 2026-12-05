@@ -172,6 +172,33 @@ ll_assert_true(
     !preg_match('/<script\b[^>]*>(?:(?!<\/script>).)*landing-side(?:(?!<\/script>).)*<\/script>/s', $indexPhp)
 );
 
+// Live Display entry (2026-12-04): a compact card after the two landing
+// sides and before the upload form, Normal Mode only; a plain link in
+// Emergency Mode's "Also on this network" row. Screen count derived.
+require_once $repoRoot . '/var/www/html/includes/display_entry.php';
+$posSides = strpos($indexPhp, '<section class="landing-sides">');
+$posCard = strpos($indexPhp, 'piratebox_render_display_card(');
+$posForm = strpos($indexPhp, '<form action="/upload.php"');
+ll_assert_true('Live Display card sits after the landing sides and before the upload form', $posSides !== false && $posCard !== false && $posForm !== false && $posSides < $posCard && $posCard < $posForm);
+ll_assert_true('Emergency Mode lists Live Display as a plain link, after its essentials', (bool) preg_match('#Also on this network.*?href="/display/"#s', $indexPhp));
+$n = piratebox_display_screen_count();
+ll_assert_true('Screen count is read from display.js (13 or more screens today)', $n >= 13, (string) $n);
+$tmpJs = sys_get_temp_dir() . '/pb-ld-count-' . getmypid() . '.js';
+file_put_contents($tmpJs, "var SCREENS = {\n        a: { title: 'A', icon: 'x' },\n        b: { title: 'B', icon: 'y' }\n    };\n");
+ll_assert_true('Screen count follows the SCREENS table', piratebox_display_screen_count($tmpJs) === 2);
+@unlink($tmpJs);
+$card = piratebox_render_display_card(13);
+ll_assert_true('Card is one link to /display/ with a decorative icon', substr_count($card, '<a ') === 1 && str_contains($card, 'href="/display/"') && str_contains($card, 'aria-hidden="true"'));
+ll_assert_true('Card states the screen count', str_contains($card, '13 rotating screens'));
+ll_assert_true('Card without a count still reads well', !str_contains(piratebox_render_display_card(0), '0 rotating'));
+foreach (['en', 'es'] as $loc) {
+    $d = json_decode((string) file_get_contents($repoRoot . "/var/www/html/data/i18n/$loc.json"), true);
+    foreach (['home.display.title', 'home.display.desc', 'home.display.meta', 'home.display.meta_nocount', 'home.display.open'] as $k) {
+        ll_assert_true("i18n $loc has $k", isset($d[$k]));
+    }
+    ll_assert_true("i18n $loc meta has exactly one %d", substr_count($d['home.display.meta'] ?? '', '%d') === 1);
+}
+
 echo "\n";
 if ($failures) {
     echo "FAILURES:\n";

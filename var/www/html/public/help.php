@@ -147,6 +147,8 @@ $piratebox_locale = piratebox_get_locale();
             <li><strong>Logbook</strong> - a visitor logbook: sign your name/handle, leave a short note, or just mark that you were here. Stays for later visitors to read.</li>
             <li><strong>Bulletin Board</strong> - post announcements, local info, or requests/offers of help, sorted by category. See <a href="/bulletin.php">Bulletin Board</a>.</li>
             <li><strong>Utility</strong> - an offline reference library: radio, emergency/outage guidance, first aid, maps, local information, manuals, and search - all built into this device, no Internet needed. See <a href="/utility/">Utility Library</a>.</li>
+            <li><strong>Situation Room</strong> - official weather alerts, the local forecast, earthquakes, wildfires and headlines that PirateBox downloaded the last time it had Internet access, each marked with how old it is. Still readable offline. See <a href="/situation/">Situation Room</a>.</li>
+            <li><strong>Live Display</strong> - a fullscreen, rotating information display (clock, weather, alerts, world and regional maps, device health) for a spare tablet, monitor or TV. Settings are saved on each screen separately. See <a href="/display/">Live Display</a>.</li>
             <li><strong>Admin</strong> - a maintenance page for the device operator (storage/health at a glance, and a few narrow clear-data actions). Locked by a password until the operator sets one - not something a visitor can do. <strong>If you're the operator and don't have a password yet:</strong> this device's own project documentation (README.md, in its source repository) explains how to set one from the device itself - there's no default to guess.</li>
         </ul>
     </section>

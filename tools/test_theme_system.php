@@ -236,14 +236,14 @@ theme_assert_true('styles.css loads nothing from the network (no http(s):// URLs
 
 // Motion: every theme animation has a reduced-motion stop.
 preg_match_all('/animation:\s*([a-z-]+)\s/', $stylesCss, $anims);
-$themeAnims = array_unique(array_filter($anims[1], fn($a) => in_array($a, ['wired-cursor', 'sakura-fall', 'nightsakura-fall', 'mariner-swell', 'neotokyo-rain', 'neotokyo-flicker', 'cascadia-fog', 'magi-pulse'], true)));
-theme_assert_true('All eight theme animations exist', count($themeAnims) === 8);
+$themeAnims = array_unique(array_filter($anims[1], fn($a) => in_array($a, ['wired-cursor', 'sakura-fall', 'nightsakura-fall', 'mariner-swell', 'neotokyo-rain', 'neotokyo-flicker', 'cascadia-fog', 'magi-pulse', 'christmas-snow', 'christmas-twinkle'], true)));
+theme_assert_true('All ten theme animations exist', count($themeAnims) === 10);
 theme_assert_true('A prefers-reduced-motion block disables the theme animations', (bool)preg_match('/prefers-reduced-motion:\s*reduce\)\s*\{[^@]*wired[^@]*sakura/s', $stylesCss));
 
 // Every animated theme stops under reduced motion AND under the visitor's
 // own "Animations: off" switch (2026-12-04 PM: five more animated themes).
 if (preg_match('/@media \(prefers-reduced-motion: reduce\) \{(\s*html\[data-theme.*?)\n\}/s', $stylesCss, $rm)) {
-    foreach (['wired', 'sakura', 'nightsakura', 'mariner', 'neotokyo', 'cascadia', 'magi'] as $id) {
+    foreach (['wired', 'sakura', 'nightsakura', 'mariner', 'neotokyo', 'cascadia', 'magi', 'christmas'] as $id) {
         theme_assert_true("Reduced motion stops theme '$id'", (bool)preg_match('/data-theme="' . $id . '"\][^{]*\{[^}]*animation: none/', $rm[1]));
         theme_assert_true("Animations-off switch stops theme '$id'", (bool)preg_match('/html\[data-motion="off"\][^{]*data-theme="' . $id . '"\][^{]*\{[^}]*animation: none/s', $stylesCss));
     }
@@ -263,13 +263,22 @@ function theme_contrast(string $a, string $b): float {
     $la = theme_lum($a); $lb = theme_lum($b);
     return (max($la, $lb) + 0.05) / (min($la, $lb) + 0.05);
 }
-foreach (['amethyst', 'rose', 'ocean', 'daylight', 'contrast', 'wired', 'sakura', 'fieldstation', 'nightsakura', 'mariner', 'neotokyo', 'cascadia', 'magi'] as $id) {
+foreach (['amethyst', 'rose', 'ocean', 'daylight', 'contrast', 'wired', 'sakura', 'fieldstation', 'nightsakura', 'mariner', 'neotokyo', 'cascadia', 'magi', 'christmas'] as $id) {
     $t = $tokens[$id];
     foreach ([['--text-primary', '--bg-page', 7.0], ['--text-primary', '--bg-panel', 7.0], ['--text-muted', '--bg-panel', 4.5], ['--accent', '--bg-panel', 4.5], ['--accent', '--bg-page', 4.5], ['--color-warning', '--bg-panel', 4.5], ['--color-danger', '--bg-panel', 4.5], ['--color-success', '--bg-panel', 4.5], ['--text-on-accent', '--accent', 4.5]] as [$fg, $bg, $min]) {
         $ratio = theme_contrast($t[$fg], $t[$bg]);
         theme_assert_true(sprintf("New theme '%s': %s on %s contrast %.2f >= %.1f", $id, $fg, $bg, $ratio, $min), $ratio >= $min);
     }
 }
+
+// Christmas Harbor (seasonal): opt-in only, never forced, never expires.
+theme_assert_true('Christmas Harbor is registered in the Seasonal group', (PIRATEBOX_THEME_GROUPS['seasonal'] ?? []) === ['christmas']);
+theme_assert_true('No script picks Christmas Harbor by date or forces it on visitors', !preg_match('/getMonth\(\)|christmas[\'"]\s*[;)]/', $scriptsJs));
+theme_assert_true('Christmas status colours stay distinct from the decorative cranberry', strtolower($tokens['christmas']['--color-danger']) !== '#b3203a');
+$displayCss = (string) file_get_contents($repoRoot . '/var/www/html/public/display/display.css');
+theme_assert_true('Live Display has a Christmas clock treatment', str_contains($displayCss, 'html[data-theme="christmas"] .ld-clock-face::before'));
+theme_assert_true('Live Display Christmas lights stop for reduced motion and the animations switch', str_contains($displayCss, 'html[data-motion="off"][data-theme="christmas"] .ld-stage::after { animation: none; }') && (bool) preg_match('/prefers-reduced-motion: reduce\) \{ html\[data-theme="christmas"\] \.ld-stage::after \{ animation: none; \} \}/', $displayCss));
+theme_assert_true('display.css loads nothing from the network', !preg_match('#url\(\s*["\']?(https?:)?//|@import|@font-face#i', $displayCss));
 
 echo "Theme system tests: $passCount passed, " . count($failures) . " failed.\n";
 if ($failures) {

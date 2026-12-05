@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Readable sources for the inline SVG decorations of the 2026-12-04 (PM)
-specialty themes: Midnight Sakura, Mariner, Neo Tokyo, Cascadia, MAGI.
+specialty themes: Midnight Sakura, Mariner, Neo Tokyo, Cascadia, MAGI,
+plus the seasonal Christmas Harbor theme.
 
 All artwork here is original, drawn for PirateBox. styles.css carries the
 encoded data: URIs (no external files, fonts or requests, so the site stays
@@ -277,6 +278,146 @@ def magi_gauge():
     return "".join(out)
 
 
+# ---------------------------------------------------------------- Christmas Harbor
+# A harbour on a winter night: a lighthouse, a schooner "dressed" with a
+# tree of masthead lights, snow, evergreen garland, cranberry and gold.
+GOLD, CRAN, PINE, IVORY = "#e8c26a", "#b3203a", "#1f5a44", "#f7f0e1"
+
+
+def christmas_texture():
+    # faint six-armed snowflakes and tiny stars on the page
+    def flake(x, y, s, o):
+        arms = "".join(f"<path d='M0 0V-{6*s}M0 -{3.6*s}l{1.6*s} -{1.4*s}M0 -{3.6*s}l-{1.6*s} -{1.4*s}' transform='rotate({a})'/>" for a in range(0, 360, 60))
+        return f"<g transform='translate({x} {y})' stroke-opacity='{o}'>{arms}</g>"
+    flakes = flake(40, 50, 1.1, .16) + flake(170, 120, .8, .12) + flake(90, 190, .9, .14)
+    stars = "".join(f"<circle cx='{x}' cy='{y}' r='{r}' fill-opacity='{o}'/>" for x, y, r, o in
+                    [(130, 26, .8, .5), (206, 60, .6, .4), (20, 140, .7, .4), (220, 200, .6, .35), (120, 236, .5, .3), (66, 96, .5, .35)])
+    return (SVG + "width='240' height='240' viewBox='0 0 240 240'>"
+            f"<g fill='none' stroke='{IVORY}' stroke-width='.9' stroke-linecap='round'>{flakes}</g>"
+            f"<g fill='#fff6dc'>{stars}</g></svg>")
+
+
+def christmas_harbor():
+    # Bottom-of-screen harbour silhouette, 1200 x 170. Static.
+    random.seed(1225)
+    hills = "M0 120 " + " ".join(f"L{x} {100 - 18 * abs(((x / 300) % 2) - 1) + random.uniform(-4, 4):.0f}" for x in range(0, 1201, 60)) + " L1200 170 L0 170Z"
+    snowcap = "M0 118 " + " ".join(f"L{x} {98 - 18 * abs(((x / 300) % 2) - 1):.0f}" for x in range(0, 1201, 60)) + " L1200 104"
+    # lighthouse at x=1030
+    lh = ("<g transform='translate(1030 0)'>"
+          "<path d='M-14 140 L-9 72 L9 72 L14 140Z' fill='#0d2226'/>"
+          f"<path d='M-11 112 L11 112 L12 122 L-12 122Z M-9.6 90 L9.6 90 L10.4 98 L-10.4 98Z' fill='{CRAN}' fill-opacity='.8'/>"
+          "<rect x='-10' y='64' width='20' height='8' fill='#0d2226'/>"
+          f"<rect x='-6' y='54' width='12' height='10' fill='{GOLD}'/>"
+          "<path d='M-8 54 L0 46 L8 54Z' fill='#0d2226'/>"
+          f"<path d='M0 59 L-160 40 L-160 74Z' fill='url(#beam)'/>"
+          "</g>")
+    # schooner with a light-tree from masthead to bow/stern at x=300
+    lights = []
+    for side, (x0, y0) in (("l", (230, 132)), ("r", (380, 132))):
+        for k in range(1, 12):
+            t = k / 12
+            x = 300 + (x0 - 300) * t
+            y = 40 + (y0 - 40) * t
+            col = (GOLD, CRAN, "#7fd1a0", "#fff1c4")[(k + (side == "r")) % 4]
+            lights.append(f"<circle cx='{x:.1f}' cy='{y:.1f}' r='2.1' fill='{col}'/>")
+    ship = ("<g>"
+            "<path d='M222 132 Q300 150 390 132 L380 146 Q300 158 232 146Z' fill='#0d2226'/>"
+            "<path d='M300 132V36M336 132V58' stroke='#0d2226' stroke-width='3'/>"
+            "<path d='M230 132 L300 40 L380 132' fill='none' stroke='#0d2226' stroke-width='.8'/>"
+            f"<path d='M296 36 l4 -7 l4 7 l-7 -4.5 h6Z' fill='{GOLD}'/>"
+            + "".join(lights) + "</g>")
+    # small harbour houses with warm windows, snowy roofs
+    houses = ""
+    for i, x in enumerate((560, 600, 646, 700, 744)):
+        h = 22 + (i % 3) * 6
+        houses += (f"<rect x='{x}' y='{140 - h}' width='34' height='{h}' fill='#0e2629'/>"
+                   f"<path d='M{x - 3} {140 - h} L{x + 17} {124 - h} L{x + 37} {140 - h}Z' fill='#132f33'/>"
+                   f"<path d='M{x - 3} {140 - h} L{x + 17} {124 - h} L{x + 37} {140 - h}' fill='none' stroke='{IVORY}' stroke-opacity='.7' stroke-width='2'/>"
+                   f"<rect x='{x + 7}' y='{146 - h}' width='6' height='7' fill='{GOLD}' fill-opacity='.85'/>"
+                   f"<rect x='{x + 21}' y='{146 - h}' width='6' height='7' fill='{GOLD}' fill-opacity='.6'/>")
+    water = "".join(f"<path d='M{x} {154 + (x % 7)} h{18 + x % 13}' stroke='{GOLD}' stroke-opacity='.22' stroke-width='1.2'/>" for x in range(20, 1200, 47))
+    return (SVG + "viewBox='0 0 1200 170' preserveAspectRatio='xMidYMax slice'><defs>"
+            f"<linearGradient id='beam' x1='1' x2='0'><stop offset='0' stop-color='#ffe7a8' stop-opacity='.45'/><stop offset='1' stop-color='#ffe7a8' stop-opacity='0'/></linearGradient></defs>"
+            f"<path d='{hills}' fill='#0f2a2c'/>"
+            f"<path d='{snowcap}' fill='none' stroke='{IVORY}' stroke-opacity='.35' stroke-width='3'/>"
+            f"<rect y='140' width='1200' height='30' fill='#081517'/>{water}{houses}{ship}{lh}</svg>")
+
+
+def christmas_snow():
+    random.seed(24)
+    dots = []
+    for _ in range(26):
+        x, y, r = random.uniform(0, 420), random.uniform(0, 520), random.choice((1.2, 1.6, 2.0, 2.6))
+        dots.append(f"<circle cx='{x:.0f}' cy='{y:.0f}' r='{r}' fill-opacity='{random.uniform(.55, .95):.2f}'/>")
+    return SVG + f"width='420' height='520' viewBox='0 0 420 520'><g fill='#ffffff'>{''.join(dots)}</g></svg>"
+
+
+def christmas_garland():
+    # Corner swag for hero cards: evergreen garland, ornaments and a bow. 220 x 90.
+    needles = []
+    random.seed(7)
+    for k in range(0, 34):
+        t = k / 33
+        x = 220 - 210 * t
+        y = 8 + 46 * (4 * t * (1 - t))
+        for a in (-50, 0, 50):
+            l = random.uniform(7, 11)
+            needles.append(f"<path d='M{x:.0f} {y:.0f}l{l:.0f} 0' transform='rotate({a + random.uniform(-12, 12) + 90:.0f} {x:.0f} {y:.0f})'/>")
+    orn = ""
+    for x, y, c in ((176, 44, CRAN), (120, 60, GOLD), (66, 50, CRAN), (150, 58, "#2d7d5e"), (94, 60, GOLD)):
+        orn += (f"<path d='M{x} {y - 6}V{y - 14}' stroke='{GOLD}' stroke-width='.8'/>"
+                f"<circle cx='{x}' cy='{y}' r='6.5' fill='{c}'/>"
+                f"<circle cx='{x - 2.2}' cy='{y - 2.2}' r='1.8' fill='#fff' fill-opacity='.55'/>")
+    bow = (f"<g transform='translate(206 14)' fill='{CRAN}'>"
+           "<path d='M0 0 C-14 -12 -20 4 -4 4Z M0 0 C14 -12 20 4 4 4Z'/>"
+           "<path d='M-2 3 L-8 20 L-3 17 Z M2 3 L8 20 L3 17Z'/><circle r='3' fill='#8e1830'/></g>")
+    return (SVG + "viewBox='0 0 220 90'>"
+            f"<g stroke='{PINE}' stroke-width='2.2' stroke-linecap='round'>{''.join(needles)}</g>"
+            f"<g stroke='#2d7d5e' stroke-width='1.2' stroke-linecap='round' opacity='.8'>{''.join(needles[::3])}</g>"
+            f"{orn}{bow}</svg>")
+
+
+def christmas_lights():
+    # One repeating segment of a light string for the navbar edge: 96 x 18.
+    cols = (GOLD, CRAN, "#7fd1a0", "#fff1c4")
+    bulbs = "".join(
+        f"<g transform='translate({12 + 24 * i} 9)'><path d='M0 -6v3' stroke='#4b5a52' stroke-width='1.4'/>"
+        f"<ellipse cy='2' rx='3.2' ry='4.6' fill='{c}'/><ellipse cy='2' rx='6' ry='7' fill='{c}' fill-opacity='.18'/></g>"
+        for i, c in enumerate(cols))
+    return (SVG + "width='96' height='18' viewBox='0 0 96 18'>"
+            "<path d='M0 3 Q12 7 24 3 T48 3 T72 3 T96 3' fill='none' stroke='#4b5a52' stroke-width='1.2'/>"
+            f"{bulbs}</svg>")
+
+
+def christmas_wreath():
+    # Live Display clock wreath: 400 x 400 ring of evergreen, berries, gold bells-free bow.
+    random.seed(1224)
+    c, R = 200, 186
+    import math
+    parts = []
+    for k in range(110):
+        a = 2 * math.pi * k / 110
+        rr = R + random.uniform(-9, 9)
+        x, y = c + rr * math.cos(a), c + rr * math.sin(a)
+        d = math.degrees(a) + 90 + random.uniform(-50, 50)
+        col = random.choice((PINE, "#2d7d5e", "#184a39"))
+        parts.append(f"<path d='M{x:.0f} {y:.0f}l{random.uniform(11, 17):.0f} 0' stroke='{col}' transform='rotate({d:.0f} {x:.0f} {y:.0f})'/>")
+    berries = ""
+    for k in range(14):
+        a = 2 * math.pi * (k + .5) / 14 - math.pi / 2
+        x, y = c + R * math.cos(a), c + R * math.sin(a)
+        if y > 340:   # leave room for the bow at the bottom
+            continue
+        berries += "".join(f"<circle cx='{x + dx:.1f}' cy='{y + dy:.1f}' r='4' fill='{CRAN}'/>" for dx, dy in ((0, 0), (5, 3), (-3, 5)))
+        berries += f"<circle cx='{x - 1:.1f}' cy='{y - 1:.1f}' r='1.2' fill='#fff' fill-opacity='.6'/>"
+    bow = (f"<g transform='translate(200 386)'><g fill='{CRAN}'>"
+           "<path d='M0 0 C-34 -26 -46 10 -8 8Z M0 0 C34 -26 46 10 8 8Z'/>"
+           "<path d='M-4 6 L-20 44 L-10 38 L-6 46 Z M4 6 L20 44 L10 38 L6 46Z'/></g>"
+           f"<circle r='7' fill='#8e1830' stroke='{GOLD}' stroke-width='1.5'/></g>")
+    return (SVG + "viewBox='0 0 400 440'>"
+            f"<g stroke-width='3' stroke-linecap='round' fill='none'>{''.join(parts)}</g>{berries}{bow}</svg>")
+
+
 ART = {
     "nightsakura-texture": nightsakura_texture,
     "nightsakura-moon": nightsakura_moon,
@@ -295,12 +436,19 @@ ART = {
     "magi-hex": magi_hex_texture,
     "magi-cluster": magi_hex_cluster,
     "magi-gauge": magi_gauge,
+    "christmas-texture": christmas_texture,
+    "christmas-harbor": christmas_harbor,
+    "christmas-snow": christmas_snow,
+    "christmas-garland": christmas_garland,
+    "christmas-lights": christmas_lights,
+    "christmas-wreath": christmas_wreath,
 }
 
 
 def main(argv):
     if argv[:1] == ["--check"]:
-        css = open(os.path.join(os.path.dirname(__file__), "..", "var/www/html/public/assets/styles.css")).read()
+        root = os.path.join(os.path.dirname(__file__), "..", "var/www/html/public")
+        css = open(os.path.join(root, "assets/styles.css")).read() + open(os.path.join(root, "display/display.css")).read()
         bad = [n for n, f in ART.items() if enc(f()) not in css]
         print("all art in styles.css" if not bad else "out of date: " + ", ".join(bad))
         return 1 if bad else 0

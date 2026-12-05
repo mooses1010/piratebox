@@ -27,6 +27,7 @@ require_once __DIR__ . '/../includes/i18n.php';
 require_once __DIR__ . '/../includes/home_power.php';
 require_once __DIR__ . '/../includes/home_clock.php';
 require_once __DIR__ . '/../includes/fieldsync.php';
+require_once __DIR__ . '/../includes/display_entry.php';
 
 $piratebox_mode = piratebox_get_mode();
 $connStats = piratebox_get_connection_stats();
@@ -193,6 +194,7 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
             <h2>Also on this network</h2>
             <div class="hero-actions">
                 <a href="/messages.php">Logbook</a>
+                <a href="/display/"><?= htmlspecialchars(piratebox_t('home.display.title')) ?></a>
                 <a href="/help.php">Help / About This PirateBox</a>
                 <a href="/utility/">Full Utility Library</a>
             </div>
@@ -278,6 +280,8 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
             </div>
             <p class="landing-sides-more"><a href="/utility/"><?= htmlspecialchars(piratebox_t('landing.explore.more_link')) ?></a></p>
         </section>
+
+        <div class="home-display-wrap"><?= piratebox_render_display_card(piratebox_display_screen_count()) ?></div>
     <?php endif; ?>
 
     <?php if (!empty($msg)): ?>

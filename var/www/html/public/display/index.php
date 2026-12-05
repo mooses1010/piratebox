@@ -16,6 +16,7 @@ declare(strict_types=1);
 // No login, no writes, no controls of any hardware or radio.
 
 require_once __DIR__ . '/../../includes/live_display.php';
+require_once __DIR__ . '/../../includes/i18n.php';
 require_once __DIR__ . '/../../includes/theme.php';
 
 $fetch = is_string($_GET['fetch'] ?? null) ? $_GET['fetch'] : '';
@@ -88,6 +89,7 @@ header('X-Content-Type-Options: nosniff');
             } catch (e) { }
             if (t && t !== 'default' && THEMES.indexOf(t) !== -1) d.setAttribute('data-theme', t);
             window.PIRATEBOX_THEMES = THEMES;
+            window.PIRATEBOX_THEME_LABELS = <?= json_encode(array_combine(PIRATEBOX_THEMES, array_map(static fn($id) => piratebox_t('theme.' . $id), PIRATEBOX_THEMES)), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
         })();
     </script>
     <link rel="stylesheet" href="/assets/styles.css?v=<?= (int) $css ?>">

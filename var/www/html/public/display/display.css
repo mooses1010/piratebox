@@ -859,3 +859,124 @@ html[data-motion="off"] .ld-scrolling { animation: none; }
     .ld-env-card .ld-chart { display: none; }
     .ld-wx-grid { display: none; }
 }
+
+/* =================================================================
+   Third pass (2026-12-04 night): operator's browser review.
+   ================================================================= */
+
+/* Clock: smaller face so date, zones, sun times and source all fit. */
+.ld-s-clock { gap: 1.6vh; }
+.ld-clock-face { width: min(52vh, 78vw); }
+.ld-clock-time { font-size: min(12.5vh, 17vw); }
+.ld-clock-date { font-size: 1.7em; }
+.ld-clock-info { display: flex; flex-direction: column; gap: .25em; }
+
+/* Hourly chart: temperature reference lines + fixed 0-100 % rain band. */
+.ld-hr-area { bottom: 4.9em; }
+.ld-hr-ref { stroke: color-mix(in srgb, var(--text-muted) 26%, transparent); stroke-width: 1; stroke-dasharray: 3 6; }
+.ld-hr-base { stroke: color-mix(in srgb, var(--text-muted) 55%, transparent); stroke-width: 1; }
+.ld-hr-pop-na { fill: none; stroke: color-mix(in srgb, var(--text-muted) 45%, transparent); stroke-width: 1; stroke-dasharray: 2 4; }
+.ld-hr-scale { position: absolute; left: -.2em; transform: translate(-100%, -50%); font-size: .72em; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ld-hr-scale-p { color: color-mix(in srgb, #5fb4ff 80%, var(--text-muted)); }
+.ld-wx-hourly .ld-hr-plot { margin-left: 2.6em; }
+.ld-hr-lbl { font-size: 1.15em; }
+.ld-hr-h { font-size: .9em; color: var(--text-primary); }
+.ld-hr-p { font-size: .8em; }
+.ld-hr-p-na, .ld-na { color: var(--text-muted) !important; font-style: italic; }
+.ld-lg-na::before { content: ""; display: inline-block; width: .7em; height: .9em; border: 1px dashed var(--text-muted); vertical-align: middle; margin-right: .4em; }
+
+/* Forecast: bigger content, rain bar next to its number, less dead space. */
+.ld-fc-col { gap: .6vh; }
+.ld-fc-part { flex: 1 1 0; justify-content: flex-start; gap: .5em; padding: 1vh .5vw; }
+.ld-fc-part .ld-fc-ico { width: min(4.2em, 7vh); height: min(4.2em, 7vh); }
+.ld-fc-part-txt { gap: .1em; }
+.ld-fc-ptemp { font-size: 1.5em; font-weight: 500; line-height: 1; font-family: var(--font-heading); }
+.ld-fc-part > .ld-fc-short { font-size: .98em; line-height: 1.2; color: var(--text-primary); }
+.ld-fc-popline { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .5em; font-size: .88em; }
+.ld-fc-popline .ld-bar { margin: 0; }
+.ld-fc-part .ld-fc-wind { font-size: .82em; color: var(--text-muted); }
+.ld-fc-units { display: block; margin-top: .35em; font-size: .78em; font-style: normal; color: var(--text-muted); }
+
+/* Emergency Watch: NWS sections (WHAT / WHERE / WHEN / IMPACTS ...). */
+.ld-alert-text { display: flex; flex-direction: column; gap: .55em; }
+.ld-alert-sec { display: grid; grid-template-columns: 7.2em minmax(0, 1fr); gap: .2em .8em; align-items: baseline; }
+.ld-alert-sec p { margin: 0; line-height: 1.35; }
+.ld-alert-h { font-size: .72em; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: var(--text-muted); text-align: right; }
+.ld-alert-sec-what .ld-alert-h, .ld-alert-sec-impacts .ld-alert-h { color: var(--text-primary); }
+.ld-alert-instr { padding-top: .45em; border-top: 1px solid var(--border-subtle); }
+.ld-alert-instr .ld-alert-h { color: var(--color-warning); }
+.ld-alert-text > .ld-alert-desc { margin: 0; }
+@media (max-width: 700px) { .ld-alert-sec { grid-template-columns: 1fr; } .ld-alert-h { text-align: left; } }
+
+/* World Watch: stronger land contrast; panels never cut a row in half. */
+.ld-land path { fill: color-mix(in srgb, var(--text-primary) 19%, var(--bg-panel)); stroke: color-mix(in srgb, var(--text-primary) 42%, transparent); }
+.ld-worldplot svg { max-height: 76vh; }
+.ld-w-grid .ld-panel .ld-list { overflow: hidden; }
+.ld-w-grid .ld-list li { min-width: 0; }
+.ld-w-grid .ld-list li b { overflow-wrap: anywhere; }
+
+/* News: secondary headlines readable across the room. */
+.ld-news-list { gap: 2vh 2.6vw; }
+.ld-news-list b { font-size: 1.32em; line-height: 1.22; }
+.ld-news-sum { margin: .25em 0 .2em; color: var(--text-muted); font-size: .95em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ld-news-list small { font-size: .85em; }
+
+/* Captain's Log: keep the stats on screen. */
+.ld-cap-head { gap: 1.8vw; }
+.ld-cap-name { font-size: 2.6em; }
+.ld-cap-grid > * { min-height: 0; overflow: hidden; }
+.ld-cap-stats .ld-stat b { font-size: 1.25em; }
+
+/* Environment: aligned card headers. */
+.ld-env-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.ld-env-id b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ld-env-val { text-align: right; line-height: 1; }
+
+/* System Health: spacing. */
+.ld-sys-grid .ld-panel { gap: .8vh; }
+.ld-fine { margin: 0; font-size: .72em; color: var(--text-muted); }
+.ld-sys-cpu-stats .ld-meter b, .ld-sys-mem .ld-meter b { font-variant-numeric: tabular-nums; }
+
+/* Settings sheet: aligned controls; checkboxes sit beside their label. */
+.ld-form { align-items: start; }
+.ld-field { grid-template-columns: minmax(0, 1fr); }
+.ld-field:has(> input[type="checkbox"]) { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: .7rem; }
+.ld-field:has(> input[type="checkbox"]) > input { grid-row: 1; grid-column: 1; margin: 0; }
+.ld-field:has(> input[type="checkbox"]) > span { grid-row: 1; grid-column: 2; }
+.ld-field:has(> input[type="checkbox"]) > small { grid-column: 2; }
+.ld-field select, .ld-field input[type="number"] { width: 100%; box-sizing: border-box; min-height: 2.6rem; }
+.ld-custom-row { min-height: 2.6rem; }
+
+@media (orientation: portrait), (max-width: 900px) {
+    .ld-clock-face { width: min(46vh, 80vw); }
+    .ld-hr-scale { font-size: .62em; }
+}
+
+/* Christmas Harbor: a wreath with a cranberry bow around the clock, a
+   string of lights across the top of the stage, gold-edged panels with a
+   cranberry crown, star-flanked titles. Snow and the harbour come from
+   styles.css. Severity colours are untouched. */
+html[data-theme="christmas"] .ld-clock-face::before {
+    content: ""; position: absolute; inset: -9% -9% -17% -9%; pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 440'%3E%3Cg stroke-width='3' stroke-linecap='round' fill='none'%3E%3Cpath d='M379 200l11 0' stroke='%232d7d5e' transform='rotate(111 379 200)'/%3E%3Cpath d='M384 211l11 0' stroke='%232d7d5e' transform='rotate(101 384 211)'/%3E%3Cpath d='M388 222l15 0' stroke='%23184a39' transform='rotate(50 388 222)'/%3E%3Cpath d='M379 231l15 0' stroke='%231f5a44' transform='rotate(59 379 231)'/%3E%3Cpath d='M380 242l14 0' stroke='%23184a39' transform='rotate(131 380 242)'/%3E%3Cpath d='M375 251l12 0' stroke='%23184a39' transform='rotate(138 375 251)'/%3E%3Cpath d='M367 260l14 0' stroke='%231f5a44' transform='rotate(96 367 260)'/%3E%3Cpath d='M370 272l13 0' stroke='%232d7d5e' transform='rotate(134 370 272)'/%3E%3Cpath d='M374 286l15 0' stroke='%232d7d5e' transform='rotate(126 374 286)'/%3E%3Cpath d='M359 290l15 0' stroke='%232d7d5e' transform='rotate(144 359 290)'/%3E%3Cpath d='M359 302l14 0' stroke='%232d7d5e' transform='rotate(148 359 302)'/%3E%3Cpath d='M349 308l16 0' stroke='%23184a39' transform='rotate(92 349 308)'/%3E%3Cpath d='M338 313l16 0' stroke='%231f5a44' transform='rotate(96 338 313)'/%3E%3Cpath d='M341 329l14 0' stroke='%231f5a44' transform='rotate(141 341 329)'/%3E%3Cpath d='M335 339l13 0' stroke='%232d7d5e' transform='rotate(105 335 339)'/%3E%3Cpath d='M319 338l15 0' stroke='%232d7d5e' transform='rotate(168 319 338)'/%3E%3Cpath d='M312 345l15 0' stroke='%23184a39' transform='rotate(113 312 345)'/%3E%3Cpath d='M307 357l14 0' stroke='%23184a39' transform='rotate(137 307 357)'/%3E%3Cpath d='M296 359l12 0' stroke='%23184a39' transform='rotate(117 296 359)'/%3E%3Cpath d='M283 358l16 0' stroke='%232d7d5e' transform='rotate(115 283 358)'/%3E%3Cpath d='M279 373l13 0' stroke='%23184a39' transform='rotate(141 279 373)'/%3E%3Cpath d='M268 375l17 0' stroke='%232d7d5e' transform='rotate(166 268 375)'/%3E%3Cpath d='M257 377l13 0' stroke='%23184a39' transform='rotate(211 257 377)'/%3E%3Cpath d='M247 380l15 0' stroke='%23184a39' transform='rotate(154 247 380)'/%3E%3Cpath d='M236 377l16 0' stroke='%23184a39' transform='rotate(132 236 377)'/%3E%3Cpath d='M228 392l12 0' stroke='%23184a39' transform='rotate(124 228 392)'/%3E%3Cpath d='M217 393l13 0' stroke='%231f5a44' transform='rotate(208 217 393)'/%3E%3Cpath d='M205 380l17 0' stroke='%231f5a44' transform='rotate(188 205 380)'/%3E%3Cpath d='M195 386l14 0' stroke='%23184a39' transform='rotate(156 195 386)'/%3E%3Cpath d='M184 386l14 0' stroke='%23184a39' transform='rotate(229 184 386)'/%3E%3Cpath d='M173 387l17 0' stroke='%23184a39' transform='rotate(193 173 387)'/%3E%3Cpath d='M162 387l13 0' stroke='%23184a39' transform='rotate(212 162 387)'/%3E%3Cpath d='M151 385l13 0' stroke='%23184a39' transform='rotate(177 151 385)'/%3E%3Cpath d='M144 374l13 0' stroke='%232d7d5e' transform='rotate(244 144 374)'/%3E%3Cpath d='M133 372l13 0' stroke='%23184a39' transform='rotate(172 133 372)'/%3E%3Cpath d='M126 363l13 0' stroke='%23184a39' transform='rotate(159 126 363)'/%3E%3Cpath d='M110 371l13 0' stroke='%23184a39' transform='rotate(216 110 371)'/%3E%3Cpath d='M107 354l15 0' stroke='%232d7d5e' transform='rotate(185 107 354)'/%3E%3Cpath d='M100 346l13 0' stroke='%23184a39' transform='rotate(183 100 346)'/%3E%3Cpath d='M81 354l11 0' stroke='%232d7d5e' transform='rotate(252 81 354)'/%3E%3Cpath d='M78 341l13 0' stroke='%23184a39' transform='rotate(260 78 341)'/%3E%3Cpath d='M71 332l12 0' stroke='%232d7d5e' transform='rotate(235 71 332)'/%3E%3Cpath d='M62 327l13 0' stroke='%23184a39' transform='rotate(220 62 327)'/%3E%3Cpath d='M55 319l16 0' stroke='%231f5a44' transform='rotate(231 55 319)'/%3E%3Cpath d='M56 305l12 0' stroke='%231f5a44' transform='rotate(256 56 305)'/%3E%3Cpath d='M38 304l12 0' stroke='%231f5a44' transform='rotate(211 38 304)'/%3E%3Cpath d='M37 292l17 0' stroke='%232d7d5e' transform='rotate(247 37 292)'/%3E%3Cpath d='M37 280l17 0' stroke='%23184a39' transform='rotate(287 37 280)'/%3E%3Cpath d='M22 275l16 0' stroke='%232d7d5e' transform='rotate(257 22 275)'/%3E%3Cpath d='M32 260l17 0' stroke='%232d7d5e' transform='rotate(283 32 260)'/%3E%3Cpath d='M19 253l15 0' stroke='%232d7d5e' transform='rotate(273 19 253)'/%3E%3Cpath d='M16 243l13 0' stroke='%231f5a44' transform='rotate(258 16 243)'/%3E%3Cpath d='M20 231l11 0' stroke='%231f5a44' transform='rotate(252 20 231)'/%3E%3Cpath d='M11 222l15 0' stroke='%231f5a44' transform='rotate(271 11 222)'/%3E%3Cpath d='M21 210l16 0' stroke='%231f5a44' transform='rotate(242 21 210)'/%3E%3Cpath d='M20 200l11 0' stroke='%232d7d5e' transform='rotate(285 20 200)'/%3E%3Cpath d='M8 189l14 0' stroke='%232d7d5e' transform='rotate(263 8 189)'/%3E%3Cpath d='M8 178l13 0' stroke='%232d7d5e' transform='rotate(264 8 178)'/%3E%3Cpath d='M8 167l15 0' stroke='%231f5a44' transform='rotate(285 8 167)'/%3E%3Cpath d='M22 159l16 0' stroke='%23184a39' transform='rotate(245 22 159)'/%3E%3Cpath d='M28 150l13 0' stroke='%231f5a44' transform='rotate(327 28 150)'/%3E%3Cpath d='M30 139l13 0' stroke='%231f5a44' transform='rotate(333 30 139)'/%3E%3Cpath d='M35 130l13 0' stroke='%23184a39' transform='rotate(298 35 130)'/%3E%3Cpath d='M32 118l15 0' stroke='%232d7d5e' transform='rotate(284 32 118)'/%3E%3Cpath d='M38 108l15 0' stroke='%232d7d5e' transform='rotate(334 38 108)'/%3E%3Cpath d='M43 99l14 0' stroke='%231f5a44' transform='rotate(309 43 99)'/%3E%3Cpath d='M49 90l16 0' stroke='%23184a39' transform='rotate(308 49 90)'/%3E%3Cpath d='M55 82l12 0' stroke='%232d7d5e' transform='rotate(317 55 82)'/%3E%3Cpath d='M68 78l12 0' stroke='%232d7d5e' transform='rotate(316 68 78)'/%3E%3Cpath d='M71 68l11 0' stroke='%231f5a44' transform='rotate(277 71 68)'/%3E%3Cpath d='M79 60l11 0' stroke='%232d7d5e' transform='rotate(305 79 60)'/%3E%3Cpath d='M82 47l14 0' stroke='%232d7d5e' transform='rotate(320 82 47)'/%3E%3Cpath d='M92 42l13 0' stroke='%231f5a44' transform='rotate(305 92 42)'/%3E%3Cpath d='M102 38l16 0' stroke='%231f5a44' transform='rotate(320 102 38)'/%3E%3Cpath d='M113 36l15 0' stroke='%231f5a44' transform='rotate(284 113 36)'/%3E%3Cpath d='M126 37l11 0' stroke='%231f5a44' transform='rotate(382 126 37)'/%3E%3Cpath d='M135 33l12 0' stroke='%231f5a44' transform='rotate(373 135 33)'/%3E%3Cpath d='M144 29l16 0' stroke='%23184a39' transform='rotate(354 144 29)'/%3E%3Cpath d='M155 28l13 0' stroke='%23184a39' transform='rotate(382 155 28)'/%3E%3Cpath d='M162 15l13 0' stroke='%23184a39' transform='rotate(362 162 15)'/%3E%3Cpath d='M175 23l12 0' stroke='%232d7d5e' transform='rotate(326 175 23)'/%3E%3Cpath d='M184 19l17 0' stroke='%231f5a44' transform='rotate(380 184 19)'/%3E%3Cpath d='M195 14l14 0' stroke='%232d7d5e' transform='rotate(336 195 14)'/%3E%3Cpath d='M205 16l16 0' stroke='%232d7d5e' transform='rotate(328 205 16)'/%3E%3Cpath d='M215 22l12 0' stroke='%23184a39' transform='rotate(333 215 22)'/%3E%3Cpath d='M227 10l16 0' stroke='%23184a39' transform='rotate(325 227 10)'/%3E%3Cpath d='M236 24l16 0' stroke='%232d7d5e' transform='rotate(354 236 24)'/%3E%3Cpath d='M248 17l15 0' stroke='%231f5a44' transform='rotate(396 248 17)'/%3E%3Cpath d='M256 28l13 0' stroke='%23184a39' transform='rotate(400 256 28)'/%3E%3Cpath d='M270 20l12 0' stroke='%232d7d5e' transform='rotate(398 270 20)'/%3E%3Cpath d='M274 37l11 0' stroke='%23184a39' transform='rotate(416 274 37)'/%3E%3Cpath d='M286 36l17 0' stroke='%231f5a44' transform='rotate(396 286 36)'/%3E%3Cpath d='M294 43l12 0' stroke='%232d7d5e' transform='rotate(366 294 43)'/%3E%3Cpath d='M300 54l15 0' stroke='%23184a39' transform='rotate(362 300 54)'/%3E%3Cpath d='M318 47l15 0' stroke='%231f5a44' transform='rotate(360 318 47)'/%3E%3Cpath d='M316 66l17 0' stroke='%232d7d5e' transform='rotate(429 316 66)'/%3E%3Cpath d='M331 65l11 0' stroke='%231f5a44' transform='rotate(392 331 65)'/%3E%3Cpath d='M336 75l12 0' stroke='%232d7d5e' transform='rotate(433 336 75)'/%3E%3Cpath d='M343 83l13 0' stroke='%23184a39' transform='rotate(460 343 83)'/%3E%3Cpath d='M357 86l16 0' stroke='%232d7d5e' transform='rotate(437 357 86)'/%3E%3Cpath d='M356 100l16 0' stroke='%23184a39' transform='rotate(411 356 100)'/%3E%3Cpath d='M362 108l14 0' stroke='%232d7d5e' transform='rotate(398 362 108)'/%3E%3Cpath d='M374 115l12 0' stroke='%231f5a44' transform='rotate(435 374 115)'/%3E%3Cpath d='M370 128l12 0' stroke='%231f5a44' transform='rotate(453 370 128)'/%3E%3Cpath d='M371 139l15 0' stroke='%231f5a44' transform='rotate(473 371 139)'/%3E%3Cpath d='M382 147l17 0' stroke='%232d7d5e' transform='rotate(388 382 147)'/%3E%3Cpath d='M373 160l17 0' stroke='%232d7d5e' transform='rotate(461 373 160)'/%3E%3Cpath d='M380 169l16 0' stroke='%231f5a44' transform='rotate(463 380 169)'/%3E%3Cpath d='M380 179l13 0' stroke='%232d7d5e' transform='rotate(447 380 179)'/%3E%3Cpath d='M377 190l16 0' stroke='%23184a39' transform='rotate(399 377 190)'/%3E%3C/g%3E%3Ccircle cx='241.4' cy='18.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='246.4' cy='21.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='238.4' cy='23.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='240.4' cy='17.7' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Ccircle cx='316.0' cy='54.6' r='4' fill='%23b3203a'/%3E%3Ccircle cx='321.0' cy='57.6' r='4' fill='%23b3203a'/%3E%3Ccircle cx='313.0' cy='59.6' r='4' fill='%23b3203a'/%3E%3Ccircle cx='315.0' cy='53.6' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Ccircle cx='367.6' cy='119.3' r='4' fill='%23b3203a'/%3E%3Ccircle cx='372.6' cy='122.3' r='4' fill='%23b3203a'/%3E%3Ccircle cx='364.6' cy='124.3' r='4' fill='%23b3203a'/%3E%3Ccircle cx='366.6' cy='118.3' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Ccircle cx='386.0' cy='200.0' r='4' fill='%23b3203a'/%3E%3Ccircle cx='391.0' cy='203.0' r='4' fill='%23b3203a'/%3E%3Ccircle cx='383.0' cy='205.0' r='4' fill='%23b3203a'/%3E%3Ccircle cx='385.0' cy='199.0' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Ccircle cx='367.6' cy='280.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='372.6' cy='283.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='364.6' cy='285.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='366.6' cy='279.7' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Ccircle cx='32.4' cy='280.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='37.4' cy='283.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='29.4' cy='285.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='31.4' cy='279.7' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Ccircle cx='14.0' cy='200.0' r='4' fill='%23b3203a'/%3E%3Ccircle cx='19.0' cy='203.0' r='4' fill='%23b3203a'/%3E%3Ccircle cx='11.0' cy='205.0' r='4' fill='%23b3203a'/%3E%3Ccircle cx='13.0' cy='199.0' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Ccircle cx='32.4' cy='119.3' r='4' fill='%23b3203a'/%3E%3Ccircle cx='37.4' cy='122.3' r='4' fill='%23b3203a'/%3E%3Ccircle cx='29.4' cy='124.3' r='4' fill='%23b3203a'/%3E%3Ccircle cx='31.4' cy='118.3' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Ccircle cx='84.0' cy='54.6' r='4' fill='%23b3203a'/%3E%3Ccircle cx='89.0' cy='57.6' r='4' fill='%23b3203a'/%3E%3Ccircle cx='81.0' cy='59.6' r='4' fill='%23b3203a'/%3E%3Ccircle cx='83.0' cy='53.6' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Ccircle cx='158.6' cy='18.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='163.6' cy='21.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='155.6' cy='23.7' r='4' fill='%23b3203a'/%3E%3Ccircle cx='157.6' cy='17.7' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3Cg transform='translate(200 386)'%3E%3Cg fill='%23b3203a'%3E%3Cpath d='M0 0 C-34 -26 -46 10 -8 8Z M0 0 C34 -26 46 10 8 8Z'/%3E%3Cpath d='M-4 6 L-20 44 L-10 38 L-6 46 Z M4 6 L20 44 L10 38 L6 46Z'/%3E%3C/g%3E%3Ccircle r='7' fill='%238e1830' stroke='%23e8c26a' stroke-width='1.5'/%3E%3C/g%3E%3C/svg%3E") no-repeat center top / 100% auto;
+}
+html[data-theme="christmas"] .ld-dial-track { stroke: color-mix(in srgb, var(--accent) 45%, transparent); }
+html[data-theme="christmas"] .ld-dial-sec { stroke: #f4d68f; filter: drop-shadow(0 0 4px rgba(244, 214, 143, .8)); }
+html[data-theme="christmas"] .ld-clock-time { font-family: var(--font-heading); font-weight: 400; text-shadow: 0 0 .4em rgba(232, 194, 106, .35); }
+html[data-theme="christmas"] .ld-clock-secs { color: #f4d68f; }
+html[data-theme="christmas"] .ld-stage::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 18px; pointer-events: none; z-index: 2;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='18' viewBox='0 0 96 18'%3E%3Cpath d='M0 3 Q12 7 24 3 T48 3 T72 3 T96 3' fill='none' stroke='%234b5a52' stroke-width='1.2'/%3E%3Cg transform='translate(12 9)'%3E%3Cpath d='M0 -6v3' stroke='%234b5a52' stroke-width='1.4'/%3E%3Cellipse cy='2' rx='3.2' ry='4.6' fill='%23e8c26a'/%3E%3Cellipse cy='2' rx='6' ry='7' fill='%23e8c26a' fill-opacity='.18'/%3E%3C/g%3E%3Cg transform='translate(36 9)'%3E%3Cpath d='M0 -6v3' stroke='%234b5a52' stroke-width='1.4'/%3E%3Cellipse cy='2' rx='3.2' ry='4.6' fill='%23b3203a'/%3E%3Cellipse cy='2' rx='6' ry='7' fill='%23b3203a' fill-opacity='.18'/%3E%3C/g%3E%3Cg transform='translate(60 9)'%3E%3Cpath d='M0 -6v3' stroke='%234b5a52' stroke-width='1.4'/%3E%3Cellipse cy='2' rx='3.2' ry='4.6' fill='%237fd1a0'/%3E%3Cellipse cy='2' rx='6' ry='7' fill='%237fd1a0' fill-opacity='.18'/%3E%3C/g%3E%3Cg transform='translate(84 9)'%3E%3Cpath d='M0 -6v3' stroke='%234b5a52' stroke-width='1.4'/%3E%3Cellipse cy='2' rx='3.2' ry='4.6' fill='%23fff1c4'/%3E%3Cellipse cy='2' rx='6' ry='7' fill='%23fff1c4' fill-opacity='.18'/%3E%3C/g%3E%3C/svg%3E") repeat-x 0 0 / 96px 18px;
+    animation: christmas-twinkle 3.6s ease-in-out infinite alternate;
+}
+html[data-theme="christmas"] .ld-panel, html[data-theme="christmas"] .ld-fc-col {
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border-subtle));
+    box-shadow: inset 0 3px 0 #b3203a, 0 0 1.6em rgba(232, 194, 106, .06);
+}
+html[data-theme="christmas"] .ld-heading-title::before, html[data-theme="christmas"] .ld-heading-title::after { content: " \2726 "; color: var(--accent); }
+html[data-theme="christmas"] .ld-wx-temp { text-shadow: 0 0 .35em rgba(232, 194, 106, .3); }
+html[data-theme="christmas"] .ld-land path { fill: color-mix(in srgb, #2d7d5e 30%, var(--bg-panel)); }
+html[data-theme="christmas"] .ld-rg-land { fill: color-mix(in srgb, #2d7d5e 26%, var(--bg-panel)); }
+html[data-motion="off"][data-theme="christmas"] .ld-stage::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { html[data-theme="christmas"] .ld-stage::after { animation: none; } }
+html[data-theme="christmas"] .ld-clock-face { width: min(46vh, 70vw); margin: 2vh 0 9vh; }
