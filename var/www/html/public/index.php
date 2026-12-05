@@ -7,13 +7,15 @@ declare(strict_types=1);
 // server-rendered indicator - see includes/home_power.php.
 if (($_GET['fetch'] ?? null) === 'power') {
     require_once __DIR__ . '/../includes/home_power.php';
-    $powerView = piratebox_get_home_power_view();
+    $powerBundle = piratebox_get_home_power_bundle();
+    $powerView = $powerBundle['view'];
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     echo json_encode([
         'state' => $powerView['state'],
         'tone' => $powerView['tone'],
         'html' => piratebox_home_power_inner_html($powerView),
+        'panel' => $powerBundle['panel'],
     ]);
     exit;
 }
@@ -31,7 +33,8 @@ require_once __DIR__ . '/../includes/display_entry.php';
 
 $piratebox_mode = piratebox_get_mode();
 $connStats = piratebox_get_connection_stats();
-$powerView = piratebox_get_home_power_view();
+$powerBundle = piratebox_get_home_power_bundle();
+$powerView = $powerBundle['view'];
 // FieldSync chip (2026-12-04 PM): compact state + count of official alerts in effect.
 $fsHome = piratebox_fs_load();
 $fsSummary = piratebox_fs_summary($fsHome);
@@ -100,7 +103,7 @@ $freeBytes = @disk_free_space($UPLOAD_DIR);
 $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2);
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?php require_once __DIR__ . '/../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">
@@ -126,7 +129,12 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
         <?php endif; ?>
         <?= piratebox_render_home_clock(piratebox_get_home_clock_view()) ?>
         <span class="visually-hidden" id="power-status-announce" aria-live="polite"></span>
-        <a class="power-status power-tone-<?= htmlspecialchars($powerView['tone']) ?>" id="power-status" href="/utility/status/" data-power-state="<?= htmlspecialchars($powerView['state']) ?>" title="Power status - the battery percentage is an estimate. Details on the Stats page."><?= piratebox_home_power_inner_html($powerView) ?></a>
+        <!-- Battery panel (2026-12-05): a <details> disclosure like the
+             clock - opens without JavaScript too, and links to Stats. -->
+        <details class="home-clock home-power" id="power-details">
+            <summary aria-label="Power status. Show battery details."><span class="power-status power-tone-<?= htmlspecialchars($powerView['tone']) ?>" id="power-status" data-power-state="<?= htmlspecialchars($powerView['state']) ?>" title="Power status - the battery percentage is an estimate. Select for battery details."><?= piratebox_home_power_inner_html($powerView) ?></span></summary>
+            <?= $powerBundle['panel'] ?>
+        </details>
         <a class="fs-status fs-tone-<?= htmlspecialchars($fsActive ? 'alert' : $fsSummary['tone']) ?>" id="fs-status" href="/situation/" data-fs-state="<?= htmlspecialchars($fsSummary['state']) ?>" title="Situation Room - <?= htmlspecialchars($fsSummary['detail'] . ($fsStateActive ? " · $fsStateActive other alert" . ($fsStateActive === 1 ? '' : 's') . ' elsewhere in the state' : '')) ?>">
             <span class="fs-status-icon" aria-hidden="true"><?= $fsActive ? '&#9888;' : '&#128225;' ?></span>
             <span class="fs-status-text"><?= $fsActive ? htmlspecialchars($fsActive . ' alert' . ($fsActive === 1 ? '' : 's') . ' for this area') : htmlspecialchars($fsSummary['text']) ?></span>

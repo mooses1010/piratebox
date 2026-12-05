@@ -20,7 +20,7 @@ $uptimeSeconds = piratebox_get_uptime_seconds();
 $libraryLinksHtml = piratebox_render_library_links_html(piratebox_get_library_entries_for_page('/utility/fieldtools/time/'));
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?php require_once __DIR__ . '/../../../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">

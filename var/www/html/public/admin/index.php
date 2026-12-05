@@ -348,7 +348,7 @@ $connStats = piratebox_get_connection_stats();
 // copy instead of a second one living only here.
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?php require_once __DIR__ . '/../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">

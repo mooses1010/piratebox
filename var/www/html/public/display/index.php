@@ -66,7 +66,7 @@ $css = @filemtime(__DIR__ . '/../assets/styles.css') ?: 1;
 header('X-Content-Type-Options: nosniff');
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"<?php require_once __DIR__ . '/../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">
@@ -85,6 +85,8 @@ header('X-Content-Type-Options: nosniff');
                 var q = new URLSearchParams(location.search).get('theme');
                 var s = JSON.parse(localStorage.getItem('piratebox_display_v1') || '{}');
                 t = (q && THEMES.indexOf(q) !== -1) ? q : (s.theme && THEMES.indexOf(s.theme) !== -1 ? s.theme : localStorage.getItem('piratebox_theme'));
+                // Seasonal default (includes/season.php) only when nothing is chosen.
+                if (!t || THEMES.indexOf(t) === -1) t = d.getAttribute('data-season-theme');
                 if (localStorage.getItem('piratebox_motion') === 'off') d.setAttribute('data-motion', 'off');
             } catch (e) { }
             if (t && t !== 'default' && THEMES.indexOf(t) !== -1) d.setAttribute('data-theme', t);

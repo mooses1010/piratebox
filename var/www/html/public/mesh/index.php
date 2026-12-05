@@ -56,7 +56,7 @@ $tok = $h($_SESSION['mesh_csrf']);
 $maxBytes = min($pol['limits']['max_text_bytes'], (int) (($caps['max_text_bytes'] ?? 0) ?: 200));
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"<?php require_once __DIR__ . '/../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">

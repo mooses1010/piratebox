@@ -45,7 +45,7 @@ if ($m !== null) {
 $viewUrl = static fn(array $o) => PIRATEBOX_MAPLIB_WEB . '/view.php?id=' . rawurlencode((string) $o['id']);
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?php require_once __DIR__ . '/../../../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">

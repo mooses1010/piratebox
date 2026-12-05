@@ -214,6 +214,47 @@ foreach (['.home-status-line', '.power-status', '.power-tone-warn', '.power-tone
 }
 hp_assert('css: theme variables only (no hex in indicator block)', !preg_match('/#[0-9a-f]{3,6}/i', substr($css, strpos($css, '.home-status-line {'), strpos($css, '.visually-hidden {') - strpos($css, '.home-status-line {'))));
 
+// ---- Battery panel (2026-12-05) ----
+function hp_panel(?array $block, bool $fresh = true, int $now = NOW): string
+{
+    $ups = piratebox_parse_ups_block($fresh ? $block : null, $fresh);
+    $html = piratebox_home_power_panel_html(piratebox_home_power_view($ups, $fresh, $now), $ups, $now);
+    return trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($html))));
+}
+$auto = static fn(array $a) => ['autoshutdown' => array_merge(['mode' => 'enabled', 'state' => 'monitoring', 'dry_run' => false, 'threshold_v' => 3.4, 'floor_v' => 3.25], $a)];
+$prov = ['calibration' => ['shunt_ohms' => 0.01, 'provisional' => true]];
+$p = hp_panel(hp_block());
+hp_assert('panel: unverified calibration hides current/power', str_contains($p, 'Not shown - current sensor calibration unverified') && !str_contains($p, '0.84 A'), $p);
+hp_assert('panel: voltage measured', str_contains($p, '3.91 V (measured)'), $p);
+hp_assert('panel: percent labelled estimate', str_contains($p, '~76%') && str_contains($p, 'estimated from battery voltage'), $p);
+hp_assert('panel: no runtime without a published range', str_contains($p, 'Not estimated yet'), $p);
+hp_assert('panel: battery temperature honest', str_contains($p, 'Not measured - no battery sensor fitted yet'));
+hp_assert('panel: links to Stats', str_contains(piratebox_home_power_panel_html(hp_view(hp_block()), piratebox_parse_ups_block(hp_block(), true), NOW), 'href="/utility/status/"'));
+$p = hp_panel(hp_block($prov + ['estimated' => ['runtime_range_hours' => [2.5, 4.0]]] + $auto([])));
+hp_assert('panel: provisional current/power labelled', str_contains($p, '0.84 A from battery · 3.3 W (calculated, provisional calibration)'), $p);
+hp_assert('panel: runtime range when published', str_contains($p, 'about 2.5–4 h to safe shutdown (estimate'), $p);
+hp_assert('panel: autoshutdown enabled + threshold', str_contains($p, 'will power off cleanly (at 3.40 V)'), $p);
+$p = hp_panel(hp_block($prov + ['inferred' => ['flow' => 'charging'], 'derived' => ['battery_current_a' => 0.98, 'battery_power_w' => 3.6]] + $auto(['state' => 'armed'])));
+hp_assert('panel: charging direction', str_contains($p, '0.98 A into battery') && str_contains($p, 'External power, battery charging (inferred)'), $p);
+hp_assert('panel: no runtime on external power', str_contains($p, 'Not applicable on external power'), $p);
+$p = hp_panel(hp_block($auto(['mode' => 'dry-run', 'dry_run' => true])));
+hp_assert('panel: dry run said plainly', str_contains($p, 'dry run - would not power off'), $p);
+$p = hp_panel(hp_block(['alert' => ['level' => 'critical'], 'measured' => ['battery_voltage_v' => 3.28]]));
+hp_assert('panel: critical warning', str_contains($p, 'Battery critically low. Connect external power now.'), $p);
+$p = hp_panel(hp_block(), false);
+hp_assert('panel: stale status shows no values', !str_contains($p, ' V (measured)') && !str_contains($p, '~76%') && str_contains($p, 'No battery values are shown'), $p);
+$p = hp_panel(hp_block(['read_at' => NOW - 1000]));
+hp_assert('panel: old reading shows no values', !str_contains($p, '3.91 V'), $p);
+$p = hp_panel(hp_block(['problems' => ['voltage_out_of_range']]));
+hp_assert('panel: implausible reading shows no values', !str_contains($p, '3.91 V'), $p);
+$hostile = hp_block(['autoshutdown' => ['mode' => 'enabled', 'state' => 'armed', 'note' => '<script>x</script>']]);
+hp_assert('panel: no raw markup from status', !str_contains(piratebox_home_power_panel_html(hp_view($hostile), piratebox_parse_ups_block($hostile, true), NOW), '<script>'));
+hp_assert('index: indicator inside a details disclosure', (bool) preg_match('#<details class="home-clock home-power" id="power-details">\s*<summary[^>]*><span class="power-status#', $index));
+hp_assert('index: panel rendered server-side (works without JS)', str_contains($index, "<?= \$powerBundle['panel'] ?>"));
+hp_assert('fetch=power returns the panel', str_contains($index, "'panel' => \$powerBundle['panel']"));
+hp_assert('js: Escape + outside tap close the panel', str_contains($js, "powerDetails.open = false") && str_contains($js, "!powerDetails.contains(ev.target)"));
+hp_assert('js: unreachable clears panel values', str_contains($js, 'no battery values are shown'));
+
 if ($failures !== []) {
     fwrite(STDERR, "FAIL:\n  " . implode("\n  ", $failures) . "\n");
     echo "Home power tests: $passCount passed, " . count($failures) . " failed.\n";

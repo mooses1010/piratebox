@@ -28,11 +28,29 @@ var PIRATEBOX_THEMES = [
 var PIRATEBOX_MOTION_KEY = 'piratebox_motion';
 var PIRATEBOX_THEME_KEY = 'piratebox_theme';
 
+// Seasonal default (2026-12-05): the server stamps <html
+// data-season-theme="christmas"> in December (PirateBox's own clock and
+// local zone - includes/season.php). It applies only when this browser
+// has no saved choice; any explicit choice, "Default" included, wins.
+function piratebox_effective_theme() {
+    var saved = null;
+    try {
+        saved = localStorage.getItem(PIRATEBOX_THEME_KEY);
+    } catch (e) {
+        saved = null;
+    }
+    if (saved && PIRATEBOX_THEMES.indexOf(saved) !== -1) {
+        return saved;
+    }
+    var seasonal = document.documentElement.getAttribute('data-season-theme');
+    return (seasonal && PIRATEBOX_THEMES.indexOf(seasonal) !== -1) ? seasonal : 'default';
+}
+
 (function () {
     try {
-        var saved = localStorage.getItem(PIRATEBOX_THEME_KEY);
-        if (saved && PIRATEBOX_THEMES.indexOf(saved) !== -1 && saved !== 'default') {
-            document.documentElement.setAttribute('data-theme', saved);
+        var t = piratebox_effective_theme();
+        if (t !== 'default') {
+            document.documentElement.setAttribute('data-theme', t);
         }
     } catch (e) {
         // Fall back to the default theme silently - never break the page
@@ -56,16 +74,9 @@ document.addEventListener('DOMContentLoaded', function () {
     // reload needed - the CSS custom properties re-cascade instantly.
     var themeSelect = document.getElementById('themeSelect');
     if (themeSelect) {
-        var current = 'default';
-        try {
-            var savedTheme = localStorage.getItem(PIRATEBOX_THEME_KEY);
-            if (savedTheme && PIRATEBOX_THEMES.indexOf(savedTheme) !== -1) {
-                current = savedTheme;
-            }
-        } catch (e) {
-            // Storage unavailable - leave the switcher on "default",
-            // matching the appearance actually being shown.
-        }
+        // Show what is actually applied (saved choice, else the seasonal
+        // default, else "default").
+        var current = piratebox_effective_theme();
         themeSelect.value = current;
 
         themeSelect.addEventListener('change', function () {
@@ -728,6 +739,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (typeof data.html !== 'string' || typeof data.tone !== 'string') throw new Error('bad payload');
                 powerFailures = 0;
                 setPower(data.tone, data.state || '', data.html);
+                // Battery panel: replace only while closed or when it
+                // changed, so an open panel does not lose keyboard focus.
+                const panel = document.getElementById('power-panel');
+                if (panel && typeof data.panel === 'string' && panel.outerHTML !== data.panel) {
+                    const focusInside = panel.contains(document.activeElement);
+                    if (!focusInside) panel.outerHTML = data.panel;
+                }
             } catch (e) {
                 powerFailures++;
                 if (powerFailures >= 2) {
@@ -735,6 +753,14 @@ document.addEventListener('DOMContentLoaded', function () {
                     setPower('muted', 'unreachable',
                         '<span class="power-status-text"><span class="power-status-primary">Power status unavailable</span>' +
                         ' <span aria-hidden="true">&middot;</span> Not updating</span>');
+                    // Never leave old battery values on show in the panel.
+                    const panel = document.getElementById('power-panel');
+                    if (panel && !panel.dataset.unreachable) {
+                        panel.dataset.unreachable = '1';
+                        panel.innerHTML = '<p class="power-panel-title">Battery</p>' +
+                            '<p class="power-panel-warn power-panel-warn-muted">PirateBox is not answering, so no battery values are shown.</p>' +
+                            '<p class="home-clock-more"><a href="/utility/status/">All system stats &rarr;</a></p>';
+                    }
                 }
             }
         };
@@ -748,6 +774,22 @@ document.addEventListener('DOMContentLoaded', function () {
             if (document.hidden) { stopPower(); } else { refreshPower(); startPower(); }
         });
         if (!document.hidden) startPower();
+
+        // Battery panel open/close: Escape returns focus, a tap outside
+        // closes it, opening refreshes it at once (same as the clock).
+        const powerDetails = document.getElementById('power-details');
+        if (powerDetails) {
+            powerDetails.addEventListener('toggle', () => { if (powerDetails.open) refreshPower(); });
+            powerDetails.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Escape' && powerDetails.open) {
+                    powerDetails.open = false;
+                    powerDetails.querySelector('summary').focus();
+                }
+            });
+            document.addEventListener('click', (ev) => {
+                if (powerDetails.open && !powerDetails.contains(ev.target)) powerDetails.open = false;
+            });
+        }
     }
 
     // Radio Reference search/filter (utility/radio/index.php) - progressive

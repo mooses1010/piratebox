@@ -91,7 +91,7 @@ function ref_source_line(array $sources, ?string $sourceId, ?string $secondaryId
 }
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?php require_once __DIR__ . '/../../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">

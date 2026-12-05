@@ -205,3 +205,23 @@ Static art only - no new animation. Height `min(200px, 24vh)` at 0.75
 opacity so it stays behind content; in Emergency Mode (homepage
 `.hero-emergency` or Live Display `.ld-emergency`) the snowfall and light
 twinkle stop.
+
+## Seasonal default: Christmas Harbor every December (2026-12-05)
+
+- **When:** December 1 00:00 to January 1 00:00, local time, every year,
+  with no operator step. Outside December the normal default returns.
+- **Whose clock:** PirateBox's own (RTC/NTP), in the configured zone
+  (`piratebox_get_device_timezone()`, DST through IANA rules), never the
+  visitor's device. A clock before 2026 (e.g. an RTC reset to 1970) gives
+  no seasonal default at all.
+- **How:** `includes/season.php` stamps `data-season-theme="christmas"`
+  on every page's `<html>` (all 49 pages; a test fails if one is missed).
+  The pre-paint script applies it only when this browser has **no saved
+  theme**; any explicit choice, including "PirateBox / Default", wins and
+  is never overwritten (nothing is written to storage by the season).
+  Live Display: URL theme, then its own per-device theme, then the site
+  theme, then the seasonal default.
+- **Emergency Mode:** unchanged - its warning styling overrides every
+  theme (`html[data-theme] .hero-emergency ...`), so it applies to the
+  seasonal theme the same way.
+- Adding another season is one line in `PIRATEBOX_SEASONAL_THEMES`.

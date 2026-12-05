@@ -131,7 +131,7 @@ ob_start();
 $alertsHtml = ob_get_clean();
 ?>
 <!DOCTYPE html>
-<html lang="<?= $h(piratebox_get_locale()) ?>">
+<html lang="<?= $h(piratebox_get_locale()) ?>"<?php require_once __DIR__ . '/../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
 
 <head>
     <meta charset="utf-8">
