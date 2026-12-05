@@ -100,7 +100,8 @@
     function tz() { return (data && data.clock && data.clock.tz) || undefined; }
     function fmtTime(ts, opts) {
         if (!ts) return '—';
-        var o = { hour: 'numeric', minute: '2-digit', hour12: !S.clock24, timeZone: tz() };
+        var o = { hour: 'numeric', minute: '2-digit', timeZone: tz() };
+        if (S.clock24) o.hourCycle = 'h23'; else o.hour12 = true;
         for (var k in (opts || {})) o[k] = opts[k];
         try { return new Intl.DateTimeFormat(undefined, o).format(new Date(ts * 1000)); }
         catch (e) { o.timeZone = undefined; return new Intl.DateTimeFormat(undefined, o).format(new Date(ts * 1000)); }
@@ -281,7 +282,11 @@
         }
         function tick() {
             var t = now();
-            var p = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: !S.clock24, timeZone: tz() }).formatToParts(new Date(t * 1000));
+            var fo = { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: tz() };
+            if (S.clock24) fo.hourCycle = 'h23'; else fo.hour12 = true;
+            var p;
+            try { p = new Intl.DateTimeFormat(undefined, fo).formatToParts(new Date(t * 1000)); }
+            catch (e) { delete fo.timeZone; p = new Intl.DateTimeFormat(undefined, fo).formatToParts(new Date(t * 1000)); }
             var hh = '', mm = '', ss = '', ap = '';
             p.forEach(function (x) { if (x.type === 'hour') hh = x.value; if (x.type === 'minute') mm = x.value; if (x.type === 'second') ss = x.value; if (x.type === 'dayPeriod') ap = x.value; });
             time.textContent = hh + ':' + mm;
@@ -376,7 +381,7 @@
         var row = el('div', 'ld-fc-row');
         var allT = [];
         cols.forEach(function (c) { [c.day, c.night].forEach(function (p) { if (p && p.temp !== null) allT.push(tempF(p.temp, p.unit)); }); });
-        var lo = Math.min.apply(null, allT), hi = Math.max.apply(null, allT);
+        var lo = allT.length ? Math.min.apply(null, allT) : 0, hi = allT.length ? Math.max.apply(null, allT) : 1;
         cols.slice(0, 7).forEach(function (c, i) {
             var p = c.day || c.night;
             var col = el('div', 'ld-fc-col' + (i === 0 ? ' ld-fc-first' : ''));

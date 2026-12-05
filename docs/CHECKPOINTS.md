@@ -1987,3 +1987,13 @@ excludes (nothing tracked there, so safe meanwhile).
   earlier); 3 isolated INA219 no-ACKs (one at charger reconnect). No
   service/USB/ESP32 disruption; temps flat; autoshutdown dry-run only.
 - Details: docs/POWER-UPS-DESIGN.md §10e. Recorder: tools/battery_test_logger.py.
+
+## 2026-12-04 ~17:25 Live Display deployed
+
+- `/display/` (12 screens, 7 profiles), Utility card, Situation Room link.
+  tools/test_live_display.php 48/48; regression 0 failing; HTTP smoke OK;
+  live payload privacy scan clean. Visual browser check pending (operator).
+- Still deferred and unchanged: mesh radio receive-only test
+  (FIELD-VALIDATION-PLAN §2), UPS shunt/calibration check, undervoltage
+  investigation, auto-shutdown activation (dry-run), field firewall
+  supervised test, cell temperature probe, RTC oscillator-stop check.

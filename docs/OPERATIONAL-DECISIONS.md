@@ -6,6 +6,22 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Live Display (2026-12-04 evening)
+
+A fullscreen rotating public display at `/display/` (LIVE-DISPLAY-DESIGN.md).
+Decisions worth not undoing:
+- *One consolidated, allow-listed payload with a shared 10 s file cache*,
+  not per-screen endpoints and not a daemon: viewers multiply cheaply and
+  nothing new runs when nobody is watching.
+- *Allow-list, never pass-through.* New fields reach viewers only by being
+  added explicitly in `includes/live_display.php` and covered by its test.
+- *Battery current and runtime are not shown* until the shunt question is
+  settled; only voltage and the labelled voltage estimate.
+- *Read-only by construction*: no POST, no hardware/radio control, text via
+  textContent only.
+- *Interrupts once per item per device (6 h memory)* so an unchanged alert
+  doesn't hijack the screen repeatedly.
+
 ## FieldSync, Situation Room and Mesh Communications foundations (2026-12-04 PM)
 
 **What shipped (web deployed; both services need the operator's sudo install):**
