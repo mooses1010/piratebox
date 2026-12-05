@@ -1976,3 +1976,14 @@ excludes (nothing tracked there, so safe meanwhile).
   sample. Log: ~/piratebox-field-tests/replug-20261204-162304.log.
 - Physical test 1 (Ethernet offline/recovery + home trust) is complete.
   Next: FIELD-VALIDATION-PLAN §2 (mesh radio, receive only).
+
+## 2026-12-04 16:42-16:53 first supervised battery run (10 min, normal load) - PASS with findings
+
+- 4.177 V charging -> 4.008 V on unplug -> 3.996 V after 10 min. Raw
+  shunt +13.5 mV: 1.08 W at 0.05 Ω vs 5.39 W at 0.01 Ω; all evidence
+  points to 0.01 Ω (calibration unchanged; load-tester check still owed).
+  Sign convention behaved as predicted.
+- 7 brief Pi undervoltage events on battery (8 in 27 min on external
+  earlier); 3 isolated INA219 no-ACKs (one at charger reconnect). No
+  service/USB/ESP32 disruption; temps flat; autoshutdown dry-run only.
+- Details: docs/POWER-UPS-DESIGN.md §10e. Recorder: tools/battery_test_logger.py.

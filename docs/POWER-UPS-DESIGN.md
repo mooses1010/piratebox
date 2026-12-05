@@ -270,12 +270,20 @@ From Samsung SDI's own spec sheet (INR21700-53G1, version 1.2):
 | Operating temp (cell surface) | Charge 0-50 °C; discharge -30 to 60 °C |
 | Charge derating | <0 °C not permitted; 0-5 °C 0.15C/4.00V; 5-10 °C 0.20C/4.05V; 10-20 °C 0.25C/4.10V; 20-40 °C 0.33C/4.15V; 40-50 °C 0.33C/4.125V; >50 °C not permitted |
 | Weight | 70.5 g ± 1.5 g |
+| Max continuous discharge | 10.6 A per cell (2C) - operator-supplied 2026-12-04; matches retailer listings (nkon.nl, imrbatteries.com), not re-checked against the Samsung PDF |
+| Cell chemistry / protection | Li-ion, **unprotected** cells - protection comes only from the UPS HAT circuitry, whose cutoff behaviour is unverified (§8) |
+
+Operator re-confirmed these values 2026-12-04 (5300 mAh, 3.63 V, 4.20 V,
+2.50 V, 10.6 A). They are **cell** limits, not the HAT's operating limits.
+PirateBox's own thresholds stay well above the cell cutoff and are
+unchanged: 3.50 V low warning / supervised-test stop, 3.40 V automatic
+safe-shutdown threshold (dry-run), 3.30 V critical warning.
 
 The earlier, non-"G1" 53G spec gives **0-45 °C** for charging; this
 project uses the stricter 0-45 °C until the exact variant is confirmed
 from the cell wrapper.
 
-**Pack (2P):** ~10.6 Ah, ~38.5 Wh nominal. Rough expectation at a 3-4W
+**Pack (2P):** 10,600 mAh, 38.48 Wh nominal (2 x 5.3 Ah x 3.63 V). Rough expectation at a 3-4W
 system draw: on the order of 8-10 hours - **a planning figure, not a
 measurement**, and not displayed anywhere until §8's calibration check.
 
@@ -665,6 +673,67 @@ python3 ~/piratebox/tools/monitor_power_stability.py --samples 450 --out ~/run-<
    all four §8 prerequisites, including an operator decision on the
    undocumented MCU auto-restore write and a new narrow sudoers grant.
    Nothing to run until then; listed here only so the order is clear.
+
+### 10e. First supervised battery run (2026-12-04 16:42:22-16:53:23)
+
+Normal load (AP up, 1 phone associated, Ethernet connected, no stress,
+no syncs). Recorder `tools/battery_test_logger.py` (read-only INA219
+reads every 2 s); log `~/piratebox-field-tests/battery-20261204-164109.log`.
+
+| | Value |
+|---|---|
+| Charging voltage before unplug | 4.177 V (max 4.180) at shunt -6.0 to -7.0 mV |
+| First sample on battery (16:42:23) | 4.008 V - sag 0.17 V |
+| Stabilised (1-2 min) | 4.008 V median |
+| 5 min / 9-10 min | 4.000 V / 3.996 V (lowest single sample 3.964 V on a load spike) |
+| Discharge trend | ~0.002 V/min over 10 min at ~4.0 V (flat part of the curve) |
+| Raw shunt on battery | +13.48 mV mean (12.2-19.4) - **sign as expected: positive raw shunt, negative derived current** |
+| Current / power if 0.05 Ω (configured) | 0.270 A -> **1.08 W** |
+| Current / power if 0.01 Ω (vendor demo) | 1.348 A -> **5.39 W** |
+| Voltage-based % shown | 98 % (charging) -> 84 % on unplug -> 80 % after 10 min |
+| Temperatures | SoC 44.5 -> 45.1 °C; DS18B20 enclosure probes 25.4-26.6 °C, all within ±0.2 °C; ESP32 internal 38.5 -> 36.5 °C |
+
+**Shunt evidence (not a verification):** 1.08 W is below what a Pi 3 B+
+alone draws at idle, before the ALFA AP, Ethernet, ESP32, OLED and boost
+losses; 5.4 W fits that load. The unplug sag gives the same answer: a
+0.17 V step over a current swing of 1.98 A (0.01 Ω) is ~0.09 Ω of pack +
+HAT path resistance, plausible; over 0.40 A (0.05 Ω) it would be 0.43 Ω,
+implausible for a 2P 21700 pack. Together with the 2026-12-04 charge
+integration (1.07 Ah at 0.05 Ω could not raise 3.60 V to 4.14 V), the
+evidence consistently says **0.01 Ω**. Per §10d this is still a
+plausibility argument; the constant-current load-tester step remains the
+defensible check before `SHUNT_OHMS` / `*_VERIFIED` change (operator
+decision; calibration untouched). The sign convention behaved as
+predicted.
+
+**Stability:** all 10 core services up, 7 USB devices constant, ESP32
+connected and fresh throughout, memory >= 336 MB available, swap
+unchanged. Autoshutdown stayed dry-run (`armed` -> `monitoring` on
+battery, `low_now` 0, never pending).
+
+**Findings:**
+1. **Undervoltage on the Pi's 5 V input while on battery:** 7 kernel
+   events in 10 min (16:43:22, 16:46:23, 16:46:42, 16:47:26, 16:47:48,
+   16:49:43, 16:50:58), 4-6 s each, current bits always cleared. On
+   external power earlier the same day: 8 events in 27 min (15:49-16:16).
+   Battery voltage was steady at ~4.0 V, so this is the HAT's 5 V output
+   / pogo-pin path sagging under load steps, not the cells. No service,
+   USB or ESP32 disruption. Continues POWER-INTEGRITY-DIAGNOSIS.md.
+2. **I2C read failures:** one recorder read (16:49:31) and two status
+   polls (~16:49:31 and ~16:53:23, the moment the charger was
+   reconnected) got EIO/no-ACK from the INA219. Each status failure shows
+   on the homepage as "Power status unavailable · Battery monitor not
+   responding" for one 30 s poll, then recovers - a likely explanation
+   for the operator's earlier "Power status unavailable" sighting (the
+   "Not updating" variant means the page's own fetch failed instead).
+3. Homepage switched to "Running on battery ~84%" within 17 s of unplug
+   and back to "External power · Battery charging" within ~36 s of
+   replug (one failed poll in between). OLED showed "on battery"
+   (operator).
+
+**Rough runtime (not displayed, not verified):** if 0.01 Ω is right,
+~5.4 W from a 38.5 Wh pack is ~6-7 h to the 3.40 V threshold at this
+load, not the 8-10 h planning figure in §6.
 
 ## 11. Future improvements (not started)
 
