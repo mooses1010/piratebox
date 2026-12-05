@@ -54,6 +54,12 @@ DEFAULT_RUN_DIR = "/run/piratebox-fieldsync"
 DEFAULTS = {
     "version": 1,
     "uplink_interface": "eth0",
+    # Optional SECONDARY uplink (2026-12-05, WIRELESS-UPLINK-DESIGN.md §2):
+    # e.g. "wlan0" once the operator has enabled the Wi-Fi uplink. None =
+    # Ethernet only (unchanged behaviour). Used only while the primary has
+    # no internet; never trusted (the trust file and the field firewall
+    # stay about the primary/eth0 alone).
+    "wifi_uplink_interface": None,
     "auto_sync": True,
     # Field networks are untrusted for *inbound* access, but outbound HTTPS
     # to the configured providers is the whole point of plugging in.
@@ -147,9 +153,11 @@ def load_config(path):
     cfg = json.loads(json.dumps(DEFAULTS))
     user = load_json(path, {}) if path else {}
     if isinstance(user, dict):
-        for k in ("uplink_interface",):
+        for k in ("uplink_interface", "wifi_uplink_interface"):
             if isinstance(user.get(k), str) and user[k].replace("-", "").isalnum() and len(user[k]) <= 15:
                 cfg[k] = user[k]
+        if cfg["wifi_uplink_interface"] == cfg["uplink_interface"]:
+            cfg["wifi_uplink_interface"] = None
         for k in ("auto_sync", "auto_sync_untrusted", "bulk_enabled"):
             if isinstance(user.get(k), bool):
                 cfg[k] = user[k]
@@ -202,6 +210,7 @@ class Engine:
         self._cfg_mtime = self._mtime(config_path)
         self.state = self._load_state()
         self.uplink = {"state": "no_link", "carrier": False, "checked_at": None}
+        self.uplink2 = None   # secondary (Wi-Fi) probe result, only when configured
         self.session = None
         self.phase = "starting"
         self.started_at = now()
@@ -371,7 +380,41 @@ class Engine:
         self.state["clock"] = {"skew_s": skew, "checked_at": int(server), "source": "verified HTTPS Date header"}
 
     def carrier_ok(self):
-        return bool(net.carrier(self.iface))
+        return bool(net.carrier(self.active_iface()))
+
+    # -- primary / secondary selection (2026-12-05)
+    def active_uplink(self):
+        """The uplink sessions use: the primary when it has internet (or no
+        secondary is configured/usable), else the secondary if it has."""
+        u2 = self.uplink2
+        if self.uplink.get("state") != "internet" and u2 and u2.get("state") == "internet" \
+                and self.cfg.get("wifi_uplink_interface"):
+            return u2
+        return self.uplink
+
+    def active_iface(self):
+        return self.active_uplink().get("interface") or self.iface
+
+    def probe_secondary(self, state, now):
+        w = self.cfg.get("wifi_uplink_interface")
+        if not w or w == self.iface:
+            self.uplink2 = None
+            return
+        if self.uplink.get("state") == "internet":
+            return   # primary is fine; leave the radio alone
+        if not net.carrier(w):
+            self.uplink2 = {"state": "no_link", "carrier": False, "interface": w, "checked_at": now}
+            return
+        if now >= state.get("next_probe2", 0):
+            # Never trusted: Wi-Fi networks get no inbound access (§4).
+            res = self.probe_fn(w, trusted={}, salt=self.state["salt"], deep=True)
+            res["trusted"], res["trust_label"] = False, None
+            res.pop("_fingerprint_private", None)
+            res["interface"] = w
+            if self.uplink2 is None or self.uplink2.get("state") != res.get("state"):
+                self.log(f"secondary uplink {w}: {res.get('state')}")
+            self.uplink2 = res
+            state["next_probe2"] = now + (300 if res.get("state") == "internet" else 60)
 
     # -- one session
     def run_session(self, trigger="auto", force_all=False):
@@ -384,7 +427,8 @@ class Engine:
                 todo.append(p)
         sess = {"id": int(now), "trigger": trigger, "started_at": int(now), "ended_at": None, "total": len(todo),
                 "done": 0, "current": None, "bytes": 0, "results": {}, "result": "running",
-                "trusted": bool(self.uplink.get("trusted"))}
+                "trusted": bool(self.active_uplink().get("trusted")),
+                "interface": self.active_iface()}
         self.session = sess
         self.phase = "syncing"
         self.write_status()
@@ -514,7 +558,10 @@ class Engine:
     def status(self):
         sess = self.session
         last = self.state.get("last_session")
-        up = net.public_view(self.uplink)
+        up = net.public_view(self.active_uplink())
+        up.setdefault("interface", self.iface)
+        up["kind"] = "wifi" if (up["interface"] != self.iface
+                                and up["interface"] == self.cfg.get("wifi_uplink_interface")) else "ethernet"
         phase = self.phase
         if not sess and phase != "stopped":
             if up.get("state") == "internet":
@@ -552,7 +599,7 @@ class Engine:
         reqs = self.pending_requests()
         if "trust_current" in reqs or "forget_trust" in reqs:
             self.handle_trust_requests(reqs)
-        car = self.carrier_ok()
+        car = bool(net.carrier(self.iface))   # the PRIMARY link (trust file, firewall)
         if car != state.get("carrier"):
             state["carrier"] = car
             state["carrier_since"] = now
@@ -565,10 +612,12 @@ class Engine:
             res = self.do_probe()
             young = now - state.get("carrier_since", now) < 120
             state["next_probe"] = now + (300 if res["state"] == "internet" else (10 if young else 60))
+        self.probe_secondary(state, now)
         manual = "sync_now" in reqs
-        online = self.uplink.get("state") == "internet" and car
+        act = self.active_uplink()
+        online = act.get("state") == "internet" and (car if act is self.uplink else bool(net.carrier(self.active_iface())))
         if online:
-            allowed = self.cfg["auto_sync"] and (self.uplink.get("trusted") or self.cfg["auto_sync_untrusted"])
+            allowed = self.cfg["auto_sync"] and (act.get("trusted") or self.cfg["auto_sync_untrusted"])
             if manual or (allowed and now >= state.get("next_due_check", 0) and self.anything_due(now)):
                 if manual:
                     self.state["handled"]["sync_now"] = reqs["sync_now"]["at"]
@@ -588,7 +637,7 @@ def run_daemon(engine, interval=5.0):
     signal.signal(signal.SIGINT, _stop)
     engine.log(f"FieldSync {VERSION} watching {engine.iface}")
     state = {}
-    engine.do_probe(deep=engine.carrier_ok())
+    engine.do_probe(deep=bool(net.carrier(engine.iface)))
     engine.write_status()
     while not stop["v"]:
         try:

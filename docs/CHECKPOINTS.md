@@ -2110,3 +2110,13 @@ NetworkManager or SSH was changed on the box.
 - Tests: full suite 0 failed (new: test_power_journal.py, test_ups_history_merge.php, glance runtime page, ups/shutdown additions).
 - **Root-side install pending:** `sudo ./setup_piratebox_ups.sh` (UPS module, shutdown module, sampler, OLED daemon+glance, journal). Until then the web side shows the live module's output (calibration fields absent -> labels fall back to "calibration unverified", no runtime).
 - Rollback: `git revert` the merge; files the installer replaces are backed up under `~/piratebox-backups/ups-hat-d-pre-*`.
+
+## 2026-12-05 evening - HTTPS guard, firewall own-check, Wi-Fi uplink software, mesh/backup review (branch `secure-uplink`)
+
+- UPS install verified (all 9 files + journal unit match; calibration provisional 0.01; autoshutdown enabled/armed; journal first record 14:26:39; raw shunt history from 14:29). No undervoltage since 14:00 (charging, ~3.58 V).
+- HTTPS: HTTP guard + `/tls-check` + admin maintenance notes (SECURE-ADMIN §10). nginx part pending `sudo ./setup_piratebox_admin_tls.sh install`.
+- Firewall profile (still not applied): own home check (verified read-only against the real home network: "Home"), boot default closed, wlan0 rules; netns test all pass.
+- Wi-Fi uplink: helper/inbox/units/setup script/admin page/FieldSync secondary uplink - built + tested, nothing installed (WIRELESS-UPLINK §9).
+- Mesh: discovery read-only check (only the reserved ESP32 port present), tests pass; per-ecosystem notes added to FIELD-VALIDATION-PLAN §2.
+- Backup `mesh-web-pre-20261204-152901`: library + maps (1.15 GB) identical by size to `ld3-pre-20261204-180551` (KEEP) and live; only 3 code files differ (in git). Not slimmed - awaiting operator approval.
+- Tests: full suite 0 failed. Rollback: revert the merge; nginx via `setup_piratebox_admin_tls.sh` keeps backups.

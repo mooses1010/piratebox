@@ -39,5 +39,21 @@ t('mesh operator gate accepts HTTPS from Wi-Fi', str_contains((string) file_get_
 foreach (['index', 'fieldsync', 'mesh'] as $p) {
     t("admin/$p.php shows the banner", str_contains((string) file_get_contents(__DIR__ . "/../var/www/html/public/admin/$p.php"), 'piratebox_admin_channel_banner()'));
 }
+// TLS maintenance notes (2026-12-05)
+$tlsI = ['installed' => true, 'server_not_after' => 'Feb 12 06:01:48 2029 GMT', 'server_san' => 'DNS:piratebox,DNS:piratebox.local,IPAddress:10.0.0.1,IPAddress:192.168.1.94'];
+$n0 = strtotime('2026-12-05 12:00 UTC');
+t('notes: nothing due', piratebox_admin_tls_notes($tlsI, $n0, '192.168.1.94') === []);
+t('notes: visitor address is in the SAN', piratebox_admin_tls_notes($tlsI, $n0, '10.0.0.1') === []);
+t('notes: loopback ignored', piratebox_admin_tls_notes($tlsI, $n0, '127.0.0.1') === []);
+t('notes: changed home address flagged', count(piratebox_admin_tls_notes($tlsI, $n0, '192.168.1.95')) === 1);
+t('notes: 192.168.1.9 is not a prefix match of .94', count(piratebox_admin_tls_notes($tlsI, $n0, '192.168.1.9')) === 1);
+t('notes: public address not flagged', piratebox_admin_tls_notes($tlsI, $n0, '8.8.8.8') === []);
+t('notes: renewal due inside 60 days', str_contains(implode('', piratebox_admin_tls_notes($tlsI, strtotime('2029-01-01 UTC'), '10.0.0.1')), 'expires in 42 day'));
+t('notes: expired', str_contains(implode('', piratebox_admin_tls_notes($tlsI, strtotime('2029-03-01 UTC'), '10.0.0.1')), 'EXPIRED'));
+t('notes: not installed -> none', piratebox_admin_tls_notes(['installed' => false], $n0, '1.2.3.4') === []);
+$cert = (string) file_get_contents(__DIR__ . '/../var/www/html/public/admin-cert/index.php');
+t('cert page: HTTP opt-in cookie scoped to /admin/, httponly', str_contains($cert, "'path' => '/admin/', 'httponly' => true"));
+t('cert page: trust check fetch omits credentials', str_contains($cert, "credentials: 'omit'"));
+t('cert page: Host header is validated before use in links', str_contains($cert, "preg_match('/^[A-Za-z0-9.\\-]{1,253}$/'"));
 echo "$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

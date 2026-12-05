@@ -28,10 +28,11 @@ apply)
     ln -sf "$backup" /root/nftables-before-fieldsync-latest.nft
     systemd-run --unit="$UNIT" --on-active=120 /usr/sbin/nft -f "$backup"
     nft -f "$NEW"
-    # The profile loads with its boot defaults (SSH rate-limited, admin
-    # closed); evaluate FieldSync's current report right away so a trusted
-    # home network gets its full verdict without waiting for the timer.
-    PIRATEBOX_FW_RECOVERY_S=600 bash "$REPO_DIR/piratebox_fieldsync_firewall.sh" || true
+    # The profile loads with its boot defaults (eth0 closed for NEW
+    # connections; this session survives as ESTABLISHED); evaluate
+    # FieldSync's report (or the helper's own home check) right away so a
+    # trusted home network opens without waiting for the timer.
+    bash "$REPO_DIR/piratebox_fieldsync_firewall.sh" || true
     nft list chain inet filter eth0_ssh | sed -n 3p | sed 's/^/  eth0 ssh now: /'
     nft list chain inet filter eth0_mgmt | sed -n 3p | sed 's/^/  eth0 admin now: /'
     echo "Applied. Rollback to $backup in 120 s."
@@ -50,7 +51,8 @@ apply)
     systemctl enable --now piratebox-fieldsync-firewall.path piratebox-fieldsync-firewall.timer
     systemctl start piratebox-fieldsync-firewall.service || true
     echo "Confirmed and persisted. eth0 management chains now follow FieldSync's trust report"
-    echo "(and the 30 s timer). Recovery without SSH: power-cycle -> SSH-only window for 10 min."
+    echo "(and the 30 s timer). Recovery without SSH: at home it re-opens by itself (own check);"
+    echo "elsewhere: visitor Wi-Fi admin -> FieldSync -> Trust the network on Ethernet now, or HDMI console."
     ;;
 --rollback)
     systemctl stop "$UNIT.timer" 2>/dev/null || true

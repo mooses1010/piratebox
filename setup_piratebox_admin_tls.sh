@@ -135,7 +135,7 @@ install)
     write_info "$mode" 0
     https_selftest || echo "  WARNING: self-test did not get the expected 401 - HTTP admin is unchanged; investigate before enforcing."
     echo
-    echo "Installed. HTTP admin still works exactly as before."
+    echo "Installed. HTTP admin still works: a first plain-HTTP visit lands on /admin-cert/ (HTTPS link + trust check, or one click to continue over HTTP)."
     bash "$0" status
     echo
     echo "Next: enrol a device (http://10.0.0.1/admin-cert/), compare the fingerprint with the"

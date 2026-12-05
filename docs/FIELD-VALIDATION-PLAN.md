@@ -98,6 +98,28 @@ Preconditions (Claude checks): mesh service running; policy
    phone app, and confirm in the app that **no settings changed**
    (name, region, preset, channels, keys, position settings).
 
+**Before plugging in - which ecosystem is the radio running? (2026-12-05)**
+
+| | Meshtastic | MeshCore |
+|---|---|---|
+| Firmware needed for USB | stock firmware: the USB serial API is always on | a **Companion USB** build. A *Companion BLE* build does not speak the companion protocol over USB - PirateBox will show "connected, no answer". Check in the MeshCore app / flasher which variant is installed; **do not reflash for this test** |
+| What PirateBox sends on connect | `want_config` (a read request); never `set_*`/admin messages | `APP_START`, `DEVICE_QUERY`, contact/message reads; never channel-listing (it returns secrets) or any `SET_*` |
+| What it reads that is secret | channel PSKs and admin keys arrive in the config stream - dropped at parse time (`piratebox_mesh_proto.py`), never stored or shown | full public keys / channel secrets are never requested |
+| Phone app | disconnect Bluetooth first; the radio allows one client | same; messages PirateBox collects from the queue will **not** appear later on the phone |
+| Select as | protocol "Meshtastic" | protocol "MeshCore" |
+
+Checks added for both:
+- **Device identity:** step 3 records the by-id name and USB serial. Some
+  cheap CH340 boards report **no** serial number; such a radio is
+  identified by model only, so a different board of the same model would
+  match the selection. Note it if `serial` is `null`.
+- **ESP32 supervisor:** before and after plugging the radio in,
+  `/run/piratebox-esp32` must show the supervisor connected on
+  `...5CBB028993-if00` (reserved; it never opens another device).
+- **Nothing public by default:** with policy defaults, `/mesh/` and Live
+  Display's Mesh Watch show only "radio connected", no node names, no
+  messages, no positions, until the operator marks a channel public.
+
 Not part of this test: any transmission. A first transmit test later
 needs the operator's explicit go-ahead, a private test channel, and the
 master switch turned on only for that test.

@@ -366,6 +366,7 @@ $connStats = piratebox_get_connection_stats();
         <ul class="navbar-menu">
             <li><a href="/admin/fieldsync.php">FieldSync</a></li>
             <li><a href="/admin/mesh.php">Mesh</a></li>
+            <li><a href="/admin/uplink.php">Wi-Fi uplink</a> <span class="muted">(optional)</span></li>
             <li><a href="/">Back to PirateBox</a></li>
         </ul>
     </nav>
@@ -447,6 +448,9 @@ $connStats = piratebox_get_connection_stats();
                 <span class="stat-value"><?= htmlspecialchars((string) ($tlsInfo['server_not_after'] ? date('Y-m-d', (int) strtotime($tlsInfo['server_not_after'])) : '?')) ?></span>
                 <span class="stat-sub">expires; renew: <code>sudo ./setup_piratebox_admin_tls.sh renew</code></span></div>
         </div>
+        <?php foreach (piratebox_admin_tls_notes($tlsInfo) as $tlsNote): ?>
+        <p style="text-align:center;" class="status-bad"><?= htmlspecialchars($tlsNote) ?></p>
+        <?php endforeach; ?>
         <p style="text-align:center;" class="muted">CA fingerprint (SHA-256) <code style="word-break:break-all;"><?= htmlspecialchars((string) $tlsInfo['ca_sha256']) ?></code><br>Trust it only if it matches the OLED "ADMIN CERT" page or <code>./setup_piratebox_admin_tls.sh status</code> over SSH. <a href="/admin-cert/">Enrolment instructions</a> · <a href="https://10.0.0.1/admin/">Open HTTPS admin</a></p>
     <?php endif; ?>
 

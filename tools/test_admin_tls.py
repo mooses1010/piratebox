@@ -129,11 +129,13 @@ http {
     time.sleep(0.8)
     cacert = os.path.join(pub, "piratebox-admin-ca.crt")
     try:
-        def curl(host, path, port=18443, scheme="https", user=None):
-            cmd = ["curl", "-s", "-D", "-", "-o", "/dev/null", "-m", "8", "--cacert", cacert,
+        def curl(host, path, port=18443, scheme="https", user=None, cookie=None, body=False):
+            cmd = ["curl", "-s", "-D", "-", "-o", "-" if body else "/dev/null", "-m", "8", "--cacert", cacert,
                    "--resolve", "%s:%d:127.0.0.1" % (host, port), "%s://%s:%d%s" % (scheme, host, port, path)]
             if user:
                 cmd[1:1] = ["-u", user]
+            if cookie:
+                cmd[1:1] = ["-b", cookie]
             r = sh(cmd)
             return r.returncode, r.stdout
         rc, h = curl("piratebox", "/admin/ping.txt")
@@ -153,7 +155,21 @@ http {
         rc, h = curl("piratebox", "/piratebox-admin-ca.crt")
         check("CA certificate downloadable", " 200" in h.split("\n")[0])
         rc, h = curl("piratebox", "/admin/ping.txt", port=18080, scheme="http")
-        check("port 80 OPEN snippet: 401 as today", " 401" in h.split("\n")[0])
+        check("port 80 OPEN snippet: first visit goes to the enrolment page, no password prompt",
+              " 302" in h.split("\n")[0] and "Location: http://piratebox:18080/admin-cert/?from=http-admin" in h
+              and "www-authenticate" not in h.lower(), h[:300])
+        rc, h = curl("piratebox", "/admin/x.php", port=18080, scheme="http")
+        check("guard also covers .php under /admin/ (nested location)", " 302" in h.split("\n")[0] and "admin-cert" in h, h[:300])
+        rc, h = curl("piratebox", "/admin/ping.txt", port=18080, scheme="http", cookie="pb_admin_http=1")
+        check("OPEN snippet after choosing HTTP: 401 as before", " 401" in h.split("\n")[0], h[:200])
+        rc, h = curl("piratebox", "/admin/ping.txt", port=18080, scheme="http", user="tester:testpw")
+        check("OPEN snippet with credentials already sent: 200, no detour", " 200" in h.split("\n")[0], h[:200])
+        rc, h = curl("piratebox", "/tls-check", body=True)
+        check("https /tls-check: 200 without a password, CORS *, no-store",
+              " 200" in h.split("\n")[0] and "piratebox-admin-tls-ok" in h and "Access-Control-Allow-Origin: *" in h
+              and "no-store" in h and "www-authenticate" not in h.lower(), h[:300])
+        r = sh(["curl", "-s", "-o", "/dev/null", "-m", "5", "--resolve", "piratebox:18443:127.0.0.1", "https://piratebox:18443/tls-check"])
+        check("/tls-check fails for a client that does not trust the CA", r.returncode != 0)
         rc, h = curl("piratebox", "/admin/ping.txt?a=1", port=18081, scheme="http")
         check("port 80 REDIRECT snippet: 302 to https", " 302" in h.split("\n")[0] and "Location: https://piratebox/admin/ping.txt?a=1" in h, h[:300])
         check("REDIRECT never asks for a password over HTTP", "www-authenticate" not in h.lower())

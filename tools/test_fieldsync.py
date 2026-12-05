@@ -266,6 +266,77 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
 
 
+class TestSecondaryUplink(unittest.TestCase):
+    """2026-12-05: optional Wi-Fi secondary uplink. Off by default."""
+
+    def make(self, wifi=None, primary_state="no_link", wifi_state="internet"):
+        self.dir = tempfile.mkdtemp(prefix="fs2-")
+        cfg = os.path.join(self.dir, "config.json")
+        conf = {"location": {"home": {"country": "US"}}, "news_feeds": []}
+        if wifi:
+            conf["wifi_uplink_interface"] = wifi
+        with open(cfg, "w") as f:
+            json.dump(conf, f)
+        self.carriers = {"eth9": primary_state != "no_link", "wlan9": wifi_state != "no_link"}
+        fs.net.carrier = lambda iface, sysfs=None: self.carriers.get(iface, False)
+        self.probes = []
+
+        def probe(iface, trusted=None, salt="", deep=True):
+            self.probes.append((iface, dict(trusted or {})))
+            st = primary_state if iface == "eth9" else wifi_state
+            return {"state": st, "carrier": self.carriers[iface], "trusted": iface == "eth9",
+                    "trust_label": "Home" if iface == "eth9" else None, "interface": iface,
+                    "_fingerprint_private": "fp-" + iface, "checked_at": 0}
+        self.eng = fs.Engine(cfg, os.path.join(self.dir, "state"), os.path.join(self.dir, "run"),
+                             os.path.join(self.dir, "req.json"), iface="eth9", probe_fn=probe,
+                             http_factory=FakeHttp, log=lambda m: None)
+        self.eng.anything_due = lambda now: False
+        self.eng.tick({})
+        return self.eng
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def trust_word(self):
+        try:
+            return open(os.path.join(self.dir, "run", "trust")).read().strip()
+        except OSError:
+            return None
+
+    def test_default_off_never_touches_wifi(self):
+        e = self.make(wifi=None)
+        self.assertIsNone(e.cfg["wifi_uplink_interface"])
+        self.assertNotIn("wlan9", [p[0] for p in self.probes])
+        self.assertEqual(e.status()["uplink"]["kind"], "ethernet")
+
+    def test_wifi_used_only_when_ethernet_lacks_internet(self):
+        e = self.make(wifi="wlan9", primary_state="no_link")
+        self.assertEqual(e.active_iface(), "wlan9")
+        up = e.status()["uplink"]
+        self.assertEqual((up["kind"], up["interface"], up["state"], up["trusted"]), ("wifi", "wlan9", "internet", False))
+        self.assertNotIn("_fingerprint_private", up)
+        self.assertEqual(self.trust_word(), "nolink", "trust file stays about eth0")
+
+    def test_wifi_never_trusted_and_gets_no_trust_list(self):
+        self.make(wifi="wlan9", primary_state="no_link")
+        self.assertTrue(all(t == {} for i, t in self.probes if i == "wlan9"))
+
+    def test_ethernet_with_internet_wins_and_wifi_not_probed(self):
+        e = self.make(wifi="wlan9", primary_state="internet")
+        self.assertEqual(e.active_iface(), "eth9")
+        self.assertNotIn("wlan9", [p[0] for p in self.probes])
+        self.assertEqual(self.trust_word(), "trusted")
+
+    def test_secondary_same_as_primary_is_ignored(self):
+        e = self.make(wifi="eth9")
+        self.assertIsNone(e.uplink2)
+        self.assertEqual(e.status()["uplink"]["kind"], "ethernet")
+
+    def test_bad_interface_name_rejected(self):
+        e = self.make(wifi="wlan0; rm -rf /")
+        self.assertIsNone(e.cfg["wifi_uplink_interface"])
+
+
 class TestHttp(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -6,6 +6,21 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## No blind SSH window; no sudo for the web server (2026-12-05)
+
+- The field firewall's 10-minute post-boot SSH window (rate-limited, open
+  to *any* Ethernet network while FieldSync was silent) is replaced by the
+  helper's own fingerprint check against the operator-trusted networks.
+  Rationale: SSH uses passwords; a hotel network must never see it.
+  Recovery away from home with FieldSync broken is the HDMI console.
+- The Wi-Fi uplink's web side does not get a sudoers line: PHP keeps
+  `proc_open`/`exec` disabled. Requests go through a tmpfs inbox to a
+  path-activated root oneshot that deletes each request before acting.
+- HTTPS admin enrolment: a plain-HTTP admin visit first lands on the
+  enrolment page (guard, not enforcement). No backup of the CA key: losing
+  it means one re-enrolment per operator device, which is cheaper than
+  guarding a second copy.
+
 ## Provisional 0.01 ohm shunt calibration; runtime only as a range (2026-12-05)
 
 The 2026-12-05 unplanned full discharge integrates to 36.7 Wh at 0.01 ohm

@@ -1,0 +1,10 @@
+[Unit]
+Description=PirateBox Wi-Fi uplink: handle admin requests (one pass, then exit)
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/piratebox_uplink.py serve-inbox
+TimeoutStartSec=120
+ProtectHome=yes
+PrivateTmp=yes
