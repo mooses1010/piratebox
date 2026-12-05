@@ -11,12 +11,16 @@
 # atomically, with accept (trusted) or drop (untrusted/nolink). Does nothing
 # if that chain does not exist (i.e. the field profile was never installed).
 set -euo pipefail
-TRUST_FILE=/run/piratebox-fieldsync/trust
+TRUST_FILE=${PIRATEBOX_TRUST_FILE:-/run/piratebox-fieldsync/trust}
 
 word=$(head -c 16 "$TRUST_FILE" 2>/dev/null | tr -d '[:space:]' || true)
 case "$word" in
     trusted) verdict=accept ;;
     untrusted|nolink) verdict=drop ;;
+    # FieldSync stopped/crashed (its unit writes "stopped") or no trust file:
+    # fail open for management, as the boot default does - a dead FieldSync
+    # must never keep SSH/admin closed on a network that may be home.
+    stopped|"") verdict=accept ;;
     *) exit 0 ;;
 esac
 

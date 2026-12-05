@@ -2,6 +2,7 @@
 declare(strict_types=1);
 session_start();
 require_once __DIR__ . '/../../includes/config.php';
+require_once __DIR__ . '/../../includes/admin_channel.php';
 require_once __DIR__ . '/../../includes/helpers.php';
 require_once __DIR__ . '/../../includes/metrics.php';
 require_once __DIR__ . '/../../includes/content_profile.php';
@@ -369,6 +370,8 @@ $connStats = piratebox_get_connection_stats();
         </ul>
     </nav>
 
+    <?= piratebox_admin_channel_banner() ?>
+
     <?php if ($actionResult !== null): ?>
         <p style="text-align:center;">
             <strong class="<?= $actionResult['ok'] ? 'status-ok' : 'status-bad' ?>"><?= htmlspecialchars($actionResult['msg']) ?></strong>
@@ -427,6 +430,24 @@ $connStats = piratebox_get_connection_stats();
             </div>
         <?php endforeach; ?>
     </div>
+
+    <h2>Visitor Wi-Fi <span class="section-tag">access point health</span></h2>
+    <?php $aph = ($helperStatus && !$helperStale && is_array($helperStatus['ap_health'] ?? null)) ? $helperStatus['ap_health'] : null; ?>
+    <?php if ($aph === null): ?>
+        <p style="text-align:center;" class="muted">Not reported<?= $helperStatus && !$helperStale ? ' - install with <code>sudo ./setup_piratebox_ap_health.sh</code>' : ' - status helper not updating' ?>. The service list above only says whether hostapd is running, not whether the network works.</p>
+    <?php else: ?>
+        <p style="text-align:center;"><strong class="<?= $aph['state'] === 'ok' ? 'status-ok' : 'status-bad' ?>"><?= htmlspecialchars(strtoupper((string) $aph['state'])) ?></strong> - <?= htmlspecialchars((string) ($aph['summary'] ?? '')) ?></p>
+        <div class="stat-grid">
+            <?php foreach (array_slice(is_array($aph['checks'] ?? null) ? $aph['checks'] : [], 0, 12) as $c): if (!is_array($c)) continue; $ok = $c['ok'] ?? null; ?>
+                <div class="stat-card">
+                    <span class="stat-label"><?= htmlspecialchars((string) ($c['label'] ?? '')) ?></span>
+                    <span class="stat-value <?= $ok === true ? 'status-ok' : ($ok === false ? 'status-bad' : '') ?>"><?= $ok === null ? 'unknown' : ($ok ? 'OK' : 'PROBLEM') ?></span>
+                    <span class="stat-sub"><?= htmlspecialchars((string) ($c['detail'] ?? '')) ?></span>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <p style="text-align:center;" class="muted">Checked from inside PirateBox. Whether a phone can actually join is only proven by a connected device<?= !empty($aph['confirmed_by_client']) ? ' - and one is connected now.' : '; none is connected now.' ?> Recovery stays automatic (USB replug restarts the access point); this section never restarts anything.</p>
+    <?php endif; ?>
 
     <?php if ($helperStatus && !$helperStale && ($helperStatus['power']['undervoltage_now'] ?? false)): ?>
         <p style="text-align:center;"><strong class="status-bad">Under-voltage detected right now</strong> - known intermittent power issue on this hardware, see README. Not something this admin page can fix.</p>

@@ -735,6 +735,47 @@ battery, `low_now` 0, never pending).
 ~5.4 W from a 38.5 Wh pack is ~6-7 h to the 3.40 V threshold at this
 load, not the 8-10 h planning figure in §6.
 
+### 10f. Charge termination observed (2026-12-04 evening, read-only)
+
+From the 5-minute history (`/var/lib/piratebox-history/ups_battery_*.json`)
+after run 1's recharge (16:53):
+
+| Time | Battery V | Reported A (0.05 Ω scale) |
+|---|---|---|
+| 17:01 | 4.148 | +0.111 |
+| 18:49 | 4.172 | +0.057 |
+| 19:34 | 4.200 | +0.045 |
+| 19:49 | 4.204 | +0.043 |
+| 19:54 | - | +0.024 |
+| 19:59-20:19 | 4.192 → 4.184 | -0.009 … +0.002 (≈ 0) |
+
+**Reading:** a constant-voltage taper to ~4.20 V, then the current falls to
+zero and the voltage relaxes. That is the signature of the charger
+terminating, and it holds **whichever shunt value is right** (0 A is 0 A at
+either scale; only the taper's magnitude differs: 0.043 A vs 0.22 A).
+It is still evidence, not proof - the HAT's charger status is not readable
+over I2C - and the percentage remains a voltage estimate.
+
+**Undervoltage after termination:** kernel undervoltage dips since boot by
+10-minute bucket: 15:4x 1, 16:0x 4, 16:1x 3, 16:4x 6 (battery run), 16:5x 1,
+17:0x 1, 17:4x 1, 18:2x 2, 18:5x 1, 19:5x 1, **20:0x 4, 20:1x 1, 20:2x 1**.
+The rate rose after the charger stopped (6 in ~25 min, all on external
+power). Hypothesis only: once charging ends the HAT changes how it feeds
+the 5 V boost. It joins the undervoltage investigation (POWER-INTEGRITY-
+DIAGNOSIS.md); no change made.
+
+**Readiness for run 2:** the pack is full and charge has terminated, so a
+second supervised run is appropriate whenever the operator is present.
+Proposed run 2: **30 minutes** of ordinary operation (no load added), same
+stop rules (3.55 V early warning, 3.50 V stop, > 0.03 V/min drop,
+temperatures, services, USB), recorder `tools/battery_test_logger.py
+battery2 2400 2 5` in its own tmux session and watcher
+`tools/battery_test_watch.py <log> 7`. Run 1 dropped 4.008 → ~3.99 V in 10
+min at ~5 W (0.01 Ω reading); 30 min should stay above ~3.93 V. Its value:
+a longer slope to compare against the 53G discharge curve, which bounds
+the shunt question without opening the case. Definitive calibration still
+needs an inline USB-C power meter or a multimeter in series (hardware).
+
 ## 11. Future improvements (not started)
 
 - Flip `SHUNT_SCALE_VERIFIED` / `SIGN_CONVENTION_VERIFIED` after §10;

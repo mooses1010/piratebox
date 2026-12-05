@@ -328,6 +328,26 @@ class TestHttp(unittest.TestCase):
 
 # ------------------------------------------------------------------ parsers
 class TestParsers(unittest.TestCase):
+    def test_offsetless_times_are_utc_not_local(self):
+        # GDACS sends "2026-12-04T19:35:57" (UTC, no offset). Parsing must
+        # not depend on the Pi's own timezone (was +8 h in PST).
+        old = os.environ.get("TZ")
+        try:
+            for tz in ("America/Los_Angeles", "Asia/Tokyo", "UTC"):
+                os.environ["TZ"] = tz
+                if hasattr(__import__("time"), "tzset"):
+                    __import__("time").tzset()
+                self.assertEqual(prov.ts_iso("2026-12-04T19:35:57"), 1796412957, tz)
+                self.assertEqual(prov.ts_iso("2026-12-04T19:35:57Z"), 1796412957, tz)
+                self.assertEqual(prov.ts_iso("2026-12-04T11:35:57-08:00"), 1796412957, tz)
+                self.assertEqual(prov.ts_rfc822("Fri, 04 Dec 2026 19:35:57 -0000"), 1796412957, tz)
+        finally:
+            if old is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old
+            __import__("time").tzset()
+
     def test_rss_headlines_plain_text(self):
         raw = b"""<rss><channel><item><title>A &amp; B</title><link>https://x.example/1</link>
         <pubDate>Fri, 04 Dec 2026 10:00:00 GMT</pubDate><description>&lt;p&gt;Hi &lt;script&gt;bad()&lt;/script&gt;there&lt;/p&gt;</description></item>

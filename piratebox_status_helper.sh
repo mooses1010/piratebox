@@ -119,6 +119,21 @@ if [ -n "$visitor_ap_iface" ]; then
     wifi_clients=$(printf '%s\n' "$current_stations" | grep -c . || true)
 fi
 
+# --- Visitor AP health, layer by layer (piratebox_ap_health.py) ---
+# "hostapd active" alone missed the 2026-09-05 outage; this asks the
+# kernel whether pb-ap is really an AP with the configured SSID/channel,
+# whether dnsmasq answers, and how many devices are associated (count
+# only). Read-only; no recovery. Bounded by timeout; any failure -> null.
+ap_health_json=null
+if [ -x /usr/local/bin/piratebox_ap_health.py ]; then
+    ap_health_out=$(timeout 6 /usr/local/bin/piratebox_ap_health.py --clients "$wifi_clients" 2>/dev/null || true)
+    # The module prints one compact JSON object or nothing; a cheap shape
+    # check keeps a truncated line out of status.json without a second interpreter.
+    if [ "${ap_health_out:0:1}" = "{" ] && [ "${ap_health_out: -1}" = "}" ] && [ "$(printf '%s' "$ap_health_out" | wc -l)" -eq 0 ]; then
+        ap_health_json=$ap_health_out
+    fi
+fi
+
 # --- Connection event tracking (privacy-preserving, see header) ---
 # A MAC present in this poll but absent from the immediately-preceding
 # poll counts as one connection event. Reconnects (Wi-Fi sleep/wake,
@@ -467,6 +482,7 @@ cat > "$TMP_FILE" <<EOF
   "hardware": {
     "oled_service_active": $(json_bool "$oled_service_state")
   },
+  "ap_health": $ap_health_json,
   "visitor_ap": {
     "interface": $([ -n "$visitor_ap_iface" ] && echo "\"$visitor_ap_iface\"" || echo null),
     "provider": "$visitor_ap_provider",

@@ -12,6 +12,7 @@ session_start();
 // allowed, from anywhere, as a safety stop.
 
 require_once __DIR__ . '/../../includes/config.php';
+require_once __DIR__ . '/../../includes/admin_channel.php';
 require_once __DIR__ . '/../../includes/mesh.php';
 
 if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -142,6 +143,7 @@ $LIMIT_LABELS = [
     <div class="sit-page mesh-page">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; Mesh Communications</p>
         <h1>Mesh Communications</h1>
+        <?= piratebox_admin_channel_banner() ?>
 
         <?php if ($result): ?><p class="<?= !empty($result['ok']) ? 'status-ok' : 'status-bad' ?>" role="status"><strong><?= $h($result['msg'] ?? '') ?></strong></p><?php endif; ?>
         <?php if ($newCode): ?><p class="mesh-code">Pass code: <strong><?= $h($newCode) ?></strong> <span class="muted sit-small">- the person enters it on <a href="/mesh/">/mesh/</a>. It works only from the device that redeems it.</span></p><?php endif; ?>

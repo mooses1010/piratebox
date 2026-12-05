@@ -247,9 +247,10 @@ operator decision on the HTTPS/credential approach; a supervised
    Display, Mesh (software), themes. *(Done in this pass.)*
 2. Correct stale roadmap rows: wlan0 AP, NTP, `date.timezone`, theme
    count. *(Done in this pass.)*
-3. Remove the 22 merged worktrees and the superseded unmerged one - needs
-   operator agreement, not done.
+3. Remove the 22 merged worktrees and the superseded unmerged one.
+   *(Done 2026-12-04 late after verifying each; see CHECKPOINTS.)*
 4. A retention rule for `~/piratebox-backups` that excludes the library.
+   *(Done: `tools/dev_backup.sh`, OPERATIONAL-DECISIONS "Dev backup retention".)*
 5. Assign the five probe role names (pure config once physical locations
    are known).
 
@@ -258,8 +259,11 @@ operator decision on the HTTPS/credential approach; a supervised
    untrusted networks, including Wi-Fi uplink.
 2. **Secure admin channel decision** (HTTPS or operator SSID) - unblocks
    Wi-Fi uplink credential entry and remote mesh administration.
+   *(Recommendation: local HTTPS admin endpoint; phase 0 warning banner
+   done - SECURE-ADMIN-DESIGN.md.)*
 3. **FieldSync Wireless Uplink** (§3), after 1 and 2.
-4. **AP liveness monitoring** - the documented blind spot.
+4. **AP liveness monitoring** - the documented blind spot. *(Implemented
+   2026-12-04 late, install pending: `setup_piratebox_ap_health.sh`.)*
 5. **Regional sources** for Regional Watch (NWS polygons, ODOT, OEM), one
    at a time with source review.
 

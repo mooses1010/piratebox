@@ -263,3 +263,15 @@ first/last sync) are kept in `state.json` and shown on the Situation Room.
   UPLINK-HARDWARE-ROADMAP.md.
 - Mesh: MESH-DESIGN.md §9 - FieldSync never transmits; an operator can
   *choose* to send a condensed alert through the mesh queue later.
+
+## 13. Fixes 2026-12-04 (late)
+
+- **Offset-less timestamps are UTC.** GDACS publishes ISO times without a
+  zone; `fromisoformat` treated them as the Pi's local time, so cached
+  disasters appeared 8 h in the future ("just now"). `_utc_if_naive` now
+  applies to ISO and RFC 822 parsing. Test:
+  `test_offsetless_times_are_utc_not_local` (fails on the old code).
+  Needs `sudo ./setup_piratebox_fieldsync.sh` to reach the daemon.
+- **Firewall fail-open on stop.** The unit's `ExecStopPost` writes
+  `stopped` to the trust file; the firewall helper maps it to accept
+  (NETWORK-ISOLATION-VALIDATION.md §2).

@@ -102,14 +102,20 @@ Not part of this test: any transmission. A first transmit test later
 needs the operator's explicit go-ahead, a private test channel, and the
 master switch turned on only for that test.
 
-## 3. Supervised battery endurance test (later - not ready yet)
+## 3. Supervised battery endurance test
 
-See the readiness assessment in docs/CHECKPOINTS.md (2026-12-05 entry).
+Run 1 (10 min) passed 2026-12-04 - POWER-UPS-DESIGN.md §10e. Charge
+terminated ~19:57 the same evening (§10f); **run 2 (30 min) is ready** when
+the operator is present: recorder `tools/battery_test_logger.py battery2
+2400 2 5` (own tmux session), watcher `tools/battery_test_watch.py <log> 7`.
+Original readiness notes: docs/CHECKPOINTS.md (2026-12-05 entry).
 Prerequisites: charge has plateaued (voltage ~4.18-4.20 V and current no
 longer falling), shunt question at least bounded, operator present for
 the whole 10 minutes, autoshutdown stays in dry-run.
 
 ## 4. Field firewall profile review (not applied; supervised test later)
+
+**Superseded procedure:** docs/NETWORK-ISOLATION-VALIDATION.md (2026-12-04) has the current review, the fail-open fix and the step-by-step supervised test. The notes below are kept as history.
 
 **What it does** (`etc/nftables-fieldsync.conf`): eth0 inbound
 default-deny for new connections except DHCP client replies, essential
