@@ -206,6 +206,8 @@ if (!function_exists('piratebox_display_str')) {
                 'msg_type' => piratebox_display_str($x['msg_type'] ?? null, 20),
                 'description' => piratebox_display_str($x['description'] ?? null, 4000),
                 'instruction' => piratebox_display_str($x['instruction'] ?? null, 1500),
+                // Set when either text was shortened, so the screen can point to the full copy.
+                'truncated' => mb_strlen((string) ($x['description'] ?? '')) > 4000 || mb_strlen((string) ($x['instruction'] ?? '')) > 1500,
             ];
         };
         $coverage = [];

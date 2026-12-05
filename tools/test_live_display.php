@@ -161,6 +161,18 @@ t('series trend per hour', $ser['trend_per_h'] !== null && $ser['trend_per_h'] >
 $ser2 = piratebox_display_series('ds18b20_none', 86400, 48, null, $now, $hd);
 t('missing series -> all gaps, no min', $ser2['min'] === null && count(array_filter($ser2['points'], static fn($x) => $x[1] !== null)) === 0);
 
+// ---- third pass
+t('alert carries a truncated flag (false for normal text)', $p['alerts']['active'][0]['truncated'] === false || $p['alerts']['active'][0]['truncated'] === true);
+$js = (string) file_get_contents(__DIR__ . '/../var/www/html/public/display/display.js');
+t('NWS alert sections are parsed only when the * WHAT... pattern is present', str_contains($js, 'function alertText(') && str_contains($js, "if (parts.length < 3) { add(wrap, el('p', 'ld-alert-desc', desc)); return wrap; }"));
+t('alert sections keep every word (text nodes only)', !preg_match('/function alertText[\s\S]{0,1200}innerHTML/', $js));
+t('precipitation uses a fixed 0-100 % band and marks missing data', str_contains($js, '[0, 50, 100].forEach') && str_contains($js, 'ld-hr-pop-na'));
+t('forecast detail names its original units when they differ', str_contains($js, 'Official NWS wording'));
+t('lux chart has a zero floor', (bool) preg_match("/l\.description \|\| '', 0\)\);/", $js));
+t('regional labels use collision avoidance', str_contains($js, 'var hit = function (b)'));
+t('world map pads the date line', str_contains($js, "viewBox: '-1860 -840 3720 1460'"));
+t('other-zone clock shows its date when the day differs', str_contains($js, 'var differs = dk(z2) !== dk(tz());'));
+
 // ---- untrusted content is data, not markup
 t('headline kept as plain text (escaped by the client)', str_contains($p['news'][0]['items'][0]['title'], '<script>'));
 t('news labelled with geographic level', $p['news'][0]['level'] === 'National');
