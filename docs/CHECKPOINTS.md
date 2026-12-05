@@ -1966,3 +1966,13 @@ excludes (nothing tracked there, so safe meanwhile).
 - Found from the phone's log lines: shared `assets/scripts.js` unread-badge
   polls used relative URLs -> 404 on every page outside `/` (pre-existing
   since 2026-02-12). Fixed and deployed; `/chat.php?fetch=1` = 200 JSON.
+
+## 2026-12-04 16:23-16:25 replug retest with `7f37e9d` installed - PASS
+
+- Unplug 16:23:43 -> `no_link`, chip "Offline" by 16:23:53. Replug had a
+  contact bounce (link up 16:25:04, down, up 16:25:08); DHCP lease
+  16:25:09; **`internet (trusted: Home)` 16:25:13** - 4 s, versus up to
+  5 min before the fix. Homepage and /situation/ HTTP 200 on every 2 s
+  sample. Log: ~/piratebox-field-tests/replug-20261204-162304.log.
+- Physical test 1 (Ethernet offline/recovery + home trust) is complete.
+  Next: FIELD-VALIDATION-PLAN §2 (mesh radio, receive only).
