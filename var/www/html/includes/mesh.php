@@ -160,6 +160,9 @@ function piratebox_mesh_operator_net_ok(array $policy, ?string $ip = null): bool
 {
     $ip = $ip ?? piratebox_mesh_client_ip();
     if ($policy['allow_operator_over_wifi']) return true;
+    // HTTPS admin (2026-12-04): the login is encrypted on any path, which
+    // was the only reason for the Ethernet-only rule.
+    if (function_exists('piratebox_admin_channel') && piratebox_admin_channel() === 'encrypted') return true;
     return $ip !== '' && !str_starts_with($ip, PIRATEBOX_MESH_AP_PREFIX);
 }
 

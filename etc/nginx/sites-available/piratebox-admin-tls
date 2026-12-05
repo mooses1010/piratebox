@@ -1,0 +1,56 @@
+# PirateBox HTTPS administration (port 443) - docs/SECURE-ADMIN-DESIGN.md.
+# Installed by setup_piratebox_admin_tls.sh. Serves /admin/ only, behind
+# the same Basic Auth as before, now inside TLS. Every other path is sent
+# back to plain HTTP: the public site and captive portal never require a
+# certificate. Deliberately NO Strict-Transport-Security header - HSTS
+# would make browsers force HTTPS for the whole hostname, public pages
+# included. On Ethernet, port 443 is in the field firewall's management
+# chain (closed on untrusted networks); on the visitor Wi-Fi it is open,
+# which is the point: admin from a phone, encrypted.
+server {
+    listen 443 ssl;
+    server_name _;
+    root /var/www/html/public;
+    index index.php;
+    client_max_body_size 150M;
+
+    ssl_certificate     /etc/piratebox/admin-tls/server-chain.crt;
+    ssl_certificate_key /etc/piratebox/admin-tls/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:pbadmintls:1m;
+    ssl_session_timeout 4h;
+    ssl_session_tickets off;
+
+    location ^~ /admin/ {
+        auth_basic "PirateBox Admin";
+        auth_basic_user_file /etc/nginx/.piratebox_admin_htpasswd;
+        try_files $uri $uri/ /admin/index.php?$args;
+
+        location ~ \.php$ {
+            auth_basic "PirateBox Admin";
+            auth_basic_user_file /etc/nginx/.piratebox_admin_htpasswd;
+            try_files $uri =404;
+            fastcgi_split_path_info ^(.+\.php)(/.+)$;
+            fastcgi_index index.php;
+            include fastcgi_params;
+            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+            fastcgi_param DOCUMENT_ROOT $document_root;
+            fastcgi_param HTTPS on;
+            fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        }
+    }
+    # Admin pages use the shared stylesheet and scripts.
+    location ^~ /assets/ {
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
+    }
+    location = /piratebox-admin-ca.crt {
+        alias /etc/piratebox/admin-ca-public/piratebox-admin-ca.crt;
+        default_type application/x-x509-ca-cert;
+    }
+    location ~ /\. { deny all; }
+    location / {
+        return 302 http://$host$request_uri;
+    }
+}

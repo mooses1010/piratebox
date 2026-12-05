@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
-session_start();
-require_once __DIR__ . '/../../includes/config.php';
 require_once __DIR__ . '/../../includes/admin_channel.php';
+piratebox_admin_session_start();
+require_once __DIR__ . '/../../includes/config.php';
 require_once __DIR__ . '/../../includes/helpers.php';
 require_once __DIR__ . '/../../includes/metrics.php';
 require_once __DIR__ . '/../../includes/content_profile.php';
@@ -430,6 +430,25 @@ $connStats = piratebox_get_connection_stats();
             </div>
         <?php endforeach; ?>
     </div>
+
+    <h2>Secure administration <span class="section-tag">HTTPS</span></h2>
+    <?php $tlsInfo = piratebox_admin_tls_info(); $chan = piratebox_admin_channel(); ?>
+    <?php if (!$tlsInfo['installed']): ?>
+        <p style="text-align:center;" class="muted">HTTPS admin is not installed. Over SSH: <code>sudo ./setup_piratebox_admin_tls.sh install</code> (docs/SECURE-ADMIN-DESIGN.md). Until then the admin password travels unencrypted on every network.</p>
+    <?php else: ?>
+        <div class="stat-grid">
+            <div class="stat-card"><span class="stat-label">This page</span>
+                <span class="stat-value <?= $chan === 'encrypted' ? 'status-ok' : 'status-bad' ?>"><?= $chan === 'encrypted' ? 'HTTPS' : 'plain HTTP' ?></span>
+                <span class="stat-sub"><?= htmlspecialchars(['encrypted' => 'encrypted', 'visitor_wifi' => 'over the open Wi-Fi', 'ethernet' => 'over Ethernet', 'local' => 'on the box'][$chan] ?? $chan) ?></span></div>
+            <div class="stat-card"><span class="stat-label">HTTP admin</span>
+                <span class="stat-value <?= $tlsInfo['enforced'] ? 'status-ok' : '' ?>"><?= $tlsInfo['enforced'] ? 'redirected' : 'still open' ?></span>
+                <span class="stat-sub"><?= $tlsInfo['enforced'] ? 'password never asked over HTTP' : 'enforce once HTTPS works for you' ?></span></div>
+            <div class="stat-card"><span class="stat-label">Server certificate</span>
+                <span class="stat-value"><?= htmlspecialchars((string) ($tlsInfo['server_not_after'] ? date('Y-m-d', (int) strtotime($tlsInfo['server_not_after'])) : '?')) ?></span>
+                <span class="stat-sub">expires; renew: <code>sudo ./setup_piratebox_admin_tls.sh renew</code></span></div>
+        </div>
+        <p style="text-align:center;" class="muted">CA fingerprint (SHA-256) <code style="word-break:break-all;"><?= htmlspecialchars((string) $tlsInfo['ca_sha256']) ?></code><br>Trust it only if it matches the OLED "ADMIN CERT" page or <code>./setup_piratebox_admin_tls.sh status</code> over SSH. <a href="/admin-cert/">Enrolment instructions</a> · <a href="https://10.0.0.1/admin/">Open HTTPS admin</a></p>
+    <?php endif; ?>
 
     <h2>Visitor Wi-Fi <span class="section-tag">access point health</span></h2>
     <?php $aph = ($helperStatus && !$helperStale && is_array($helperStatus['ap_health'] ?? null)) ? $helperStatus['ap_health'] : null; ?>
