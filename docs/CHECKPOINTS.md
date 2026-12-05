@@ -2028,3 +2028,37 @@ excludes (nothing tracked there, so safe meanwhile).
 - Dev backup before deploy: ~/piratebox-backups/ld3-pre-20261204-180551
   (1.2 GB full-site copy; candidate for the retention rule).
 - Deferred hardware items unchanged.
+
+## 2026-12-04 20:30 PST - Live Display final pass, AP health, secure-admin foundation (`df085a1`)
+
+**Deployed** (VERSION df085a1, 20:28:44): Live Display final polish
+(transitions, forecast day/night, alert scope chips, regional label
+placement with leaders, World Watch wrapping/event times, Captain's Log
+all achievements, FieldSync wording, Visitor Wi-Fi block), Christmas
+Harbor harbour art, admin Wi-Fi warning banner. Pages 200, admin 401,
+display feed 46 KB / 0.17 s, privacy scan clean (no MACs, keys, network
+labels). Emergency Mode switched on and off with 0 visitors connected:
+homepage hero, display priority `emergency_mode`, back to normal within
+the 10 s display cache. Regression: 52 suites, 0 failed.
+
+**In repo, needs operator sudo:**
+- `sudo ./setup_piratebox_ap_health.sh` - AP health in status.json
+  (until then admin says "Not reported", Live Display omits the block).
+- `sudo ./setup_piratebox_fieldsync.sh` - GDACS UTC fix + fail-open
+  `ExecStopPost`.
+
+**Housekeeping:** 23 worktrees and 24 branches removed after verifying
+each merged or superseded (`worktree-atlas-themes-clock` 474c079,
+superseded by 6483a97/7e3c1f4; reflog-recoverable). Remote `origin` had
+only `main`. No tags existed. Dev backups: two empty dirs removed;
+`ld3-pre-20261204-180551` marked KEEP (offline-asset copy); first
+code-only snapshot `ld4-pre-20261204-202835` = 12 MB vs 1.2 GB.
+Awaiting operator: slim `mesh-web-pre-20261204-152901` (~1.15 GB).
+
+**Battery:** charge terminated ~19:57 (4.204 V, current → 0, relaxing to
+4.184 V by 20:19). Undervoltage dips rose after termination (6 in ~25 min
+on external power). Run 2 (30 min) ready - POWER-UPS-DESIGN §10f.
+
+**Rollback:** `git revert -m1 df085a1` + redeploy; or restore
+`~/piratebox-backups/ld4-pre-20261204-202835` (code-only - maps/library
+were not touched by this deploy).
