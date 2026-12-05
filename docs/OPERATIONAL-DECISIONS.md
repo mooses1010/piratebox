@@ -6,6 +6,24 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Web pages use the FieldSync location timezone when /etc is unreadable (2026-12-04 evening)
+
+php-fpm's `open_basedir` excludes `/etc`, so `piratebox_get_device_timezone()`
+silently returned UTC under the web server (homepage clock, Field Tools,
+Live Display) while the Pi itself is on America/Los_Angeles. Decision: add
+the active FieldSync location's IANA zone as a fallback after php.ini and
+the system files, instead of widening `open_basedir`. One timezone
+implementation stays; the admin FieldSync page no longer warns about a
+mismatch it cannot actually measure. Also: `sys_getloadavg()` instead of
+`/proc/loadavg` for load, and disk usage from the web root, for the same
+reason.
+
+Live Display second pass, worth not undoing: the basemap is static,
+public-domain Natural Earth geometry generated offline from files already on
+the Pi, not tiles or a mapping library; wildfire "active" means not fully
+contained *and* updated within 3 days (NIFC keeps the whole season);
+history charts never join points across a recording gap.
+
 ## Live Display (2026-12-04 evening)
 
 A fullscreen rotating public display at `/display/` (LIVE-DISPLAY-DESIGN.md).

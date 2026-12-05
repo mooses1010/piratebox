@@ -1997,3 +1997,18 @@ excludes (nothing tracked there, so safe meanwhile).
   (FIELD-VALIDATION-PLAN §2), UPS shunt/calibration check, undervoltage
   investigation, auto-shutdown activation (dry-run), field firewall
   supervised test, cell temperature probe, RTC oscillator-stop check.
+
+## 2026-12-04 ~17:45 Live Display second pass deployed
+
+- Local time everywhere (FieldSync location zone fallback; homepage clock
+  now PST too), units/zone prefs, hourly chart, day+night forecast,
+  Natural Earth world + regional basemaps, Regional Watch, 4x2 environment
+  with scaled gap-aware charts, System Health load/storage/undervoltage
+  now-vs-boot, alert full-text scroll, atlas caption + historical label.
+- Tests: live display 62, home clock 38, history sampler 20; regression
+  0 failing. Live payload privacy scan clean.
+- Operator sudo pending: setup_piratebox_history.sh (CPU/memory/load
+  history), setup_piratebox_fieldsync.sh (48 h hourly + wind/humidity).
+- Deferred hardware items unchanged (mesh radio, shunt calibration,
+  undervoltage, auto-shutdown, power cutoff/restart, cell probe, RTC
+  oscillator, field firewall).

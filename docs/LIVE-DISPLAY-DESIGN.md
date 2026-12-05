@@ -1,8 +1,8 @@
 # PirateBox Live Display
 
-Status (2026-12-04): **implemented and deployed** at `/display/`. Automated
-tests and HTTP smoke tests pass; **not yet visually inspected in a real
-browser** (no browser on the Pi; operator screenshots pending).
+Status (2026-12-04): **implemented and deployed** at `/display/`. First pass
+visually checked by the operator on a desktop browser (all 12 screens).
+**Second pass (§11) deployed; awaiting the operator's visual check.**
 
 A fullscreen, automatically rotating, read-only information display for any
 device on the PirateBox Wi-Fi: an old tablet, a spare monitor, a laptop, a
@@ -184,3 +184,97 @@ switch (Settings → "Decorative motion").
 - A dedicated HDMI display on the Pi itself would need a browser; that is a
   hardware/package decision (power budget, memory) for later.
 - Optional server-sent push instead of polling if many displays are used.
+
+## 11. Second pass (2026-12-04 evening)
+
+Driven by the operator's first real-browser review. Improvement, not a
+redesign; profiles, controls, themes and the auto-hiding bar unchanged.
+
+**Time.** The display (and the homepage clock) showed UTC: php-fpm's
+`open_basedir` does not include `/etc`, so `piratebox_get_device_timezone()`
+could not read `/etc/localtime` or `/etc/timezone`. It now falls back to the
+**active FieldSync location's timezone** (home or operating) before UTC,
+source `location`. One implementation for every page; DST comes from the IANA
+rules. The display adds per-device **Local / UTC** and **12 / 24 h** settings;
+it always shows the PirateBox clock (server offset), never the viewer's.
+The clock screen shows the other zone underneath.
+
+**Units.** Per-device override: *Same as PirateBox* (default), *Imperial*,
+*Metric*: temperature, wind, distances, pressure, visibility, forecast wind
+text, environment charts.
+
+**Weather.** Hourly chart: temperature line with labels, precipitation-chance
+bars, icons and local hour labels on one axis (up to 24 hours). Forecast:
+one column per calendar day in the location's zone, with the day and night
+periods stacked (icon, conditions, precipitation chance, wind), a shared
+high/low range bar and the date. The server drops periods and hours that have
+already ended (`expired_periods` counts them). FieldSync now keeps 48 hours
+of hourly forecast plus wind, humidity and dew point, which NWS already
+returns in the same response (needs the FieldSync reinstall); until then those
+fields are null and simply not shown.
+
+**World Watch.** A real basemap: Natural Earth 1:10m countries (public
+domain), simplified, 126 KB (46 KB gzipped), built offline by
+`tools/build_display_basemap.py` from the data already downloaded for the map
+atlas. Served by `?fetch=basemap` with a one-day browser cache and ETag.
+Map and markers share one coordinate system (x = lon, y = −lat), so they
+cannot drift apart. Earthquakes: circles sized by magnitude, the top three
+numbered to match the list. GDACS: diamonds coloured by level. Markers
+within ~4° cluster with a count. Wildfires are classed **active** (not fully
+contained, updated in the last 3 days), **not updated 3+ days** and
+**contained**, and listed in that order.
+
+**Regional Watch (new screen).** Regional map from the same basemap file
+(land, state lines, lakes, major rivers, cities ≥ 40,000, coordinates in
+0.01°, horizontal cos-latitude scale), 50/100/200 km (or mile) rings, home
+marker, nearby fires (triangles by status and size) and earthquakes. Side
+panels distinguish **LOCAL** (county-zone alerts), **STATEWIDE** alerts and
+**REGION** hazards (within 400 km), plus current conditions and the top
+regional (OPB) headline. Uses only data FieldSync already caches; the
+payload section `regional` filters by the distances the providers already
+compute. The bundled regional detail covers 127.5°W–114.5°W, 40.5°N–49.8°N;
+outside it the map falls back to world coastlines (rebuild with `--region`).
+No new source was added: NWS alert polygons, ODOT TripCheck and Oregon OEM
+feeds are candidates for later (see §10), but each needs its own
+reliability/licensing review and storage budget.
+
+**Environment.** 4 × 2 grid: five enclosure probes, ambient light, the ESP32
+chip, and a **battery cells: not measured yet** card. Each chart has y-scale
+labels, a 24 h time axis, 24 h low/high, a trend per hour, a minimum span
+(3 °C / 5 °F; 20 lx) so tenths of a degree don't look dramatic, and **line
+breaks where nothing was recorded** (server buckets: 48 × 30 min, empty
+bucket = null). Probes keep their identities; a probe still called
+"Probe N" says "location not assigned yet", and any role name assigned later
+flows through the existing label mapping.
+
+**System Health.** Load comes from `sys_getloadavg()` (a system call, so
+`open_basedir` doesn't block it) and storage from the web root, which is on
+the same SD partition as `/`. Undervoltage is split into **right now** and
+**since boot** from the decoded throttle bits. Auto-shutdown says plainly
+that dry-run only logs and will not power off. 24 h charts: battery voltage
+(existing history), CPU temperature and available memory. The history
+sampler now records `pi_cpu_temp`, `pi_mem_avail_mb` and `pi_load1` every
+5 minutes (needs the history reinstall; charts say so until data exists).
+Still no battery current, power or runtime.
+
+**Polish.** Alerts keep the full official text (description ≤ 4000,
+instruction ≤ 1500 characters). Text that doesn't fit scrolls once within
+the screen's time; with motion off it stays put and the card points to the
+Situation Room. Long zone lists are summarised ("… and N more areas").
+Atlas: caption sits below the map, not on it; maps 20+ years old are marked
+**Historical map · year — borders and names may have changed**. FieldSync:
+source names wrap instead of truncating, each source shows a status word,
+and a legend explains the bars; "safe to unplug" / "keep the cable
+connected" is stated.
+
+**Profiles.** Regional Watch added to Everything, Situation Room, Command
+Center and Emergency Watch. Saved custom rotations keep working (unknown
+names were already filtered on load).
+
+**Payload.** `revision: 2`. About 45 KB (11 KB gzipped), built in ~0.1 s,
+still shared through the 10 s cache.
+
+**Tests.** `tools/test_live_display.php` 62 checks (adds ended forecast
+periods, fire status, regional radius, throttle decoding, gap-preserving
+series); `tools/test_home_clock.php` 38 (location timezone fallback);
+`tools/test_history_sampler.py` 20 (Pi signals).
