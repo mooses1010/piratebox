@@ -33,9 +33,9 @@ def _shunt_reg(shunt_mv: float) -> int:
     return int(round(shunt_mv / 0.01)) & 0xFFFF
 
 
-def _regs(voltage_v, battery_current_a, config=POR_CONFIG):
+def _regs(voltage_v, battery_current_a, config=POR_CONFIG, ohms=None):
     """battery_current_a: + charging, - discharging (module convention)."""
-    shunt_mv = -battery_current_a * ups.SHUNT_OHMS * 1000.0
+    shunt_mv = -battery_current_a * (ohms or ups.SHUNT_OHMS) * 1000.0
     return {"config": config, "shunt": _shunt_reg(shunt_mv), "bus": _bus_reg(voltage_v)}
 
 
@@ -73,8 +73,8 @@ class FakeSMBusModule:
         self.SMBus = SMBus
 
 
-def _raw(voltage_v, current_a, config=POR_CONFIG):
-    return ups.read_raw(smbus_module=FakeSMBusModule(_regs(voltage_v, current_a, config)))
+def _raw(voltage_v, current_a, config=POR_CONFIG, ohms=None):
+    return ups.read_raw(smbus_module=FakeSMBusModule(_regs(voltage_v, current_a, config, ohms)))
 
 
 class DecodeTests(unittest.TestCase):
@@ -92,7 +92,9 @@ class DecodeTests(unittest.TestCase):
     def test_negative_shunt_twos_complement(self):
         m = ups.interpret_registers({"config": POR_CONFIG, "shunt": _shunt_reg(-50.0), "bus": _bus_reg(4.0)})
         self.assertAlmostEqual(m["shunt_mv"], -50.0, places=2)
-        self.assertAlmostEqual(m["battery_current_a"], 1.0, places=2)
+        self.assertAlmostEqual(m["battery_current_a"], 5.0, places=2)   # provisional 0.01 ohm
+        m = ups.interpret_registers({"config": POR_CONFIG, "shunt": _shunt_reg(-50.0), "bus": _bus_reg(4.0)}, 0.05)
+        self.assertAlmostEqual(m["battery_current_a"], 1.0, places=2)   # schematic value still selectable
 
     def test_implausible_voltage_is_invalid_not_reported(self):
         m = ups.interpret_registers(_regs(0.0, 0.0))
@@ -250,23 +252,70 @@ class BuildStatusTests(unittest.TestCase):
         block, _, _ = ups.build_status({"result": "no_smbus", "registers": None, "error": "x"}, None, 0)
         self.assertEqual(block["monitor"], "UNKNOWN")
 
-    def test_available_discharging_withholds_runtime_while_unverified(self):
-        block, _, _ = ups.build_status(_raw(3.85, -0.9), None, 0)
+    def test_discharging_withholds_runtime_while_settling(self):
+        block, _, _ = ups.build_status(_raw(3.85, -1.45), None, 0)
         self.assertEqual(block["monitor"], "AVAILABLE")
         self.assertEqual(block["inferred"], {"flow": "discharging", "power_source": "battery"})
         self.assertIsNone(block["estimated"]["runtime_hours"])
-        self.assertIn("withheld", block["estimated"]["runtime_basis"])
+        self.assertIn("first 10 minutes", block["estimated"]["runtime_basis"])
         self.assertFalse(block["calibration"]["shunt_scale_verified"])
+        self.assertTrue(block["calibration"]["provisional"])
+        self.assertEqual(block["estimated"]["percent_kind"], "usable_before_shutdown")
 
-    def test_runtime_when_verified(self):
-        orig = ups.SHUNT_SCALE_VERIFIED
-        ups.SHUNT_SCALE_VERIFIED = True
-        try:
-            block, _, _ = ups.build_status(_raw(3.85, -0.9), None, 0)
-        finally:
-            ups.SHUNT_SCALE_VERIFIED = orig
-        self.assertIsInstance(block["estimated"]["runtime_hours"], float)
-        self.assertGreater(block["estimated"]["runtime_hours"], 0)
+    def _run(self, v, a, minutes, cal=None):
+        state = None
+        for k in range(int(minutes * 2) + 1):
+            block, state, _ = ups.build_status(_raw(v, a, ohms=cal["shunt_ohms"] if cal else None), state, k * 30, cal)
+        return block
+
+    def test_runtime_range_after_settling_matches_the_reference_run(self):
+        # Reference run: 4.00 V at 08:14 -> 3.40 V at 13:29 = 5.25 h at ~5.5 W;
+        # 3.60 V at 12:04 -> 1.4 h.
+        b = self._run(4.00, -1.37, 11)
+        lo, hi = b["estimated"]["runtime_range_hours"]
+        self.assertTrue(lo <= 5.25 <= hi and hi - lo <= 3.0, (lo, hi))
+        b = self._run(3.60, -1.53, 11)
+        lo, hi = b["estimated"]["runtime_range_hours"]
+        self.assertTrue(lo <= 1.4 <= hi and hi - lo <= 1.5, (lo, hi))
+        self.assertIn("one observed discharge", b["estimated"]["runtime_basis"])
+
+    def test_runtime_withheld_for_unusual_load_or_other_calibration(self):
+        b = self._run(3.80, -0.8, 11)           # ~3 W: outside the observed 4.9-7.4 W
+        self.assertIsNone(b["estimated"]["runtime_range_hours"])
+        self.assertIn("outside the range", b["estimated"]["runtime_basis"])
+        cal = {"shunt_ohms": 0.05, "source": "test", "error": None}
+        b = self._run(3.80, -0.3, 11, cal)
+        self.assertIsNone(b["estimated"]["runtime_range_hours"])
+        self.assertIn("calibration differs", b["estimated"]["runtime_basis"])
+        self.assertFalse(b["calibration"]["provisional"])
+
+    def test_flow_thresholds_identical_in_millivolts_at_both_calibrations(self):
+        for mv, want in ((-2.5, "charging"), (-2.4, "idle"), (7.4, "idle"), (7.5, "discharging"), (None, "unknown")):
+            self.assertEqual(ups.classify_flow_mv(mv), want)
+        self.assertEqual(ups.classify_flow(-0.15, 0.05), "discharging")
+        self.assertEqual(ups.classify_flow(-0.75, 0.01), "discharging")
+        self.assertEqual(ups.classify_flow(-0.5, 0.01), "idle")
+
+    def test_usable_percent_and_curve(self):
+        self.assertEqual(ups.usable_percent(4.15), 100)
+        self.assertEqual(ups.usable_percent(3.40), 0)
+        self.assertEqual(ups.usable_percent(3.2), 0)
+        vals = [ups.usable_percent(v / 100) for v in range(330, 420)]
+        self.assertEqual(vals, sorted(vals))
+        e = [x[1] for x in ups.DISCHARGE_CURVE_WH]
+        self.assertEqual(e, sorted(e))
+        self.assertLessEqual(e[-1], ups.PACK_NOMINAL_WH)
+
+    def test_calibration_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "c.conf")
+            self.assertEqual(ups.load_calibration(p)["shunt_ohms"], 0.01)
+            open(p, "w").write("# revert\nshunt_ohms=0.05\n")
+            self.assertEqual(ups.load_calibration(p)["shunt_ohms"], 0.05)
+            open(p, "w").write("shunt_ohms=7\n")
+            c = ups.load_calibration(p)
+            self.assertEqual((c["shunt_ohms"], bool(c["error"])), (0.01, True))
 
     def test_charging_has_no_runtime(self):
         block, _, _ = ups.build_status(_raw(4.05, 1.2), None, 0)

@@ -35,11 +35,13 @@
 # physical test settles them (never silently assumed correct):
 #   - SHUNT_OHMS: the schematic shows R20 and R21, each "0.1R 1% 2512",
 #     in parallel = 0.05 ohm. The vendor demo's calibration comment
-#     assumes 0.01 ohm. These disagree by 5x. 0.05 is used (schematic
-#     is the more specific source); SHUNT_SCALE_VERIFIED stays False
-#     until an on-battery reading is cross-checked (§10 test step), and
-#     every derived current/power value is labelled unverified until
-#     then. Runtime is not estimated at all until it's verified.
+#     assumes 0.01 ohm. These disagree by 5x. UPDATED 2026-12-05: the
+#     full discharge's energy balance supports 0.01 (POWER-UPS-DESIGN.md
+#     §14), now the PROVISIONAL default (operator-approved, reversible
+#     via /etc/piratebox/ups-calibration.conf). SHUNT_SCALE_VERIFIED
+#     stays False - no independent meter has confirmed it - and derived
+#     values are labelled "provisional". Runtime is published only as a
+#     range from the observed discharge.
 #   - Sign: the vendor demo negates the INA219 reading and treats the
 #     result > 50mA as charging, i.e. raw positive shunt voltage =
 #     discharging. Followed here; SIGN_CONVENTION_VERIFIED likewise.
@@ -89,9 +91,23 @@ REG_BUS_VOLTAGE = 0x02
 SHUNT_LSB_MV = 0.01           # INA219 datasheet: 10uV per bit, fixed
 BUS_LSB_V = 0.004             # INA219 datasheet: 4mV per bit, fixed
 
-SHUNT_OHMS = 0.05             # schematic: 2x 0.1R in parallel - see header
+# Shunt calibration (revised 2026-12-05, docs/POWER-UPS-DESIGN.md §14).
+# 0.05 ohm (schematic: 2x 0.1R) gave physically impossible energy totals
+# in two real discharges: the 2026-12-05 run from full to 3.27 V
+# integrates to 7.3 Wh at 0.05 but 36.7 Wh (95 % of the 38.5 Wh nominal
+# pack) at 0.01 - the vendor demo's value. The operator approved 0.01 as
+# a PROVISIONAL calibration: used by default, labelled provisional
+# everywhere, never "verified" (no independent meter has confirmed it).
+# Reversible without code changes: /etc/piratebox/ups-calibration.conf
+# with `shunt_ohms=0.05`. The raw shunt voltage is always published
+# alongside, so nothing measured is lost whichever value is in force.
+SHUNT_OHMS_SCHEMATIC = 0.05
+SHUNT_OHMS_PROVISIONAL = 0.01
+SHUNT_OHMS = SHUNT_OHMS_PROVISIONAL   # active default; see load_calibration()
+SHUNT_OHMS_BOUNDS = (0.005, 0.2)
+CALIBRATION_FILE = "/etc/piratebox/ups-calibration.conf"
 SHUNT_SCALE_VERIFIED = False
-SIGN_CONVENTION_VERIFIED = False
+SIGN_CONVENTION_VERIFIED = False      # consistent in every run so far; not independently checked
 
 # Pack: Samsung INR21700-53G(1), Samsung SDI spec v1.2. Two cells in
 # parallel is the only configuration the D supports.
@@ -106,9 +122,12 @@ PACK_NOMINAL_WH = CELLS_PARALLEL * CELL_CAPACITY_AH * CELL_NOMINAL_V
 # number is a wiring/bus/decoding fault, not a battery state.
 VALID_VOLTAGE_RANGE_V = (2.0, 4.40)
 
-# Flow classification (battery_current_a: + into battery, - out).
-CHARGING_THRESHOLD_A = 0.05   # matches the vendor demo's 50mA
-DISCHARGING_THRESHOLD_A = 0.15
+# Flow classification, in SHUNT MILLIVOLTS so it does not change with the
+# calibration: these are exactly the thresholds in use (and validated in
+# two battery runs) since 2026-12-03, when they were written as 0.05 A /
+# 0.15 A at 0.05 ohm. Raw negative shunt voltage = charging.
+CHARGING_THRESHOLD_MV = 2.5
+DISCHARGING_THRESHOLD_MV = 7.5
 
 # Warnings only - these levels never shut anything down themselves (the
 # separate, voltage-based autoshutdown has its own threshold, §13). Rationale in
@@ -135,6 +154,27 @@ OCV_CURVE = (
     (3.73, 45), (3.79, 55), (3.86, 65), (3.94, 75), (4.02, 85),
     (4.10, 93), (4.20, 100),
 )
+
+# Observed discharge (2026-12-05 07:16-13:59, docs/POWER-UPS-DESIGN.md
+# §14): loaded battery voltage -> energy already used from full, Wh, at
+# the provisional 0.01 ohm, normal idle load (4.9-7.4 W, mean 5.5 W),
+# enclosure ~27 C. ONE cycle, first crossing of each voltage, 5-min
+# samples. Used only while discharging, for "usable charge before the
+# automatic shutdown point" and a runtime RANGE.
+DISCHARGE_CURVE_WH = (
+    (4.10, 0.0), (4.05, 0.91), (4.00, 5.07), (3.95, 10.64), (3.90, 12.43),
+    (3.85, 13.82), (3.80, 16.41), (3.75, 19.14), (3.70, 21.88), (3.65, 24.10),
+    (3.60, 25.94), (3.55, 28.16), (3.50, 30.17), (3.45, 31.99), (3.40, 33.87),
+    (3.35, 35.25), (3.30, 36.18),
+)
+DISCHARGE_CURVE_SHUNT_OHMS = 0.01   # the curve's energies assume this scale
+RUNTIME_END_V = 3.40                # = autoshutdown default threshold
+RUNTIME_SETTLE_S = 600              # skip the first 10 min on battery (sag settling)
+RUNTIME_POWER_RANGE_W = (3.5, 9.0)  # outside the observed load: no estimate
+RUNTIME_EMA_ALPHA = 0.2             # ~2.5 min smoothing at 30 s ticks
+RUNTIME_V_UNCERTAINTY = 0.02        # +-20 mV reading noise / load sag
+RUNTIME_LOW_FACTOR = 0.85           # temperature, ageing, one-cycle basis
+RUNTIME_HIGH_FACTOR = 1.10
 
 
 def _swap16(word: int) -> int:
@@ -184,7 +224,7 @@ def shunt_full_scale_mv(config: int) -> float:
     return (40.0, 80.0, 160.0, 320.0)[(config >> 11) & 0x3]
 
 
-def interpret_registers(regs: dict) -> dict:
+def interpret_registers(regs: dict, shunt_ohms: float = None) -> dict:
     """Pure. Registers -> measurements plus validity. `voltage_valid`
     and `current_valid` are separate: a saturated shunt ADC invalidates
     current while the battery voltage stays trustworthy."""
@@ -208,7 +248,7 @@ def interpret_registers(regs: dict) -> dict:
 
     # Positive = into the battery (charging). Raw positive shunt
     # voltage is discharge, per the vendor demo (SIGN_CONVENTION_VERIFIED).
-    current_a = -(shunt_mv / 1000.0) / SHUNT_OHMS if current_valid else None
+    current_a = -(shunt_mv / 1000.0) / (shunt_ohms or SHUNT_OHMS) if current_valid else None
     return {
         "battery_voltage_v": round(battery_v, 3) if voltage_valid else None,
         "shunt_mv": round(shunt_mv, 2),
@@ -234,15 +274,112 @@ def estimate_percent(voltage_v) -> int:
     return 100
 
 
-def classify_flow(current_a) -> str:
-    """"charging" / "discharging" / "idle" / "unknown"."""
-    if current_a is None:
+def classify_flow_mv(shunt_mv) -> str:
+    """"charging" / "discharging" / "idle" / "unknown" from the raw shunt
+    voltage (calibration-independent)."""
+    if shunt_mv is None:
         return "unknown"
-    if current_a >= CHARGING_THRESHOLD_A:
+    if shunt_mv <= -CHARGING_THRESHOLD_MV:
         return "charging"
-    if current_a <= -DISCHARGING_THRESHOLD_A:
+    if shunt_mv >= DISCHARGING_THRESHOLD_MV:
         return "discharging"
     return "idle"
+
+
+def classify_flow(current_a, shunt_ohms: float = None) -> str:
+    """Same classification from a current derived at `shunt_ohms`."""
+    if current_a is None:
+        return "unknown"
+    return classify_flow_mv(-current_a * (shunt_ohms or SHUNT_OHMS) * 1000.0)
+
+
+def load_calibration(path: str = CALIBRATION_FILE) -> dict:
+    """Active shunt calibration. Missing file = provisional 0.01 ohm.
+    `shunt_ohms=<value>` inside SHUNT_OHMS_BOUNDS overrides it; anything
+    else keeps the default and reports an error (never a wild value)."""
+    cal = {"shunt_ohms": SHUNT_OHMS_PROVISIONAL, "source": "provisional default", "error": None}
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return cal
+    except Exception as e:
+        cal["error"] = f"unreadable ({type(e).__name__}) - default used"
+        return cal
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line.startswith("shunt_ohms") and "=" in line:
+            try:
+                v = float(line.split("=", 1)[1])
+            except ValueError:
+                v = -1
+            if SHUNT_OHMS_BOUNDS[0] <= v <= SHUNT_OHMS_BOUNDS[1]:
+                cal.update(shunt_ohms=v, source="configured in " + path)
+            else:
+                cal["error"] = "shunt_ohms out of bounds - default used"
+    return cal
+
+
+def calibration_block(cal: dict) -> dict:
+    r = cal["shunt_ohms"]
+    provisional = abs(r - SHUNT_OHMS_PROVISIONAL) < 1e-9 and not SHUNT_SCALE_VERIFIED
+    if provisional:
+        basis = "provisional: energy balance of the 2026-12-05 full discharge (not independently measured)"
+    elif abs(r - SHUNT_OHMS_SCHEMATIC) < 1e-9:
+        basis = "schematic value (contradicted by the 2026-12-05 discharge energy)"
+    else:
+        basis = "operator-configured value"
+    return {"shunt_ohms": r, "shunt_scale_verified": SHUNT_SCALE_VERIFIED,
+            "sign_convention_verified": SIGN_CONVENTION_VERIFIED,
+            "provisional": provisional, "basis": basis, "source": cal.get("source"),
+            "error": cal.get("error")}
+
+
+def discharge_energy_used(voltage_v: float) -> float:
+    """Wh used from full at this LOADED voltage, per DISCHARGE_CURVE_WH."""
+    c = DISCHARGE_CURVE_WH
+    if voltage_v >= c[0][0]:
+        return c[0][1]
+    for (v0, e0), (v1, e1) in zip(c, c[1:]):
+        if voltage_v >= v1:
+            return e0 + (e1 - e0) * (v0 - voltage_v) / (v0 - v1)
+    return c[-1][1]
+
+
+def usable_percent(voltage_v, end_v: float = RUNTIME_END_V):
+    """Loaded voltage -> % of the usable charge left above end_v
+    (0 % = the automatic shutdown point)."""
+    if voltage_v is None:
+        return None
+    total = discharge_energy_used(end_v)
+    left = total - discharge_energy_used(voltage_v)
+    return int(round(max(0.0, min(100.0, 100.0 * left / total))))
+
+
+def _half_floor(x):
+    return int(x * 2) / 2.0
+
+
+def _half_ceil(x):
+    import math
+    return math.ceil(x * 2) / 2.0
+
+
+def runtime_range(voltage_v: float, power_w: float, end_v: float = RUNTIME_END_V):
+    """(low, high, central) hours to end_v at power_w, or None. The range
+    widens where the curve is flat (voltage says little about energy)."""
+    if voltage_v is None or power_w is None or power_w <= 0 or voltage_v <= end_v:
+        return None
+    end_e = discharge_energy_used(end_v)
+    e_hi = end_e - discharge_energy_used(voltage_v + RUNTIME_V_UNCERTAINTY)
+    e_lo = end_e - discharge_energy_used(voltage_v - RUNTIME_V_UNCERTAINTY)
+    e_mid = end_e - discharge_energy_used(voltage_v)
+    lo = max(0.0, e_lo * RUNTIME_LOW_FACTOR / power_w)
+    hi = max(0.0, e_hi * RUNTIME_HIGH_FACTOR / power_w)
+    lo_r, hi_r = _half_floor(lo), _half_ceil(hi)
+    if hi_r <= lo_r:
+        hi_r = lo_r + 0.5
+    return lo_r, hi_r, round(e_mid / power_w, 1)
 
 
 def infer_power_source(flow: str) -> str:
@@ -341,12 +478,13 @@ def step_source(state: dict, source: str) -> tuple:
     return s, events
 
 
-def build_status(raw: dict, state: dict, now: float) -> tuple:
+def build_status(raw: dict, state: dict, now: float, calibration: dict = None) -> tuple:
     """Pure: one raw read + previous tmpfs state -> (published "ups"
     block, new state, events). The block's shape is the contract every
     consumer (OLED, sampler, PHP) reads - keep it backward compatible."""
     state = state if isinstance(state, dict) else _fresh_state()
     events = []
+    cal = calibration or {"shunt_ohms": SHUNT_OHMS, "source": "module default", "error": None}
 
     if raw.get("result") == "no_smbus":
         monitor = "UNKNOWN"
@@ -355,7 +493,7 @@ def build_status(raw: dict, state: dict, now: float) -> tuple:
     else:
         monitor = None  # decided below from the data itself
 
-    m = interpret_registers(raw["registers"]) if raw.get("result") == "ok" else None
+    m = interpret_registers(raw["registers"], cal["shunt_ohms"]) if raw.get("result") == "ok" else None
     if m is not None:
         monitor = "AVAILABLE" if m["voltage_valid"] and m["current_valid"] else "DEGRADED"
 
@@ -379,11 +517,7 @@ def build_status(raw: dict, state: dict, now: float) -> tuple:
         "inferred": None,
         "estimated": None,
         "alert": {"level": state.get("level", "normal"), "basis": "battery voltage, debounced"},
-        "calibration": {
-            "shunt_ohms": SHUNT_OHMS,
-            "shunt_scale_verified": SHUNT_SCALE_VERIFIED,
-            "sign_convention_verified": SIGN_CONVENTION_VERIFIED,
-        },
+        "calibration": calibration_block(cal),
         "pack": {
             "cells": f"{CELLS_PARALLEL}P 21700 (Samsung 53G)",
             "nominal_wh": round(PACK_NOMINAL_WH, 1),
@@ -396,7 +530,7 @@ def build_status(raw: dict, state: dict, now: float) -> tuple:
     if m["current_valid"]:
         block["derived"] = {"battery_current_a": m["battery_current_a"], "battery_power_w": m["battery_power_w"]}
 
-    flow = classify_flow(m["battery_current_a"])
+    flow = classify_flow_mv(m["shunt_mv"]) if m["current_valid"] else "unknown"
     source = infer_power_source(flow)
     block["inferred"] = {"flow": flow, "power_source": source}
 
@@ -408,21 +542,47 @@ def build_status(raw: dict, state: dict, now: float) -> tuple:
     events += source_events + alert_events
     block["alert"]["level"] = state["level"]
 
-    pct = estimate_percent(m["battery_voltage_v"])
+    v = m["battery_voltage_v"]
     block["estimated"] = {
-        "percent": pct,
-        "percent_basis": "resting-voltage curve; reads high while charging, low under load",
+        "percent": estimate_percent(v),
+        "percent_basis": "resting-voltage curve; reads high while charging",
+        "percent_kind": "state_of_charge",
         "runtime_hours": None,
+        "runtime_range_hours": None,
         "runtime_basis": None,
     }
-    if flow == "discharging" and pct is not None:
-        if SHUNT_SCALE_VERIFIED and m["battery_power_w"]:
-            # Energy above the critical-warning floor, at this draw.
-            usable_pct = max(0, pct - estimate_percent(CRITICAL_VOLTAGE_V))
-            block["estimated"]["runtime_hours"] = round(PACK_NOMINAL_WH * usable_pct / 100.0 / m["battery_power_w"], 1)
-            block["estimated"]["runtime_basis"] = "estimated charge above the critical-warning floor / present battery draw"
+    # Runtime/usable charge from the observed discharge (§14). Smoothed
+    # battery power and time on battery live in the tmpfs state.
+    if flow == "discharging" and v is not None:
+        since = state.get("discharging_since") or int(now)
+        p = m["battery_power_w"]
+        ema = state.get("power_ema")
+        ema = p if ema is None else (ema + RUNTIME_EMA_ALPHA * (p - ema) if p is not None else ema)
+        state = dict(state, discharging_since=since, power_ema=round(ema, 3) if ema is not None else None)
+        block["estimated"].update(
+            percent=usable_percent(v),
+            percent_basis=f"usable charge above the automatic-shutdown point ({RUNTIME_END_V:.2f} V), "
+                          "from one observed discharge; loaded voltage",
+            percent_kind="usable_before_shutdown")
+        why = None
+        if abs(cal["shunt_ohms"] - DISCHARGE_CURVE_SHUNT_OHMS) > 1e-9:
+            why = "withheld: the active shunt calibration differs from the one the discharge curve was measured with"
+        elif now - since < RUNTIME_SETTLE_S:
+            why = "withheld for the first 10 minutes on battery while the voltage settles"
+        elif ema is None or not RUNTIME_POWER_RANGE_W[0] <= ema <= RUNTIME_POWER_RANGE_W[1]:
+            why = "withheld: present load is outside the range observed in the reference discharge"
+        elif v <= RUNTIME_END_V:
+            why = "at or below the automatic-shutdown point"
+        rr = None if why else runtime_range(v, ema)
+        if rr:
+            block["estimated"].update(
+                runtime_hours=rr[2], runtime_range_hours=[rr[0], rr[1]],
+                runtime_basis="range to the automatic-shutdown point from one observed discharge at similar load, "
+                              "provisional calibration; colder conditions or more load shorten it")
         else:
-            block["estimated"]["runtime_basis"] = "withheld until the shunt calibration is physically verified"
+            block["estimated"]["runtime_basis"] = why or "withheld"
+    else:
+        state = dict(state, discharging_since=None, power_ema=None)
     return block, state, events
 
 
@@ -466,6 +626,11 @@ def append_power_events(events, now: float, path: str = DEVICE_HISTORY_FILE) -> 
             entry = {"t": int(now), "type": e["type"]}
             if isinstance(e.get("v"), (int, float)):
                 entry["v"] = round(float(e["v"]), 3)
+            for k in ("lows", "of", "span_s"):
+                if isinstance(e.get(k), int) and not isinstance(e.get(k), bool):
+                    entry[k] = e[k]
+            if e.get("basis") in ("sustained", "floor"):
+                entry["basis"] = e["basis"]
             existing.append(entry)
         elif isinstance(e, str):
             existing.append({"t": int(now), "type": e})
@@ -487,13 +652,15 @@ def autoshutdown_reading(block: dict) -> dict:
 
 def poll(now: float = None, state_path: str = STATE_FILE, history_path: str = DEVICE_HISTORY_FILE,
          smbus_module=None, shutdown_module="default", config_path: str = None,
-         test_request_path: str = None, uptime_s="default", poweroff_runner=None) -> dict:
+         test_request_path: str = None, uptime_s="default", poweroff_runner=None,
+         calibration_path: str = None) -> dict:
     """One status-timer tick: read, publish, persist debounce state,
     record events, then (only if the autoshutdown module decides so)
     request a clean poweroff. Returns the "ups" block. Every injectable
     argument exists for tests; production uses the defaults."""
     now = now if now is not None else time.time()
-    block, state, events = build_status(read_raw(smbus_module=smbus_module), load_state(state_path), now)
+    block, state, events = build_status(read_raw(smbus_module=smbus_module), load_state(state_path), now,
+                                        load_calibration(calibration_path or CALIBRATION_FILE))
     shutdown = autoshutdown if shutdown_module == "default" else shutdown_module
     shutdown_events, do_poweroff = [], False
     if shutdown is None:
@@ -542,7 +709,7 @@ def main(argv=None) -> int:
         return 0
     # Default: human-readable, side-effect-free (no state, no events).
     raw = read_raw()
-    block, _, _ = build_status(raw, _fresh_state(), time.time())
+    block, _, _ = build_status(raw, _fresh_state(), time.time(), load_calibration())
     print(f"UPS HAT (D) monitor: {block['monitor']}  (INA219 @ {block['address']} on i2c-{I2C_BUS})")
     if raw["registers"] is None:
         print(f"  no reading: {raw['error']}")
@@ -553,7 +720,7 @@ def main(argv=None) -> int:
     r = raw["registers"]
     print(f"  raw: config=0x{r['config']:04x} shunt=0x{r['shunt']:04x} bus=0x{r['bus']:04x}")
     print(f"  measured: {json.dumps(block['measured'])}")
-    print(f"  derived:  {json.dumps(block['derived'])}  (shunt {SHUNT_OHMS} ohm, verified={SHUNT_SCALE_VERIFIED})")
+    print(f"  derived:  {json.dumps(block['derived'])}  (calibration: {json.dumps(block['calibration'])})")
     print(f"  inferred: {json.dumps(block['inferred'])}")
     print(f"  estimated: {json.dumps(block['estimated'])}")
     if block["problems"]:

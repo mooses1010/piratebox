@@ -484,9 +484,16 @@ if (!function_exists('piratebox_display_str')) {
                 'voltage_v' => $ups['voltage_v'] !== null ? round((float) $ups['voltage_v'], 2) : null,
                 'source' => $ups['power_source'], 'flow' => $ups['flow'], 'alert' => $ups['alert'],
                 'monitor' => $ups['state'],
-                // Shown as text only; current/runtime are omitted until calibrated.
-                'calibration_verified' => (bool) $ups['calibration_verified'],
-                'autoshutdown' => ['mode' => piratebox_display_str($as['mode'] ?? null, 20), 'state' => piratebox_display_str($as['state'] ?? null, 20)],
+                // 2026-12-05: power draw only with a provisional or verified
+                // calibration and only on battery; runtime only as the
+                // published range, as text. Raw current is never sent.
+                'calibration' => $ups['calibration_verified'] ? 'verified' : ($ups['calibration_provisional'] ? 'provisional' : 'unverified'),
+                'power_w_calc' => ($ups['flow'] === 'discharging' && ($ups['calibration_verified'] || $ups['calibration_provisional']) && $ups['power_w'] !== null)
+                    ? round((float) $ups['power_w'], 1) : null,
+                'runtime_text' => $ups['flow'] === 'discharging' ? piratebox_ups_runtime_text($ups['runtime_range_hours']) : null,
+                'percent_kind' => $ups['percent_kind'],
+                'autoshutdown' => ['mode' => piratebox_display_str($as['mode'] ?? null, 20), 'state' => piratebox_display_str($as['state'] ?? null, 20),
+                                   'dry_run' => (bool) ($as['dry_run'] ?? false), 'threshold_v' => is_numeric($as['threshold_v'] ?? null) ? round((float) $as['threshold_v'], 2) : null],
             ],
             'cpu_temp_c' => piratebox_display_num(piratebox_get_cpu_temp_c(), 1),
             'load' => array_map(static fn($v) => piratebox_display_num($v, 2), array_slice(array_values($load), 0, 3)),

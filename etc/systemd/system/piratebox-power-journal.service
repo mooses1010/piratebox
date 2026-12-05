@@ -1,0 +1,17 @@
+[Unit]
+Description=PirateBox power journal (boot / orderly-stop markers)
+Documentation=file:///home/moose/piratebox/docs/POWER-UPS-DESIGN.md
+# Needs /var/lib writable at start and still mounted when it is stopped:
+# ordered after local-fs, so systemd stops it before unmounting.
+After=local-fs.target
+RequiresMountsFor=/var/lib /var/www/html/data
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /usr/local/bin/piratebox_power_journal.py boot
+ExecStop=/usr/bin/python3 /usr/local/bin/piratebox_power_journal.py stop
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

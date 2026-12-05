@@ -57,10 +57,16 @@ SIMPLE_SIGNALS = [
 # same calibration caveat the block itself carries.
 STATUS_FILE = "/run/piratebox/status.json"
 UPS_MAX_AGE_SECONDS = 120
+# 2026-12-05: current/power are no longer recorded as derived values -
+# the shunt calibration changed (0.05 -> provisional 0.01 ohm) and a
+# derived series would silently mix two scales. The raw shunt voltage is
+# recorded instead (measured, calibration-free); readers convert it with
+# whatever calibration is in force. ups_battery_current/_power keep their
+# pre-2026-12-05 history, all at the 0.05 ohm scale, and are not appended
+# to again (includes/history.php merges the two for the current chart).
 UPS_SIGNALS = [
     ("measured", "battery_voltage_v", "ups_battery_voltage"),
-    ("derived", "battery_current_a", "ups_battery_current"),
-    ("derived", "battery_power_w", "ups_battery_power"),
+    ("measured", "shunt_mv", "ups_shunt_mv"),
 ]
 
 
@@ -87,6 +93,8 @@ def sample_ups(block, now: float, recorded: list, skipped: list) -> None:
     for section, field, signal_id in UPS_SIGNALS:
         values = block.get(section)
         value = values.get(field) if isinstance(values, dict) else None
+        if signal_id == "ups_shunt_mv" and not isinstance((block.get("derived") or {}).get("battery_current_a"), (int, float)):
+            value = None   # shunt reading invalid this tick (e.g. ADC saturated)
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             skipped.append((signal_id, block.get("monitor") or "no_value"))
             continue

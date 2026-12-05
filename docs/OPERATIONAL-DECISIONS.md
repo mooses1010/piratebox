@@ -6,6 +6,27 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Provisional 0.01 ohm shunt calibration; runtime only as a range (2026-12-05)
+
+The 2026-12-05 unplanned full discharge integrates to 36.7 Wh at 0.01 ohm
+(95 % of the pack's nominal energy) but 7.3 Wh at the schematic's 0.05 ohm,
+which is physically implausible. The operator approved 0.01 ohm as a
+*provisional* calibration: default in `piratebox_ups.py`, overridable in
+`/etc/piratebox/ups-calibration.conf`, labelled "provisional" on every
+surface, `SHUNT_SCALE_VERIFIED` still False. Flow thresholds were moved to
+shunt millivolts so the change cannot alter the autoshutdown's inputs.
+Runtime is shown only as a range from the observed discharge, after 10 min
+on battery and at a similar load; never a single number. History now
+records the raw shunt voltage, not a calibration-dependent current. Do not
+mark the calibration verified without an independent measurement.
+
+## Automatic low-battery shutdown enabled (2026-12-05)
+
+Enabled by the operator (`set_piratebox_ups_autoshutdown.sh enabled`) after
+the dry-run path behaved correctly on a real discharge. Hardware output
+cutoff/auto-restart (the MCU 0x55 write) remains not implemented: a plan
+and supervised validation sequence are in POWER-UPS-DESIGN.md §17.
+
 ## Field firewall never fails open (2026-12-04 night)
 
 The first field-firewall design reopened SSH and admin on Ethernet whenever

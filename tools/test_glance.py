@@ -632,7 +632,8 @@ class SchedulerTests(unittest.TestCase):
         test_battery_page_needs_a_real_reading)."""
         self.assertEqual(
             set(gl.GLANCE_PAGES.keys()),
-            {"cpu", "ram", "disk", "clients", "uptime", "time", "power_warning", "ambient", "probe", "battery"},
+            {"cpu", "ram", "disk", "clients", "uptime", "time", "power_warning", "ambient", "probe", "battery",
+             "battery_runtime"},  # 2026-12-05: real UPS data, only on battery with a published range
         )
 
     def test_battery_page_needs_a_real_reading(self):
@@ -709,6 +710,23 @@ class ProgressionIsolationTests(unittest.TestCase):
                 f"piratebox_glance.py's actual code references {forbidden!r} - "
                 "this module must have zero path into Progression internals",
             )
+
+
+class BatteryRuntimePage(unittest.TestCase):
+    def test_only_on_battery_with_a_range(self):
+        p = gl.GLANCE_PAGES["battery_runtime"]
+        self.assertTrue(p["eligible"]({"ups_on_battery": True, "ups_runtime_short": "3-4.5H"}))
+        self.assertFalse(p["eligible"]({"ups_on_battery": False, "ups_runtime_short": "3-4.5H"}))
+        self.assertFalse(p["eligible"]({"ups_on_battery": True, "ups_runtime_short": None}))
+
+    def test_daemon_short_form_is_a_range_never_a_number(self):
+        import piratebox_oled_daemon as d
+        f = lambda rr: d.ups_runtime_short({"estimated": {"runtime_range_hours": rr}})
+        self.assertEqual(f([3.0, 4.5]), "3-4.5H")
+        self.assertEqual(f([0.0, 1.0]), "<1H")
+        self.assertIsNone(f([4.0, 3.0]))
+        self.assertIsNone(f(None))
+        self.assertIsNone(d.ups_runtime_short({"estimated": {"runtime_hours": 3.2}}))
 
 
 if __name__ == "__main__":

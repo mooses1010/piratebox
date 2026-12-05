@@ -137,7 +137,11 @@ if (in_array($format, ['txt', 'json', 'csv'], true)) {
             'battery_current_a_derived' => $ups['current_a'],
             'battery_power_w_derived' => $ups['power_w'],
             'calibration_verified' => $ups['calibration_verified'],
+            'calibration_provisional' => $ups['calibration_provisional'],
+            'shunt_ohms' => $ups['shunt_ohms'],
+            'percent_kind' => $ups['percent_kind'],
             'runtime_hours_estimate' => $ups['runtime_hours_estimate'],
+            'runtime_range_hours_estimate' => $ups['runtime_range_hours'],
             'alert' => $ups['alert'],
             'autoshutdown' => [
                 'mode' => $ups['autoshutdown']['mode'],

@@ -173,11 +173,19 @@ $html = piratebox_home_power_inner_html(hp_view(hp_block()));
 hp_assert('percent marked as estimate for screen readers', str_contains($html, '<span class="visually-hidden">about 76 percent</span>'));
 hp_assert('percent has an estimate tooltip', str_contains($html, 'title="Estimated from battery voltage"'));
 
-// Runtime: hidden even when published and calibration verified, while the switch is off.
-$rt = hp_block(array_replace_recursive($verified, ['estimated' => ['runtime_hours' => 3.4, 'runtime_basis' => 'x']]));
-hp_eq('runtime hidden while switch off', hp_view($rt)['runtime_hours'], null);
-hp_eq('switch is off', PIRATEBOX_HOME_POWER_SHOW_RUNTIME, false);
-hp_assert('runtime rendering ready', str_contains(hp_text(array_merge(hp_view(hp_block()), ['runtime_hours' => 3.4])), 'about 3.4 h left'));
+// Runtime (2026-12-05): only the published RANGE, only on battery.
+$rt = hp_block(['estimated' => ['runtime_hours' => 3.4, 'runtime_basis' => 'x']]);
+hp_eq('single number without a range is never shown', hp_view($rt)['runtime_text'], null);
+$rt = hp_block(['estimated' => ['runtime_hours' => 3.4, 'runtime_range_hours' => [3.0, 4.5], 'runtime_basis' => 'x']]);
+hp_assert('range shown on battery', str_contains(hp_text(hp_view($rt)), "about 3\u{2013}4.5 h left"));
+$rt = hp_block(['estimated' => ['runtime_range_hours' => [0.0, 1.0]]]);
+hp_assert('short range says under 1 h', str_contains(hp_text(hp_view($rt)), 'under 1 h left'));
+$rt = hp_block(['estimated' => ['runtime_range_hours' => [5.0, 2.0]]]);
+hp_eq('inverted range rejected', hp_view($rt)['runtime_text'], null);
+// Provisional calibration: idle near the ceiling = charged (not "fully")
+$v = hp_view(hp_block(array_replace_recursive($idle, ['calibration' => ['shunt_ohms' => 0.01, 'provisional' => true]])));
+hp_eq('idle provisional + high V -> full', $v['state'], 'full');
+hp_eq('provisional wording', hp_text($v), 'External power · Battery charged');
 
 // Battery icon fill quantised to quarters.
 $icon = piratebox_home_power_icon('battery', 76);

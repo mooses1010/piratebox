@@ -43,11 +43,11 @@ fi
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_DIR="/home/moose/piratebox-backups/ups-hat-d-pre-$(date +%Y%m%d-%H%M%S)"
 
-FILES_0755="piratebox_ups.py piratebox_status_helper.sh piratebox_ap_health.py piratebox_history_sampler.py piratebox_oled_daemon.py set_piratebox_ups_autoshutdown.sh"
+FILES_0755="piratebox_ups.py piratebox_status_helper.sh piratebox_ap_health.py piratebox_history_sampler.py piratebox_oled_daemon.py set_piratebox_ups_autoshutdown.sh piratebox_power_journal.py"
 FILES_0644="piratebox_glance.py piratebox_ups_shutdown.py"
 
 echo "== Pre-flight: syntax-check every file before installing anything =="
-for f in piratebox_ups.py piratebox_ups_shutdown.py piratebox_ap_health.py piratebox_history_sampler.py piratebox_oled_daemon.py piratebox_glance.py; do
+for f in piratebox_ups.py piratebox_ups_shutdown.py piratebox_ap_health.py piratebox_history_sampler.py piratebox_oled_daemon.py piratebox_glance.py piratebox_power_journal.py; do
     python3 -m py_compile "$REPO_DIR/$f"
 done
 bash -n "$REPO_DIR/piratebox_status_helper.sh"
@@ -85,6 +85,28 @@ else
     install -m 0644 -o root -g root "$REPO_DIR/etc/piratebox/ups-autoshutdown.conf" /etc/piratebox/ups-autoshutdown.conf
     echo "  installed /etc/piratebox/ups-autoshutdown.conf (mode=disabled)"
 fi
+echo
+echo "== Shunt calibration =="
+# 2026-12-05: no file = provisional 0.01 ohm (operator-approved,
+# POWER-UPS-DESIGN.md §14). To go back to the schematic value:
+#   echo shunt_ohms=0.05 | sudo tee /etc/piratebox/ups-calibration.conf
+if [ -f /etc/piratebox/ups-calibration.conf ]; then
+    echo "  kept existing /etc/piratebox/ups-calibration.conf: $(grep -E '^\s*shunt_ohms' /etc/piratebox/ups-calibration.conf || echo 'no shunt_ohms line (= provisional 0.01)')"
+else
+    echo "  none - provisional 0.01 ohm in use (revert: shunt_ohms=0.05 in /etc/piratebox/ups-calibration.conf)"
+fi
+
+echo
+echo "== Power journal (boot / orderly-stop markers, §16) =="
+install -m 0644 -o root -g root "$REPO_DIR/etc/systemd/system/piratebox-power-journal.service" /etc/systemd/system/
+systemctl daemon-reload
+if systemctl is-active --quiet piratebox-power-journal; then
+    echo "  already running (its boot record for this boot exists)"
+else
+    systemctl enable --now piratebox-power-journal.service
+fi
+python3 /usr/local/bin/piratebox_power_journal.py show | tail -3
+
 echo
 echo "== Read-only UPS probe (no register writes) =="
 python3 /usr/local/bin/piratebox_ups.py || echo "  (battery monitor not answering - see docs/POWER-UPS-DESIGN.md §10)"
