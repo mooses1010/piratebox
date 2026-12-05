@@ -1,0 +1,173 @@
+<?php
+declare(strict_types=1);
+
+// Live Display payload tests (includes/live_display.php), docs/LIVE-DISPLAY-DESIGN.md §6.
+// FieldSync and mesh inputs come from temp fixtures (PIRATEBOX_FS_TEST_ROOT,
+// PIRATEBOX_MESH_TEST_ROOT) seeded with deliberately sensitive values; the
+// test checks none of them reach the public payload, plus the honesty rules.
+// Hardware sections read this box's real (public) status files.
+// Run: php tools/test_live_display.php
+
+$root = sys_get_temp_dir() . '/ldtest-' . getmypid();
+putenv("PIRATEBOX_FS_TEST_ROOT=$root/fs");
+putenv("PIRATEBOX_MESH_TEST_ROOT=$root/mesh");
+require __DIR__ . '/../var/www/html/includes/live_display.php';
+
+$pass = 0;
+$fail = [];
+function t(string $label, bool $ok): void
+{
+    global $pass, $fail;
+    $ok ? $pass++ : $fail[] = $label;
+}
+function put(string $path, $data): void
+{
+    @mkdir(dirname($path), 0700, true);
+    file_put_contents($path, json_encode($data));
+}
+function rmrf(string $d): void
+{
+    if (!is_dir($d)) return;
+    foreach (scandir($d) as $f) {
+        if ($f === '.' || $f === '..') continue;
+        is_dir("$d/$f") ? rmrf("$d/$f") : unlink("$d/$f");
+    }
+    rmdir($d);
+}
+
+$now = time();
+$fs = "$root/fs";
+put("$fs/sys-status.json", ['generated_at' => $now, 'time_source' => ['ntp_synchronized' => true, 'rtc_detected' => true]]);
+put("$fs/run/status.json", [
+    'updated_at' => $now, 'phase' => 'complete',
+    'uplink' => ['state' => 'internet', 'trusted' => true, 'trust_label' => 'SecretHomeNet', 'fingerprint' => 'deadbeefcafe0123abcd',
+                 'address' => '192.168.77.5', 'gateway' => '192.168.77.1'],
+    'trusted_networks' => [['fp' => 'deadbeefcafe0123abcd', 'label' => 'SecretHomeNet']],
+    'location' => ['label' => 'Home', 'city' => 'Gresham', 'subdivision_name' => 'Oregon', 'country_name' => 'United States',
+                   'lat' => 45.4983, 'lon' => -122.431, 'timezone' => 'America/Los_Angeles'],
+    'stats' => ['last_success_at' => $now - 600, 'sessions' => 4, 'sessions_complete' => 4],
+    'clock' => ['offset_s' => 0, 'checked_at' => $now - 600],
+    'providers' => [
+        'nws_alerts_local' => ['id' => 'nws_alerts_local', 'name' => 'Local weather alerts', 'tier' => 1, 'category' => 'official', 'official' => true,
+                               'interval_min' => 10, 'last_success' => $now - 300, 'last_attempt' => $now - 300],
+        'nws_alerts_state' => ['id' => 'nws_alerts_state', 'name' => 'Statewide weather alerts', 'tier' => 1, 'category' => 'official', 'official' => true,
+                               'interval_min' => 10, 'last_success' => $now - 90000, 'last_attempt' => $now - 300, 'last_error' => 'timeout'],
+        'news_npr' => ['id' => 'news_npr', 'name' => 'NPR', 'tier' => 5, 'category' => 'news', 'interval_min' => 60, 'last_success' => $now - 600],
+        'osm_bulk' => ['id' => 'osm_bulk', 'name' => 'Bulk maps', 'bulk' => true],
+    ],
+]);
+put("$fs/state/data/nws_alerts_local.json", ['items' => [
+    ['id' => 'urn:oid:SECRET-ALERT-ID-1', 'event' => 'High Wind Warning', 'severity' => 'Severe', 'area' => 'Multnomah', 'scope' => 'local',
+     'published' => $now - 3600, 'expires' => $now + 7200, 'description' => str_repeat('Strong winds. ', 200)],
+    ['id' => 'urn:oid:OLD', 'event' => 'Frost Advisory', 'severity' => 'Minor', 'scope' => 'local', 'published' => $now - 90000, 'expires' => $now - 3600],
+]]);
+put("$fs/state/data/news_npr.json", ['source' => 'NPR', 'items' => [
+    ['title' => '<script>alert(1)</script> Headline', 'summary' => 'Summary', 'published' => $now - 100, 'url' => 'https://example.org/x'],
+]]);
+put("$root/mesh/run/public.json", [
+    'updated_at' => $now, 'connection' => ['state' => 'connected', 'since' => $now - 60, 'detail' => null], 'protocol' => 'meshtastic',
+    'capabilities' => ['channel_utilization' => true, 'max_text_bytes' => 200],
+    'policy' => ['public_channels' => [0]], 'web_tx_enabled' => false, 'limits' => ['guest_per_window' => 3],
+    'identity' => ['name' => 'Backpack', 'short' => 'BKPK', 'node_id' => '!a1b2c3d4'],
+    'channels' => [['index' => 0, 'name' => 'LongFast'], ['index' => 1, 'name' => 'FamilyPrivate']],
+    'nodes' => [['name' => 'Ridge', 'short' => 'RDG', 'last_heard' => $now - 30, 'snr' => 6.5, 'hops' => 1, 'position' => ['lat' => 45.111, 'lon' => -122.222]]],
+    'messages' => [
+        ['channel' => 0, 'from' => 'RDG', 'text' => 'hello mesh', 'rx_time' => $now - 20, 'snr' => 6.5, 'hops' => 1, 'mine' => false],
+        ['channel' => 1, 'from' => 'MOM', 'text' => 'PRIVATE-FAMILY-TEXT', 'rx_time' => $now - 10],
+    ],
+    'tx' => ['abc123' => ['state' => 'queued', 'detail' => null, 'at' => $now]],
+    'radio' => ['channel_util' => 7.25],
+]);
+
+$p = piratebox_display_build($now);
+$json = json_encode($p);
+
+// ---- privacy boundary
+t('valid JSON', is_string($json) && json_decode($json, true) !== null);
+foreach (['SecretHomeNet', 'deadbeefcafe0123abcd', 'trust_label', 'trusted_networks', '192.168.77', 'SECRET-ALERT-ID', 'PRIVATE-FAMILY-TEXT',
+          'FamilyPrivate', '45.111', '-122.222', '!a1b2c3d4', 'abc123', 'guest_per_window', 'ssh_sessions', 'Bulk maps'] as $needle) {
+    t("payload omits $needle", !str_contains($json, $needle));
+}
+t('no DS18B20 ROM ids', !preg_match('/\b28[0-9a-f]{14}\b/', $json));
+t('no battery current/runtime', !str_contains($json, 'current_a') && !str_contains($json, 'runtime_hours'));
+t('uplink is a state word only', $p['fieldsync']['uplink'] === 'internet');
+
+// ---- alerts honesty
+t('active severe alert present', count($p['alerts']['active']) === 1 && $p['alerts']['active'][0]['event'] === 'High Wind Warning');
+t('expired alert not active', $p['alerts']['expired_count'] === 1);
+t('alert id hashed', strlen($p['alerts']['active'][0]['id']) === 16);
+t('alert description capped', mb_strlen($p['alerts']['active'][0]['description']) <= 600);
+t('stale/failing coverage reported', (static function () use ($p) {
+    foreach ($p['alerts']['coverage'] as $c) if ($c['class'] === 'stale' && $c['failing']) return true;
+    return false;
+})());
+$kinds = array_column($p['priority'], 'kind');
+t('severe alert becomes an alert-kind priority', in_array('alert', $kinds, true));
+t('priority keys do not leak alert ids', !str_contains(json_encode($p['priority']), 'SECRET'));
+
+// ---- untrusted content is data, not markup
+t('headline kept as plain text (escaped by the client)', str_contains($p['news'][0]['items'][0]['title'], '<script>'));
+t('news labelled with geographic level', $p['news'][0]['level'] === 'National');
+t('bulk providers not listed', !in_array('Bulk maps', array_column($p['fieldsync']['providers'], 'name'), true));
+
+// ---- mesh
+t('mesh connected', $p['mesh']['state'] === 'connected');
+t('only public channels', array_column($p['mesh']['channels'], 'name') === ['LongFast']);
+t('only public-channel messages', count($p['mesh']['messages']) === 1 && $p['mesh']['messages'][0]['text'] === 'hello mesh');
+t('no positions for nodes', !isset($p['mesh']['nodes'][0]['position']) && !isset($p['mesh']['nodes'][0]['lat']));
+t('web tx flag passed through as false', $p['mesh']['web_tx_enabled'] === false);
+t('channel utilisation', $p['mesh']['channel_util'] === 7.3 || $p['mesh']['channel_util'] === 7.2);
+
+// ---- mesh disconnected / not installed
+rmrf("$root/mesh");
+$p2 = piratebox_display_build($now);
+t('mesh absent -> not_running state, no messages', $p2['mesh']['state'] === 'not_running' && $p2['mesh']['messages'] === []);
+
+// ---- nothing downloaded: never "no emergencies"
+rmrf("$fs/state");
+put("$fs/run/status.json", ['updated_at' => $now, 'phase' => 'offline', 'providers' => [], 'stats' => []]);
+$p3 = piratebox_display_build($now);
+t('no alert data -> any_data false', $p3['alerts']['any_data'] === false && $p3['alerts']['active'] === []);
+t('no weather -> unavailable', $p3['weather']['available'] === false && $p3['weather']['observation'] === null);
+
+// ---- clock untrusted: alerts become "unknown", never active
+rmrf($root);
+put("$fs/sys-status.json", ['generated_at' => $now, 'time_source' => ['ntp_synchronized' => false, 'rtc_detected' => false]]);
+put("$fs/run/status.json", ['updated_at' => $now, 'phase' => 'offline', 'stats' => [],
+    'providers' => ['nws_alerts_local' => ['name' => 'Local', 'interval_min' => 10, 'last_success' => $now - 100]]]);
+put("$fs/state/data/nws_alerts_local.json", ['items' => [['id' => 'x', 'event' => 'Flood Watch', 'severity' => 'Severe', 'expires' => $now + 3600]]]);
+$p4 = piratebox_display_build($now);
+t('untrusted clock -> alert status unknown', $p4['alerts']['active'] === [] && count($p4['alerts']['unknown']) === 1 && $p4['alerts']['clock_trusted'] === false);
+
+// ---- helpers
+t('str caps and flattens', piratebox_display_str("a\n\n b", 10) === 'a b' && mb_strlen(piratebox_display_str(str_repeat('x', 50), 10)) === 10);
+t('str rejects arrays', piratebox_display_str(['x']) === null);
+t('maps list empty without catalog files', is_array(piratebox_display_maps()['maps']));
+
+// ---- cache: second call within TTL returns the same bytes
+$name = 'test-' . getmypid();
+$a = piratebox_display_cached($name, 60, static fn() => ['n' => 1]);
+$b = piratebox_display_cached($name, 60, static fn() => ['n' => 2]);
+t('cache shares a build', $a === $b);
+@unlink(rtrim(sys_get_temp_dir(), '/') . "/piratebox-display-$name.json");
+
+// ---- page files: no data inserted with innerHTML
+$js = file_get_contents(__DIR__ . '/../var/www/html/public/display/display.js');
+preg_match_all('/innerHTML\s*=\s*([^;]+);/', $js, $m);
+$okInner = true;
+foreach ($m[1] as $rhs) {
+    if (trim($rhs) !== 'svg') $okInner = false;
+}
+t('innerHTML only inside icon()', $okInner && count($m[1]) === 1);
+preg_match_all('/\bicon\(([^,)]+)/', $js, $ic);
+$okIcon = true;
+foreach ($ic[1] as $arg) {
+    if (!preg_match('/^(IC\.\w+|wxIcon\(|svg$)/', trim($arg))) $okIcon = false;
+}
+t('icon() only receives fixed templates', $okIcon && count($ic[1]) > 5);
+t('display never posts', !preg_match("/method:\s*'POST'|method:\s*\"POST\"/i", $js));
+
+rmrf($root);
+echo "$pass passed, " . count($fail) . " failed\n";
+foreach ($fail as $f) echo "  FAIL: $f\n";
+exit($fail ? 1 : 0);
