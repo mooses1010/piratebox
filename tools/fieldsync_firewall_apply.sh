@@ -28,6 +28,12 @@ apply)
     ln -sf "$backup" /root/nftables-before-fieldsync-latest.nft
     systemd-run --unit="$UNIT" --on-active=120 /usr/sbin/nft -f "$backup"
     nft -f "$NEW"
+    # The profile loads with its boot defaults (SSH rate-limited, admin
+    # closed); evaluate FieldSync's current report right away so a trusted
+    # home network gets its full verdict without waiting for the timer.
+    PIRATEBOX_FW_RECOVERY_S=600 bash "$REPO_DIR/piratebox_fieldsync_firewall.sh" || true
+    nft list chain inet filter eth0_ssh | sed -n 3p | sed 's/^/  eth0 ssh now: /'
+    nft list chain inet filter eth0_mgmt | sed -n 3p | sed 's/^/  eth0 admin now: /'
     echo "Applied. Rollback to $backup in 120 s."
     echo "NOW open a second SSH session. If it works: sudo $0 --confirm"
     ;;
@@ -39,9 +45,12 @@ apply)
     install -m 0644 -o root -g root "$REPO_DIR/etc/systemd/system/piratebox-fieldsync-firewall.service" /etc/systemd/system/
     install -m 0644 -o root -g root "$REPO_DIR/etc/systemd/system/piratebox-fieldsync-firewall.path" /etc/systemd/system/
     systemctl daemon-reload
-    systemctl enable --now piratebox-fieldsync-firewall.path
+    install -m 0644 -o root -g root "$REPO_DIR/etc/systemd/system/piratebox-fieldsync-firewall.timer" /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now piratebox-fieldsync-firewall.path piratebox-fieldsync-firewall.timer
     systemctl start piratebox-fieldsync-firewall.service || true
-    echo "Confirmed and persisted. eth0 management chain now follows FieldSync's trust report."
+    echo "Confirmed and persisted. eth0 management chains now follow FieldSync's trust report"
+    echo "(and the 30 s timer). Recovery without SSH: power-cycle -> SSH-only window for 10 min."
     ;;
 --rollback)
     systemctl stop "$UNIT.timer" 2>/dev/null || true

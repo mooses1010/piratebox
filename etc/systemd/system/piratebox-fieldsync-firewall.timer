@@ -1,0 +1,14 @@
+[Unit]
+Description=Re-evaluate the eth0 field-firewall verdict (link changes, recovery-window expiry)
+
+# The .path unit reacts to FieldSync's trust file; this timer covers what
+# no file change announces: a cable swapped while FieldSync is silent, and
+# the end of the post-boot SSH recovery window. Cost: one short shell run
+# with three `nft list chain` calls every 30 s.
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

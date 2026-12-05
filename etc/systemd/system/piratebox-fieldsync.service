@@ -20,9 +20,10 @@ ExecStart=/usr/bin/python3 -I /usr/local/bin/piratebox_fieldsync.py daemon
 Restart=on-failure
 RestartSec=30
 # Whenever the daemon exits (stop, crash, OOM kill), replace the trust word
-# with "stopped" so the optional field firewall (piratebox_fieldsync_firewall.sh)
-# re-opens eth0 management access instead of keeping a stale "untrusted"
-# verdict - a dead FieldSync must never lock the operator out at home.
+# with "stopped": an explicit "no current report". The field firewall
+# (piratebox_fieldsync_firewall.sh) never reads it as trust - it holds the
+# last real verdict only while the cable stays plugged in (revised
+# 2026-12-04 late night; the earlier "stopped -> open" rule was fail-open).
 ExecStopPost=-/bin/sh -c 'printf "stopped\\n" > /run/piratebox-fieldsync/trust'
 
 # Durable cache (world-readable so PHP can show it) and live status (tmpfs).

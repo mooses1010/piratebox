@@ -50,8 +50,13 @@ if grep -q 'iifname != { "eth0", "lo" } tcp dport 22 reject' /etc/nftables.conf 
 else
     warn "SSH restriction rule not found in /etc/nftables.conf"
 fi
-if grep -q 'chain eth0_mgmt' /etc/nftables.conf 2>/dev/null; then
+if grep -q 'chain eth0_ssh' /etc/nftables.conf 2>/dev/null; then
     ok "field profile installed (eth0 management follows FieldSync trust)"
+    last=$(journalctl -t piratebox-fieldsync-firewall -n 1 -o cat --no-pager 2>/dev/null)
+    info "last verdict: ${last:-<none logged yet>}"
+    systemctl is-active --quiet piratebox-fieldsync-firewall.timer && ok "re-evaluation timer active" || warn "re-evaluation timer not active"
+elif grep -q 'chain eth0_mgmt' /etc/nftables.conf 2>/dev/null; then
+    warn "an OLD single-chain field profile is installed - re-apply tools/fieldsync_firewall_apply.sh"
 else
     info "field profile NOT installed: SSH, web/admin, DNS and mDNS answer on any Ethernet network"
 fi
