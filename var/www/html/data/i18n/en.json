@@ -45,6 +45,8 @@
   "utility.card.emergency.desc": "Power outages, storms, floods, heat/cold & other outage guidance",
   "utility.card.situation.title": "Situation Room",
   "utility.card.situation.desc": "Cached alerts, forecast, hazards & news - refreshed whenever PirateBox gets internet",
+  "utility.card.display.title": "Live Display",
+  "utility.card.display.desc": "A fullscreen, rotating information display for a spare tablet, monitor or TV",
   "utility.card.mesh.title": "Mesh Communications",
   "utility.card.mesh.desc": "LoRa mesh messages heard by a connected Meshtastic or MeshCore radio",
   "utility.card.firstaid.title": "First Aid",

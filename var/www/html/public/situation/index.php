@@ -156,6 +156,7 @@ $alertsHtml = ob_get_clean();
             </p>
             <p class="sit-status sit-status-<?= $h($summary['tone']) ?>"><span class="sit-dot" aria-hidden="true"></span> <strong><?= $h($summary['text']) ?></strong> <span class="muted">&mdash; <?= $h($summary['detail']) ?></span></p>
             <p class="muted sit-small">Everything on this page is stored on this PirateBox and works with no internet connection. It is refreshed automatically when the box is plugged into a network with internet access. PirateBox is not an official emergency service.</p>
+            <p class="sit-small"><a href="/display/?profile=situation">Open as a Live Display &rarr;</a> <span class="muted">fullscreen, rotating, for a spare screen or tablet</span></p>
         </header>
 
         <nav class="sit-scopes" aria-label="Geographic filter">
