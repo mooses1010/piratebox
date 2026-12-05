@@ -776,6 +776,48 @@ a longer slope to compare against the 53G discharge curve, which bounds
 the shunt question without opening the case. Definitive calibration still
 needs an inline USB-C power meter or a multimeter in series (hardware).
 
+### 10g. Undervoltage after charge termination (2026-12-04 night, read-only)
+
+Kernel undervoltage events this boot: 33. By hour: 15 h 1, 16 h 14 (Ethernet
+and service work, then battery run 1), 17 h 2, 18 h 3, 19 h 1, **20 h 10**
+(after charging stopped at ~19:57), 21 h 2 so far. Each lasts 4-6 s.
+
+**15-minute 1 Hz correlation run** (`tools/undervoltage_watch.py`,
+21:07-21:22, on the charger, charge terminated, battery 4.18-4.19 V, flow
+"idle"; log `~/piratebox-field-tests/uv-20261204-postterm.jsonl`):
+
+| Measure | Result |
+|---|---|
+| Samples | 895 |
+| Undervoltage onsets | 2 (21:15:27, 21:16:06), 6 s in total |
+| CPU busy, whole run | median 5.9 %, 95th pct 35.5 %, max 80.6 % |
+| Highest CPU in the 5 s before each onset | 38.9 % (deploy + backup just before), **8.7 %** |
+| Seconds at ≥ 38.9 % CPU **without** undervoltage | 29 |
+| CPU clock at onset | 1400 MHz (not yet throttled) |
+
+Also from the history recorder for the 10 post-termination events between
+19:57 and 21:00: 1-minute load 0.22-0.73 (median for the period 0.4),
+battery current within ±0.02 A at the 0.05 Ω scale.
+
+**Reading.** The dips are **not driven by Pi CPU load**: the busiest seconds
+passed without one, and one began at under 9 % CPU. They do not need the
+battery to be supplying current either (current near zero). What they
+share is that the HAT is on the charger with charging terminated. Two
+explanations fit and cannot be separated by software: (a) the HAT's 5 V
+output/power-path stage briefly sagging when its charger re-evaluates or
+tops up after termination, or (b) the intermittent pogo-pin 5 V contact
+already suspected in POWER-INTEGRITY-DIAGNOSIS.md §15, which would show
+regardless of load. The battery cells themselves are not implicated
+(steady 4.18-4.19 V).
+
+**Not done (needs hardware or the operator):** measuring the Pi's 5 V rail
+at the GPIO header with a meter or scope during a dip; an inline USB-C
+meter on the charger input; comparing a run with the charger unplugged
+(battery run 2 will provide that: 5 events in 10 min during run 1).
+Impact so far: none observed - no service failure, no I2C or USB loss, no
+filesystem errors. The SD-card corruption risk from repeated dips is small
+but real, which keeps this on the list.
+
 ## 11. Future improvements (not started)
 
 - Flip `SHUNT_SCALE_VERIFIED` / `SIGN_CONVENTION_VERIFIED` after §10;
