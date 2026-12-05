@@ -180,6 +180,10 @@ rows, a 2.7 GB dev-backup folder).
 
 ## 3. Future feature recorded: FieldSync Wireless Uplink
 
+> **Superseded detail (2026-12-04 night):** the current design, updated after
+> the field-firewall and HTTPS-admin work, is **docs/WIRELESS-UPLINK-DESIGN.md**.
+> This section keeps the original scenario.
+
 **Goal.** At a hotel (or a friend's house), the operator opens an
 authenticated admin page, scans for nearby Wi-Fi, picks the network, enters
 its password, and PirateBox runs its normal FieldSync over that uplink,

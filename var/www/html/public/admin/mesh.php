@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-session_start();
+require_once __DIR__ . '/../../includes/admin_channel.php';
+piratebox_admin_session_start();
 
 // Mesh Communications - operator page (2026-12-04, docs/MESH-DESIGN.md §6-7).
 //
@@ -12,7 +13,6 @@ session_start();
 // allowed, from anywhere, as a safety stop.
 
 require_once __DIR__ . '/../../includes/config.php';
-require_once __DIR__ . '/../../includes/admin_channel.php';
 require_once __DIR__ . '/../../includes/mesh.php';
 
 if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));

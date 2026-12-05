@@ -416,6 +416,12 @@ try:
     import piratebox_fieldsync_oled
 except Exception:  # noqa: BLE001
     piratebox_fieldsync_oled = None
+# Admin certificate fingerprint page during HTTPS enrollment (2026-12-04,
+# docs/SECURE-ADMIN-DESIGN.md). Optional in the same way.
+try:
+    import piratebox_admin_tls_oled
+except Exception:  # noqa: BLE001
+    piratebox_admin_tls_oled = None
 
 I2C_PORT = 1
 I2C_ADDRESS = 0x3C
@@ -1712,11 +1718,23 @@ def render_achievement(draw, font, font_small, name: str) -> None:
 PAGE_ORDER = ["status", "time", "network", "health"]
 
 
-def page_rotation(fs_view) -> list:
+def page_rotation(fs_view, cert_view=None) -> list:
     """The serious rotation, plus a FieldSync page whenever FieldSync is
     installed and running (it is information, not a warning, so it rotates
-    in every tier, including Emergency)."""
-    return PAGE_ORDER + ["fieldsync"] if fs_view else PAGE_ORDER
+    in every tier, including Emergency), plus the admin-certificate
+    fingerprint page only while HTTPS admin enrollment is open."""
+    pages = PAGE_ORDER + ["fieldsync"] if fs_view else list(PAGE_ORDER)
+    return pages + ["admin_cert"] if cert_view else pages
+
+
+def render_admin_cert(draw, font, font_small, v: dict, alive_on: bool) -> None:
+    header_bar(draw, "ADMIN CERT", font_small, icon_network, alive_on)
+    if not v:
+        draw.text((0, 20), "Not installed", font=font, fill="white")
+        return
+    draw.text((0, 13), "CA SHA-256:", font=font_small, fill="white")
+    for i, line in enumerate(v.get("lines", [])[:4]):
+        draw.text((0, 22 + 10 * i), str(line)[:21], font=font_small, fill="white")
 
 
 def render_fieldsync(draw, font, font_small, v: dict, alive_on: bool) -> None:
@@ -1764,6 +1782,8 @@ def build_frame(
         render_health(draw, font, font_small, status, stale, alive_on, hardware_warning_text, temp_unit)
     elif page == "fieldsync":
         render_fieldsync(draw, font, font_small, (extra or {}).get("view"), alive_on)
+    elif page == "admin_cert":
+        render_admin_cert(draw, font, font_small, (extra or {}).get("view"), alive_on)
     elif page == "silly":
         render_silly(draw, font, font_small, extra["render"], extra["tier"], alive_on)
     elif page == "level_up":
@@ -2273,7 +2293,13 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001 - optional page, never fatal
                 log.warning("FieldSync view failed (%s) - continuing without it.", exc)
                 fs_view, fs_takeover = None, False
-        fs_rotation = page_rotation(fs_view)
+        cert_view = None
+        if piratebox_admin_tls_oled is not None:
+            try:
+                cert_view = piratebox_admin_tls_oled.view()
+            except Exception as exc:  # noqa: BLE001 - optional page, never fatal
+                log.warning("Admin certificate view failed (%s) - continuing without it.", exc)
+        fs_rotation = page_rotation(fs_view, cert_view)
         ssh_active = read_ssh_established()
         status_check_active = read_status_check_active(now)
         status_check_just_started = status_check_active and not status_check_was_active
@@ -2704,6 +2730,8 @@ def main() -> int:
 
         if page == "fieldsync":
             extra = {"view": fs_view}
+        elif page == "admin_cert":
+            extra = {"view": cert_view}
         try:
             new_image = build_frame(
                 device, page, font, font_small, font_big, status, stale, mode,

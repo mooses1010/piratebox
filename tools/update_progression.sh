@@ -64,7 +64,7 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-for f in piratebox_progression.py piratebox_oled_daemon.py piratebox_bh1750.py piratebox_glance.py piratebox_fieldsync_oled.py; do
+for f in piratebox_progression.py piratebox_oled_daemon.py piratebox_bh1750.py piratebox_glance.py piratebox_fieldsync_oled.py piratebox_admin_tls_oled.py; do
     cp "$REPO_ROOT/$f" "/usr/local/bin/$f"
     chown root:root "/usr/local/bin/$f"
     chmod 755 "/usr/local/bin/$f"

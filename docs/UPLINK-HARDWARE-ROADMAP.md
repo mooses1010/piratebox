@@ -7,6 +7,10 @@ sign-off and a power-budget check before it becomes permanent.
 
 ## 1. Connectivity roadmap
 
+Wi-Fi uplink design (onboard `wlan0` as station, ALFA stays the AP):
+**docs/WIRELESS-UPLINK-DESIGN.md** (2026-12-04). HTTPS admin, which it
+depends on for entering Wi-Fi passwords: docs/SECURE-ADMIN-DESIGN.md.
+
 | Stage | Uplink | Approach | Guardrails |
 |---|---|---|---|
 | **1 (done, software)** | Ethernet (eth0) | FieldSync detects link → DHCP → gateway → DNS → captive portal → verified HTTPS; syncs prioritised providers | untrusted by default; outbound HTTPS to configured providers only; optional field firewall profile (FIELDSYNC-DESIGN §4) |

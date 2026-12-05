@@ -61,46 +61,20 @@ server {
     # out - no default credential) by the installer; run
     # setup_admin_password.sh to set a real password. See
     # docs/OPERATIONAL-DECISIONS.md.
-    location ^~ /admin/ {
-        auth_basic "PirateBox Admin";
-        auth_basic_user_file /etc/nginx/.piratebox_admin_htpasswd;
+    # /admin/ on port 80 lives in a snippet so HTTPS enforcement can swap
+    # it for a redirect without touching this file (setup_piratebox_admin_tls.sh;
+    # docs/SECURE-ADMIN-DESIGN.md). The "open" variant is byte-for-byte the
+    # block that used to be inline here.
+    include /etc/nginx/snippets/piratebox-admin-http.conf;
 
-        try_files $uri $uri/ /admin/index.php?$args;
-
-        # Explicit auth_basic repeated here too (nginx already inherits it
-        # from the parent block) so this stays protected even if the
-        # blocks above are ever reordered or split apart.
-        location ~ \.php$ {
-            auth_basic "PirateBox Admin";
-            auth_basic_user_file /etc/nginx/.piratebox_admin_htpasswd;
-
-            try_files $uri =404;
-            fastcgi_split_path_info ^(.+\.php)(/.+)$;
-            fastcgi_index index.php;
-            include fastcgi_params;
-            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-            fastcgi_param DOCUMENT_ROOT $document_root;
-            fastcgi_pass unix:/run/php/php8.4-fpm.sock;
-        }
+    # The admin CA certificate (public; verify its fingerprint on the OLED or
+    # over SSH before trusting it). Downloadable over HTTP for enrollment.
+    location = /piratebox-admin-ca.crt {
+        alias /etc/piratebox/admin-ca-public/piratebox-admin-ca.crt;
+        default_type application/x-x509-ca-cert;
+        add_header Cache-Control "no-store" always;
     }
 
-    # Round 9: static assets (JS/CSS/images/fonts) get an explicit
-    # Cache-Control so a browser always revalidates with the server
-    # before reusing a cached copy. Before this, no Cache-Control
-    # header was set at all here, so browsers fell back to heuristic
-    # freshness (commonly a fraction of the file's age since it was
-    # last modified) - this was a real, confirmed cause of the round-8
-    # theme-selector bug report: a browser could silently keep serving
-    # an old cached assets/scripts.js or assets/styles.css after a
-    # deploy, with no visible error, until its own heuristic window
-    # happened to expire. "no-cache" (despite the name) still allows
-    # normal fast conditional-GET caching (a 304 when nothing changed,
-    # no re-download) - it just guarantees a check against the
-    # server's current ETag/Last-Modified happens on every use, so a
-    # real deploy is picked up on the very next load rather than after
-    # an unpredictable, browser-specific delay. See
-    # docs/OPERATIONAL-DECISIONS.md "Round 9: Theme Selector Regression
-    # - Root Cause and Fix" for the full diagnosis.
     location ^~ /assets/ {
         add_header Cache-Control "no-cache" always;
         try_files $uri =404;

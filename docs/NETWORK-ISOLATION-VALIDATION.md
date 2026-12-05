@@ -1,6 +1,8 @@
 # Network isolation and field-firewall validation
 
-Status (2026-12-04): read-only review done; **supervised test pending**.
+Status (2026-12-04, late night): profile redesigned (no fail-open) and
+validated with real packets in a network namespace; **supervised test on
+the real box pending** (§3).
 Automated snapshot: `tools/network_isolation_check.sh` (no root, changes
 nothing).
 
@@ -17,85 +19,101 @@ nothing).
 | mDNS (avahi) | Announces the box's name on every network incl. unfamiliar Ethernet | `avahi-daemon.conf` has no interface limit |
 | nftables forward policy | accept (kernel forwarding is off, so nothing is forwarded); the field profile adds `policy drop` | `/etc/nftables.conf` |
 | FieldSync trust | `trusted` (home network recognised; replug retest passed 16:25) | `/run/piratebox-fieldsync/trust` |
+| HTTPS admin | built, not installed (SECURE-ADMIN-DESIGN.md §6-8) | `setup_piratebox_admin_tls.sh status` |
 
-## 2. The prepared field profile (`etc/nftables-fieldsync.conf`) - review
+## 2. The field profile (`etc/nftables-fieldsync.conf`), revised 2026-12-04 late night
 
-Good:
-- Superset of the live file (keeps the SSH rule verbatim).
-- eth0 inbound: only replies, DHCP client, essential ICMP/ICMPv6; SSH, HTTP,
-  DNS, DHCP-server and mDNS go through one chain `eth0_mgmt` whose single
-  verdict FieldSync's trust word flips (accept at home / drop in the field).
-- `forward` policy drop on top of `ip_forward=0`.
-- Boot default for `eth0_mgmt` is accept, so an absent FieldSync can never
-  lock the operator out at boot.
-- Apply script: `nft -c` syntax check, ruleset backup in `/root`, **120 s
-  automatic rollback** via a transient systemd timer, `/etc/nftables.conf`
-  untouched until `--confirm` from a second SSH session; reboot before
-  confirm = old rules.
+Three chains on eth0 only; the visitor side (`pb-ap`) is never touched:
 
-Fixed in this pass:
-- **Stale-verdict lockout:** if FieldSync stopped or crashed after
-  reporting `untrusted`, the chain stayed `drop` indefinitely - SSH closed
-  even after returning home. Now the FieldSync unit writes `stopped` on
-  every exit (`ExecStopPost`) and the firewall helper maps
-  `stopped`/missing to **accept**. Tested with a fake `nft`
-  (`tools/test_fieldsync_firewall.py`, 6 cases).
+| Chain | Covers | trusted | untrusted / nolink | no report, same cable session | no report, ≤10 min after boot | no report otherwise |
+|---|---|---|---|---|---|---|
+| `eth0_ssh` | SSH 22 | accept | drop | hold last real verdict | **limit 6 new/min** | drop |
+| `eth0_mgmt` | web+admin 80/443, DNS 53, DHCP-server 67, mDNS 5353 in | accept | drop | hold | drop | drop |
+| `eth0_mdns_out` | our own mDNS announcements out of eth0 | accept | drop | hold | drop | drop |
 
-Known limitations (documented, not fixed):
-- **Trust is a fingerprint, not authentication.** A field network that
-  imitates the home router's MAC and gateway address would be treated as
-  home. Acceptable for "don't expose SSH at a hotel"; not a defence against
-  a targeted attacker on the same wire.
-- Trust flips after the replug probe (≈4 s after DHCP in the 16:25 test):
-  for those seconds on an untrusted network the previous verdict applies.
-  On a *new* boot the default is accept until FieldSync's first report.
-- Only eth0 is covered. A future `wlan0` uplink must be added to the same
-  chain before it is enabled (SECURE-ADMIN-DESIGN.md phase 4).
-- avahi is not limited by the firewall profile's chain on IPv6 multicast in
-  all cases; simplest complete fix is `deny-interfaces=eth0` in
-  `avahi-daemon.conf` (a separate, small operator change; `piratebox.local`
-  on the home LAN would then stop resolving - decide first).
-- Port 443 is not in the chain yet; add it with the HTTPS phase.
+Plus `forward` policy drop on top of `ip_forward=0`, and the existing
+`iifname != {eth0, lo} tcp dport 22 reject` rule kept verbatim.
+
+**Fail-open removed.** The previous revision mapped a stopped FieldSync
+(`stopped` / missing trust file) to *accept*. SSH on this box uses password
+authentication, so that meant: FieldSync crashes at a hotel → SSH and admin
+open to the hotel network. A stopped service is now never treated as
+trust. "No report" holds the last real verdict only while
+`/sys/class/net/eth0/carrier_changes` is unchanged (the same cable plugged
+into the same network since that verdict); any unplug/replug invalidates
+it. The helper runs on every trust-file change (`.path`) and every 30 s
+(`.timer`), so a stale verdict cannot outlive FieldSync.
+
+**Recovery paths that do not depend on the current SSH session:**
+
+| Situation | Path |
+|---|---|
+| Profile just applied, something wrong | Automatic: transient systemd timer restores the saved ruleset after 120 s unless `--confirm` (from a *second* SSH session) |
+| Field network wrongly untrusted / home not recognised | **Visitor Wi-Fi admin** (`http(s)://10.0.0.1/admin/fieldsync.php` → "Trust the network on Ethernet now"): pb-ap is outside the profile |
+| FieldSync broken (no reports) | Power-cycle: SSH reachable, rate-limited, for 10 min after boot until FieldSync reports |
+| Everything else | HDMI + keyboard console; `sudo systemctl disable --now piratebox-fieldsync-firewall.{path,timer}` and restore `/etc/nftables.conf.pre-fieldsync.*` |
+
+**Tested with real packets, unprivileged:**
+`tools/test_fieldsync_firewall_netns.py` builds a user + network namespace
+with veth `eth0` and `pb-ap`, loads the real profile with `nft`, runs the
+real helper, and sends real TCP/UDP from a "LAN" and a "visitor" namespace
+for 15 states (trusted, untrusted, nolink, stopped within/after the
+recovery window, held across a replug, garbage word, missing file, ...).
+It also proves the visitor side is unchanged in every state, the SSH rate
+limit drops the 7th new connection in a minute, and nothing is forwarded.
+
+**Known limitations (documented, not fixed):**
+- Trust is a fingerprint (gateway MAC + network), not authentication. A
+  network imitating the home router would be treated as home. Fine for
+  "don't expose SSH at a hotel"; not a defence against a targeted attacker
+  on the same wire.
+- After a replug the box is closed until FieldSync re-recognises home
+  (≈4 s in the 16:25 retest).
+- **DHCP still sends the hostname** `piratebox` to every network
+  (`ipv4.dhcp-send-hostname` = NM default). Optional fix:
+  `nmcli connection modify <eth0 profile> ipv4.dhcp-send-hostname no
+  ipv6.dhcp-send-hostname no` (operator decision; home router would then
+  list the box without a name).
+- avahi itself still runs on eth0; the profile blocks its traffic in both
+  directions on untrusted networks. `deny-interfaces=eth0` in avahi would
+  remove `piratebox.local` on the home LAN too - not done.
+- Only eth0. A Wi-Fi uplink must join the same chains first
+  (WIRELESS-UPLINK-DESIGN.md §4).
+- HTTPS does not open anything: 443 is in `eth0_mgmt` like 80.
 
 ## 3. Supervised test procedure (operator present, Claude in tmux)
 
-Preconditions: SSH session A inside tmux; a phone; this checkout on main;
-`CURRENT-WORK.md` written; recorder started
-(`tools/field_test_logger.sh ethernet 1200 5` in its own tmux session).
+Preconditions: this Claude session inside tmux; a phone on PirateBox
+Wi-Fi; a laptop on the home LAN able to SSH; `CURRENT-WORK.md` written;
+recorder in its own tmux session
+(`tools/field_test_logger.sh ethernet 2400 5`); HDMI console reachable as
+a last resort.
 
-1. **Baseline** - Claude runs `tools/network_isolation_check.sh`, saves output.
-2. **Apply** - operator, session A: `sudo tools/fieldsync_firewall_apply.sh`.
-   The 120 s rollback clock starts.
-3. **Prove management still works** - operator opens a *new* SSH session B
-   from the home LAN within 120 s. Also open `http://<pi-ethernet-ip>/admin/`
-   from the laptop. If either fails: do nothing; rules roll back by
-   themselves at 120 s (or `sudo tools/fieldsync_firewall_apply.sh --rollback`).
-4. **Confirm** - from session B: `sudo tools/fieldsync_firewall_apply.sh --confirm`.
-   Claude verifies the chain verdict is `accept` (trust `trusted`).
-5. **Visitor side** - phone on PirateBox Wi-Fi: portal, chat, files,
-   Situation Room, Live Display load; `https://example.com` does **not**
-   load (no internet through PirateBox); an SSH app to 10.0.0.1:22 is refused.
-6. **Field simulation without leaving home** - operator, admin FieldSync
-   page: "Forget trusted networks". Within one probe the trust word becomes
-   `untrusted` and the chain `drop`. Expected: session A **stays connected**
-   (established connections are accepted); a *new* SSH from the laptop
-   **fails**; `http://<pi-ethernet-ip>/` fails; FieldSync still syncs
-   (outbound allowed). Claude watches from session A.
-7. **Return home** - press "Trust the network on Ethernet now" from the
-   phone (visitor Wi-Fi admin still works) → `trusted` → `accept`; new SSH
-   from the laptop works again.
-8. **Fail-open check** - Claude: `sudo systemctl stop piratebox-fieldsync`
-   is *not* in Claude's sudo grant, so the operator runs it after step 6's
-   `drop`, and confirms new SSH works again within a second
-   (`stopped` → accept); then `sudo systemctl start piratebox-fieldsync`.
-9. **Reboot persistence** (optional, separate, coordinated): after a reboot
-   SSH works before FieldSync starts (boot default accept).
-10. Claude reruns the check script and records results in CHECKPOINTS.md.
+| # | Who | Action | Expected |
+|---|---|---|---|
+| 1 | Claude | `tools/network_isolation_check.sh` → baseline file | profile "not installed" |
+| 2 | Operator, session A | `sudo tools/fieldsync_firewall_apply.sh` | prints `eth0 ssh now: accept`, `admin now: accept` (home trusted); 120 s rollback armed |
+| 3 | Operator, laptop | **new** SSH session B within 120 s; open `http://<pi-lan-ip>/admin/` | both work. If not: wait - rules roll back at 120 s |
+| 4 | Operator, session B | `sudo tools/fieldsync_firewall_apply.sh --confirm` | path + timer enabled; Claude sees helper log "trusted" |
+| 5 | Operator, phone | portal, chat, files, Situation Room, Live Display; `https://example.com`; SSH app to 10.0.0.1 | site works; example.com does not load; SSH refused |
+| 6 | Operator, phone admin | FieldSync → "Forget trusted networks" | within one probe: trust `untrusted`; Claude (session A, established) stays connected; **new** SSH from laptop fails; `http://<pi-lan-ip>/` fails; avahi `piratebox.local` stops resolving on the laptop; FieldSync still syncs (outbound) |
+| 7 | Operator, phone admin | "Trust the network on Ethernet now" | `trusted` → new SSH and LAN admin work again (proves the Wi-Fi recovery path) |
+| 8 | Operator, session A | **while untrusted** (repeat 6): `sudo systemctl stop piratebox-fieldsync` | trust file `stopped`; verdict **held** at drop (no fail-open); new SSH still fails |
+| 9 | Operator | unplug Ethernet 5 s, replug (FieldSync still stopped) | carrier changed → helper "no valid trust - closed" (uptime > 10 min) - still closed |
+| 10 | Operator | `sudo systemctl start piratebox-fieldsync`, then step 7 | trusted again |
+| 11 | Operator, separate coordinated step | `sudo systemctl kill -s KILL piratebox-fieldsync` (crash) | same as 8; systemd restarts it; trust returns within ~30 s |
+| 12 | Optional, coordinated | reboot | SSH reachable (rate-limited) at boot; `trusted` within ~1 min; visitors unaffected |
+| 13 | Claude | rerun the check script; IPv4/IPv6 forwarding still 0; record in CHECKPOINTS.md | |
 
-Abort at any point: `sudo tools/fieldsync_firewall_apply.sh --rollback`
-(before confirm) or restore `/etc/nftables.conf.pre-fieldsync.*` and
-`sudo systemctl restart nftables` (after confirm). The physical console
-(HDMI + keyboard) is the last resort.
+Steps 8-11 leave session A as the only SSH; established connections are
+always accepted, so it survives. If session A drops anyway: step 7 from the
+phone restores access.
+
+Abort: before confirm `sudo tools/fieldsync_firewall_apply.sh --rollback`
+(or wait 120 s); after confirm `sudo systemctl disable --now
+piratebox-fieldsync-firewall.path piratebox-fieldsync-firewall.timer`, copy
+back `/etc/nftables.conf.pre-fieldsync.*`, `sudo systemctl restart
+nftables`.
 
 ## 4. Needs another device (cannot be proven from inside the box)
 

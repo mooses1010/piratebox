@@ -195,6 +195,22 @@ t('AP health rejects an unknown state', piratebox_display_ap_health(['state' => 
 $src = (string) file_get_contents(__DIR__ . '/../var/www/html/includes/live_display.php');
 t('a down/degraded AP interrupts as a hardware warning', str_contains($src, "'title' => \$aph['state'] === 'down' ? 'Visitor Wi-Fi down' : 'Visitor Wi-Fi problem'"));
 
+// ---- phase 5 corrections
+t('atlas: text pages out of the ambient rotation', piratebox_display_map_rank(['title' => 'Physical (text) and larger version p.55', 'kind' => 'physical']) === 0.0);
+t('atlas: index sheets out', piratebox_display_map_rank(['title' => 'Topographic Maps West Africa. Index Map']) === 0.0);
+t('atlas: relief favoured over admin', piratebox_display_map_rank(['title' => 'Oregon (Shaded Relief)', 'kind' => 'physical']) > piratebox_display_map_rank(['title' => 'Oregon (Counties)', 'kind' => 'administrative']));
+t('atlas: historical boosted', piratebox_display_map_rank(['title' => 'Europe', 'kind' => 'political', 'year' => 1912]) > piratebox_display_map_rank(['title' => 'Europe', 'kind' => 'political', 'year' => 2012]));
+t('atlas: report figures reduced, not removed', ($rk = piratebox_display_map_rank(['title' => 'North Korean Air Forces 2015 From "Military"'])) > 0 && $rk < 1);
+$js = (string) file_get_contents(__DIR__ . '/../var/www/html/public/display/display.js');
+$css = (string) file_get_contents(__DIR__ . '/../var/www/html/public/display/display.css');
+t('atlas picker honours rank 0', str_contains($js, 'if (rank <= 0) return 0;'));
+t('power source: idle never shown as External', str_contains($js, "if (pw.flow === 'idle') return stat('Source', 'Not confirmed'"));
+t('power source: no raw inferred source shown', !str_contains($js, "pw.source === 'external' ? 'External'"));
+t('controls: mouse focus no longer pins the bar', !str_contains($css, '.ld-controls:focus-within') && str_contains($css, '.ld-controls:has(:focus-visible)'));
+t('controls: :has() rule kept separate from the awake rule', (bool) preg_match('/^\.ld-controls:has\(:focus-visible\) \{/m', $css));
+t('footers and bottom stats sit on a backing', str_contains($css, '.ld-screen > .ld-foot, .ld-s-captain > .ld-cap-stats, .ld-atlas-cap {'));
+t('christmas: screens start below the lights', str_contains($css, 'html[data-theme="christmas"] .ld-screen { top: 20px; }'));
+
 // ---- untrusted content is data, not markup
 t('headline kept as plain text (escaped by the client)', str_contains($p['news'][0]['items'][0]['title'], '<script>'));
 t('news labelled with geographic level', $p['news'][0]['level'] === 'National');

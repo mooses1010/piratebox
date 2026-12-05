@@ -1,7 +1,9 @@
 # Secure administration and future Wi-Fi uplink credentials
 
-Status (2026-12-04): **recommendation + phase 0 implemented**. Nothing in
-the network configuration has changed.
+Status (2026-12-04, late night): **phases 0-2 implemented and tested in
+the repo; HTTPS admin is NOT yet installed on the box** (needs
+`sudo ./setup_piratebox_admin_tls.sh install`, then operator enrolment,
+then `enforce`). §6-§9 describe what was built.
 
 ## 1. The problem, as it is today (confirmed live)
 
@@ -76,13 +78,13 @@ HTTPS). Only the operator's admin URL changes.
 | Phase | What | Disruptive? | Status |
 |---|---|---|---|
 | 0 | `includes/admin_channel.php`: classify each admin request (encrypted / local / visitor_wifi / ethernet); every admin page warns on the open Wi-Fi and on untrusted Ethernet | No | **Done 2026-12-04** (tests: `tools/test_admin_channel.php`) |
-| 1 | Supervised field-firewall test (docs/NETWORK-ISOLATION-VALIDATION.md) | Yes - operator present | Pending |
-| 2 | HTTPS endpoint: `setup_piratebox_admin_tls.sh` (generate cert, nginx 443 server for admin, fingerprint on OLED/admin), tested first with port 80 unchanged | nginx reload; operator present | Planned |
-| 3 | Redirect admin on port 80 to HTTPS; mesh operator gate accepts `encrypted` from Wi-Fi; optional "refuse admin over plain Wi-Fi" switch | Changes how admin is reached | Planned, operator decision |
+| 1 | Supervised field-firewall test (docs/NETWORK-ISOLATION-VALIDATION.md) | Yes - operator present | Firewall redesigned + real-packet tested in repo; supervised test pending |
+| 2 | HTTPS endpoint: `setup_piratebox_admin_tls.sh install` (local CA, nginx 443 for admin, fingerprint on OLED/admin, enrolment page), port 80 unchanged | nginx reload only | **Built + tested in repo 2026-12-04**; install pending (operator sudo) |
+| 3 | `setup_piratebox_admin_tls.sh enforce`: port-80 admin redirects before auth; password change; mesh operator gate accepts `encrypted` from Wi-Fi (built) | Changes how admin is reached | Built; run only after the operator has used HTTPS admin successfully |
 | 4 | Wi-Fi uplink: `wlan0` ownership change, scan-on-request page, NM profiles via root helper, FieldSync uplink selection | Networking change; supervised | Planned (PROJECT-REVIEW-2026-12.md §3) |
 | 5 | Optional operator SSID (option C) | AP change | Only if needed |
 
-## 5. What is deliberately not done
+## 5. What was deliberately not done in phase 0
 
 - No certificate, no nginx change, no firewall change, no `wlan0` change in
   this pass.
@@ -90,3 +92,120 @@ HTTPS). Only the operator's admin URL changes.
   today would lock out the operator's phone with no secure alternative yet.
   Phase 3 offers the block once HTTPS exists.
 - Real credentials are never written, logged or shown by any of this.
+
+## 6. Phase 2 as built: local CA versus pinned self-signed certificate
+
+| | Pinned self-signed server cert | **Device-local CA + server cert (chosen)** |
+|---|---|---|
+| Enrolment | Accept a warning per device, or install the server cert as trusted (not possible as a "root" on iOS/Android for a leaf) | Install one CA certificate per device, once |
+| Renewal / new LAN IP | New cert = every device re-trusts | Re-sign with the same CA: **no re-enrolment** |
+| iOS / Android | Repeated warnings; Chrome on Android cannot pin a leaf | Standard "install CA certificate" flows on both |
+| Risk if a key leaks | Leaf key: impersonate PirateBox | CA key: limited by **name constraints** to `piratebox`, `piratebox.local`, private IPv4 - cannot impersonate any public site |
+| Moving parts | One key | Two keys (CA key never read by nginx) |
+
+Chosen because renewal and IP changes stay invisible to enrolled devices
+and the name-constraint makes the main objection to "install a root CA"
+moot. Verified: a certificate for `example.com` signed with the real CA key
+fails verification ("permitted subtree violation") - `tools/test_admin_tls.py`.
+
+**Parameters.** ECDSA P-256 for both (fast on the Pi 3, supported by
+Windows, macOS, iOS, Android, Linux). CA: 10 years, `pathlen:0`, key usage
+certSign/CRLsign only. Server: 800 days (Apple rejects TLS server
+certificates over 825 days), `serverAuth`, SANs `piratebox`,
+`piratebox.local`, `10.0.0.1` and the current private Ethernet address.
+notBefore is backdated one day for client clock skew.
+
+**Offline clock.** Certificates are checked by the *client's* clock, so
+PirateBox's own clock only matters when issuing. `tools/admin_tls_certs.sh`
+refuses to issue when the system year is before 2026 (an RTC reset would
+otherwise produce certificates dated 1970). NTP was synchronised when this
+was built; the RTC keeps it across offline boots.
+
+**Keys and files.**
+
+| Path | Mode | Who reads it |
+|---|---|---|
+| `/etc/piratebox/admin-ca/ca.key` | 0600, dir 0700 root | only the setup script (issuing) |
+| `/etc/piratebox/admin-tls/server.key` | 0600, dir 0700 root | nginx master (root) at start/reload |
+| `/etc/piratebox/admin-ca-public/{piratebox-admin-ca.crt,.cer,info.json}` | 0644 root | nginx (download), OLED |
+| `/var/www/html/data/admin-tls-info.json` | 0644 www-data | web pages (display only) |
+
+No key is ever in Git, in a backup made by the setup script, or readable
+by www-data. The OLED reads the root-owned copy because `data/` is
+writable by the web server - a compromised web process must not be able
+to change the fingerprint the operator compares against.
+
+**nginx.** A separate `:443` server serves `/admin/` only, behind the same
+Basic Auth; every other path 302s back to HTTP, so the public site and the
+captive portal are never HTTPS and no visitor ever meets a certificate.
+**No HSTS** (it would force HTTPS for the whole hostname). Port 80's
+`/admin/` block now lives in `/etc/nginx/snippets/piratebox-admin-http.conf`
+- the *open* variant is byte-identical to the old inline block; the
+*redirect* variant returns 302 in nginx's rewrite phase, before the auth
+phase, so no password challenge is ever issued over HTTP.
+
+**Resource cost.** One extra server block; TLS handshakes only when the
+operator uses admin; `ssl_session_cache` 1 MB. No new process.
+
+## 7. Enrolment and verification
+
+1. Over SSH: `sudo ./setup_piratebox_admin_tls.sh install`. It prints the CA
+   fingerprint and self-tests `https://piratebox/admin/` against the new CA
+   (expects 401).
+2. While HTTPS admin is not enforced, the OLED rotation includes **ADMIN
+   CERT** with the full 64-character SHA-256 fingerprint (4 rows × 4 groups).
+3. On each operator device: `http://10.0.0.1/admin-cert/` → download →
+   compare the fingerprint the *device* shows with the OLED (or SSH
+   `./setup_piratebox_admin_tls.sh status`) → install (per-platform steps on
+   that page; iOS needs the extra "Certificate Trust Settings" switch).
+4. Open `https://10.0.0.1/admin/` (Wi-Fi) or `https://piratebox.local/admin/`
+   (home LAN): no warning, password prompt, admin page shows "This page:
+   HTTPS".
+5. When every device you use works: `sudo ./setup_piratebox_admin_tls.sh enforce`
+   (refuses unless the HTTPS self-test passes), then change the admin
+   password over SSH (`sudo ./setup_admin_password.sh`) - the old one has
+   crossed plain HTTP many times.
+
+The page's own copy of the fingerprint is marked as unverified: it came
+over plain HTTP and an attacker on the network could replace both the file
+and the page. The OLED and SSH are channels they cannot touch.
+
+## 8. Renewal, replacement, recovery
+
+- **Renew** (before the server certificate's expiry, ~800 days; or when the
+  home LAN address changes): `sudo ./setup_piratebox_admin_tls.sh renew`.
+  Same CA, no device changes. Previous pair kept as `*.prev`. The admin page
+  shows the expiry date.
+- **Replace the CA** (key suspected compromised, or devices lost):
+  `sudo ./setup_piratebox_admin_tls.sh replace-ca`. Old CA moved to
+  `/root/piratebox-admin-ca-retired-*` (kept, root-only); new CA + server
+  cert; OLED shows the new fingerprint for 7 days. Remove the old
+  "PirateBox Admin CA" from every device and enrol the new one. There is no
+  CRL/OCSP: offline devices could not fetch one anyway; replacement plus
+  removal from devices is the revocation mechanism, and name constraints
+  bound the damage meanwhile.
+- **Recovery** if HTTPS admin misbehaves after enforcement:
+  `sudo ./setup_piratebox_admin_tls.sh unenforce` (over SSH or the HDMI
+  console) restores HTTP admin. Ethernet + SSH remain the primary path
+  throughout; nothing in this work touches SSH.
+- Every nginx change by the script: backup → write → `nginx -t` → reload;
+  a rejected configuration is restored automatically
+  (`tools/test_setup_admin_tls.py` exercises that path).
+
+## 9. Review of the admin surface (2026-12-04)
+
+| Item | Finding / change |
+|---|---|
+| Authentication | nginx Basic Auth on `/admin/` (both ports); unchanged. Credentials now inside TLS on 443; never requested on 80 once enforced |
+| Sessions | **Changed:** admin pages used PHP's default `PHPSESSID` (path `/`, shared with public pages, sent over HTTP). Now `PBADMIN` (HTTP) / `PBADMINS` (HTTPS), path `/admin/`, HttpOnly, SameSite=Strict, Secure on HTTPS, strict mode |
+| CSRF | Every admin POST (index, FieldSync, mesh) already checks a per-session token with `hash_equals`; unchanged |
+| Framing / caching | **Added:** `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `nosniff` on admin pages |
+| Mesh operator actions | Ethernet-only before; now also allowed over HTTPS from Wi-Fi (the reason for the restriction was the plain-HTTP login) |
+| Exposure on unfamiliar networks | Port 443 is in the field firewall's management chain: closed on untrusted Ethernet exactly like 80 and 22. Encryption does not open it |
+| Cached Basic credentials | A browser that authenticated over HTTP before enforcement may resend them once on its next HTTP request; hence the password change at enforcement |
+| Mesh guest/trusted tokens (`/mesh/`) | Public mesh page sessions still run over HTTP by design (guests are visitors); they grant no admin capability and are rate-limited server-side. Moving trusted-user sign-in to HTTPS is a later option |
+
+**Limitations.** Trust-on-first-use relies on the operator actually
+comparing the fingerprint. Basic Auth has no lockout (nginx); brute force
+over Wi-Fi is bounded only by password strength - use a long one. The CA
+is per device: a second PirateBox has its own CA.

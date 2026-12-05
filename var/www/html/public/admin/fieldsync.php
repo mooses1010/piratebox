@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-session_start();
+require_once __DIR__ . '/../../includes/admin_channel.php';
+piratebox_admin_session_start();
 
 // FieldSync admin (2026-12-04, docs/FIELDSYNC-DESIGN.md §8). Behind the same
 // nginx Basic Auth as the rest of /admin/, with the same CSRF token. Writes
@@ -9,7 +10,6 @@ session_start();
 // firewall or system settings.
 
 require_once __DIR__ . '/../../includes/config.php';
-require_once __DIR__ . '/../../includes/admin_channel.php';
 require_once __DIR__ . '/../../includes/fieldtools_time.php';
 require_once __DIR__ . '/../../includes/fieldsync.php';
 
