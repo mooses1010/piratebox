@@ -175,7 +175,7 @@ $locField = static function (string $prof, string $key, string $label, string $h
                 <button type="submit">Save location</button>
             </form>
             <?php $locTz = $fs['location']['timezone'] ?? ''; ?>
-            <?php if ($locTz && $locTz !== ($deviceTz['name'] ?? '')): ?>
+            <?php if ($locTz && ($deviceTz['source'] ?? '') !== 'location' && $locTz !== ($deviceTz['name'] ?? '')): ?>
                 <p class="sit-warning">This location uses <strong><?= $h($locTz) ?></strong>, but the PirateBox clock is set to <strong><?= $h($deviceTz['name'] ?? 'UTC') ?></strong>. The homepage clock follows the device setting (change it over SSH with <code>timedatectl set-timezone</code>); the Situation Room shows times in the location's zone.</p>
             <?php endif; ?>
         </section>

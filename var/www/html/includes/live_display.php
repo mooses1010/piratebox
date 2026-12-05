@@ -82,9 +82,52 @@ if (!function_exists('piratebox_display_str')) {
                 'unavailable' => piratebox_display_str($p['unavailable'] ?? null, 120)];
     }
 
-    // ------------------------------------------------------------ sections
-    function piratebox_display_weather(array $fs): array
+    /**
+     * A history series for a small chart: averaged into fixed time buckets
+     * across the window. A bucket with no samples is null, so charts break
+     * the line instead of drawing across a gap. Also returns the window's
+     * min/max and the change over roughly the last hour.
+     *
+     * @param callable|null $conv value converter (e.g. C -> F)
+     */
+    function piratebox_display_series(string $signal, int $range = 86400, int $buckets = 48, ?callable $conv = null, ?int $now = null, ?string $historyDir = null): array
     {
+        $now = $now ?? time();
+        $q = piratebox_history_query($signal, $range, $now, $historyDir);
+        $start = $now - $range;
+        $w = $range / $buckets;
+        $sum = array_fill(0, $buckets, 0.0);
+        $cnt = array_fill(0, $buckets, 0);
+        $lo = null; $hi = null; $last = null; $hourAgo = null;
+        foreach ($q['points'] as $p) {
+            $v = $conv ? $conv($p['v']) : $p['v'];
+            if ($v === null || !is_finite((float) $v)) continue;
+            $v = (float) $v;
+            $i = (int) min($buckets - 1, max(0, floor(($p['t'] - $start) / $w)));
+            $sum[$i] += $v; $cnt[$i]++;
+            $mn = isset($p['min']) && $p['min'] !== null ? ($conv ? $conv($p['min']) : $p['min']) : $v;
+            $mx = isset($p['max']) && $p['max'] !== null ? ($conv ? $conv($p['max']) : $p['max']) : $v;
+            $lo = $lo === null ? $mn : min($lo, $mn);
+            $hi = $hi === null ? $mx : max($hi, $mx);
+            if ($p['t'] <= $now - 3300) $hourAgo = [$p['t'], $v];
+            $last = [$p['t'], $v];
+        }
+        $pts = [];
+        for ($i = 0; $i < $buckets; $i++) {
+            $pts[] = [(int) round($start + ($i + 0.5) * $w), $cnt[$i] ? round($sum[$i] / $cnt[$i], 2) : null];
+        }
+        $trend = null;
+        if ($last && $hourAgo && $last[0] - $hourAgo[0] >= 1800 && $last[0] - $hourAgo[0] <= 7200 && $now - $last[0] < 1800) {
+            $trend = round(($last[1] - $hourAgo[1]) * 3600 / ($last[0] - $hourAgo[0]), 2);   // per hour
+        }
+        return ['points' => $pts, 'min' => $lo === null ? null : round((float) $lo, 2), 'max' => $hi === null ? null : round((float) $hi, 2),
+                'last_at' => $last ? (int) $last[0] : null, 'trend_per_h' => $trend, 'range_s' => $range];
+    }
+
+    // ------------------------------------------------------------ sections
+    function piratebox_display_weather(array $fs, ?int $now = null): array
+    {
+        $now = $now ?? time();
         $d = piratebox_fs_data('nws_forecast') ?? [];
         $o = is_array($d['observation'] ?? null) ? $d['observation'] : null;
         $out = ['fresh' => piratebox_display_fresh($fs, 'nws_forecast'), 'available' => $d !== [],
@@ -106,7 +149,10 @@ if (!function_exists('piratebox_display_str')) {
                 'station' => piratebox_display_str($o['station_name'] ?? ($o['station'] ?? null), 80),
             ];
         }
+        $expired = 0;
         foreach (array_slice(is_array($d['periods'] ?? null) ? $d['periods'] : [], 0, 14) as $p) {
+            // A period that has already ended is history, not forecast.
+            if (is_numeric($p['end'] ?? null) && (int) $p['end'] <= $now) { $expired++; continue; }
             $out['periods'][] = [
                 'name' => piratebox_display_str($p['name'] ?? null, 40),
                 'start' => piratebox_display_int($p['start'] ?? null),
@@ -117,18 +163,26 @@ if (!function_exists('piratebox_display_str')) {
                 'pop' => piratebox_display_int($p['pop'] ?? null),
                 'wind' => piratebox_display_str($p['wind'] ?? null, 40),
                 'short' => piratebox_display_str($p['short'] ?? null, 60),
-                'detail' => piratebox_display_str($p['detail'] ?? null, 260),
+                'detail' => piratebox_display_str($p['detail'] ?? null, 400),
             ];
         }
-        foreach (array_slice(is_array($d['hourly'] ?? null) ? $d['hourly'] : [], 0, 24) as $hh) {
+        foreach (is_array($d['hourly'] ?? null) ? $d['hourly'] : [] as $hh) {
+            if (count($out['hourly']) >= 36) break;
+            if (!is_numeric($hh['start'] ?? null) || (int) $hh['start'] + 3600 <= $now) continue;   // hour already over
             $out['hourly'][] = [
                 'start' => piratebox_display_int($hh['start'] ?? null),
                 'temp' => piratebox_display_int($hh['temp'] ?? null),
                 'unit' => ($hh['unit'] ?? 'F') === 'C' ? 'C' : 'F',
                 'pop' => piratebox_display_int($hh['pop'] ?? null),
                 'short' => piratebox_display_str($hh['short'] ?? null, 40),
+                // Present only once FieldSync collects them (else null - never guessed).
+                'wind' => piratebox_display_str($hh['wind'] ?? null, 20),
+                'wind_dir' => piratebox_display_str($hh['wind_dir'] ?? null, 4),
+                'humidity' => piratebox_display_int($hh['humidity'] ?? null),
             ];
         }
+        $out['expired_periods'] = $expired;
+        $out['forecast_ends'] = $out['periods'] ? end($out['periods'])['end'] : null;
         return $out;
     }
 
@@ -140,7 +194,7 @@ if (!function_exists('piratebox_display_str')) {
                 'id' => substr(hash('sha256', (string) ($x['id'] ?? '')), 0, 16),
                 'event' => piratebox_display_str($x['event'] ?? null, 80),
                 'title' => piratebox_display_str($x['title'] ?? null, 160),
-                'area' => piratebox_display_str($x['area'] ?? null, 300),
+                'area' => piratebox_display_str($x['area'] ?? null, 900),
                 'severity' => piratebox_display_str($x['severity'] ?? null, 20),
                 'urgency' => piratebox_display_str($x['urgency'] ?? null, 20),
                 'certainty' => piratebox_display_str($x['certainty'] ?? null, 20),
@@ -149,8 +203,9 @@ if (!function_exists('piratebox_display_str')) {
                 'expires' => piratebox_display_int(($x['ends'] ?? null) ?: ($x['expires'] ?? null)),
                 'scope' => piratebox_display_str($x['scope'] ?? null, 20),
                 'status' => $x['status'] ?? 'unknown',
-                'description' => piratebox_display_str($x['description'] ?? null, 600),
-                'instruction' => piratebox_display_str($x['instruction'] ?? null, 300),
+                'msg_type' => piratebox_display_str($x['msg_type'] ?? null, 20),
+                'description' => piratebox_display_str($x['description'] ?? null, 4000),
+                'instruction' => piratebox_display_str($x['instruction'] ?? null, 1500),
             ];
         };
         $coverage = [];
@@ -167,8 +222,30 @@ if (!function_exists('piratebox_display_str')) {
         ];
     }
 
-    function piratebox_display_world(array $fs): array
+    /**
+     * NIFC lists every incident of the year. "active": not fully contained
+     * and updated in the last 3 days; "quiet": not contained but no update
+     * for 3+ days (often a fire nobody has closed out); "contained": 100 %.
+     */
+    function piratebox_display_fire_status(array $x, int $now): string
     {
+        if (is_numeric($x['contained'] ?? null) && (int) $x['contained'] >= 100) return 'contained';
+        $u = is_numeric($x['updated'] ?? null) ? (int) $x['updated'] : (int) ($x['published'] ?? 0);
+        return ($u && $now - $u <= 3 * 86400) ? 'active' : 'quiet';
+    }
+
+    function piratebox_display_fire(array $x): array
+    {
+        return ['title' => piratebox_display_str($x['title'] ?? null, 80), 'acres' => piratebox_display_int($x['acres'] ?? null),
+                'contained' => piratebox_display_int($x['contained'] ?? null), 'county' => piratebox_display_str($x['county'] ?? null, 40),
+                'dist_km' => piratebox_display_num($x['dist_km'] ?? null, 0), 'updated' => piratebox_display_int($x['updated'] ?? null),
+                'status' => $x['_status'] ?? 'quiet',
+                'lat' => piratebox_display_num($x['lat'] ?? null, 3), 'lon' => piratebox_display_num($x['lon'] ?? null, 3)];
+    }
+
+    function piratebox_display_world(array $fs, ?int $now = null): array
+    {
+        $now = $now ?? time();
         $q = piratebox_fs_data('usgs_quakes') ?? [];
         $quakes = is_array($q['items'] ?? null) ? $q['items'] : [];
         usort($quakes, static fn($x, $y) => ($y['mag'] ?? 0) <=> ($x['mag'] ?? 0));
@@ -177,8 +254,9 @@ if (!function_exists('piratebox_display_str')) {
         $lvl = ['Red' => 0, 'Orange' => 1, 'Green' => 2];
         usort($gd, static fn($x, $y) => [$lvl[$x['level'] ?? ''] ?? 3, -($x['published'] ?? 0)] <=> [$lvl[$y['level'] ?? ''] ?? 3, -($y['published'] ?? 0)]);
         $f = piratebox_fs_data('nifc_fires') ?? [];
-        $fires = is_array($f['items'] ?? null) ? $f['items'] : [];
-        usort($fires, static fn($x, $y) => ($y['acres'] ?? 0) <=> ($x['acres'] ?? 0));
+        $fires = array_map(static fn($x) => $x + ['_status' => piratebox_display_fire_status($x, $now)], is_array($f['items'] ?? null) ? $f['items'] : []);
+        $rank = ['active' => 0, 'quiet' => 1, 'contained' => 2];
+        usort($fires, static fn($x, $y) => [$rank[$x['_status']] ?? 3, -($x['acres'] ?? 0)] <=> [$rank[$y['_status']] ?? 3, -($y['acres'] ?? 0)]);
         $st = piratebox_fs_data('nhc_storms') ?? [];
         $sw = piratebox_fs_data('swpc') ?? [];
         $cur = is_array($sw['current'] ?? null) ? $sw['current'] : [];
@@ -195,7 +273,7 @@ if (!function_exists('piratebox_display_str')) {
                     'dist_km' => piratebox_display_num($x['dist_km'] ?? null, 0), 'tsunami' => (bool) ($x['tsunami'] ?? false),
                     'alert' => piratebox_display_str($x['alert'] ?? null, 10), 'scope' => piratebox_display_str($x['scope'] ?? null, 20),
                     'lat' => piratebox_display_num($x['lat'] ?? null, 2), 'lon' => piratebox_display_num($x['lon'] ?? null, 2),
-                ], array_slice($quakes, 0, 10)),
+                ], array_slice($quakes, 0, 25)),
             ],
             'disasters' => [
                 'fresh' => piratebox_display_fresh($fs, 'gdacs'), 'available' => $g !== [], 'count' => count($gd),
@@ -204,15 +282,12 @@ if (!function_exists('piratebox_display_str')) {
                     'level' => piratebox_display_str($x['level'] ?? null, 10), 'country' => piratebox_display_str($x['country'] ?? null, 80),
                     'detail' => piratebox_display_str($x['severity_text'] ?? null, 120), 'published' => piratebox_display_int($x['published'] ?? null),
                     'lat' => piratebox_display_num($x['lat'] ?? null, 2), 'lon' => piratebox_display_num($x['lon'] ?? null, 2),
-                ], array_slice($gd, 0, 8)),
+                ], array_slice($gd, 0, 20)),
             ],
             'fires' => [
                 'fresh' => piratebox_display_fresh($fs, 'nifc_fires'), 'available' => $f !== [], 'count' => count($fires),
-                'items' => array_map(static fn($x) => [
-                    'title' => piratebox_display_str($x['title'] ?? null, 80), 'acres' => piratebox_display_int($x['acres'] ?? null),
-                    'contained' => piratebox_display_int($x['contained'] ?? null), 'county' => piratebox_display_str($x['county'] ?? null, 40),
-                    'dist_km' => piratebox_display_num($x['dist_km'] ?? null, 0), 'updated' => piratebox_display_int($x['updated'] ?? null),
-                ], array_slice($fires, 0, 6)),
+                'active_count' => count(array_filter($fires, static fn($x) => $x['_status'] === 'active')),
+                'items' => array_map('piratebox_display_fire', array_slice($fires, 0, 6)),
             ],
             'storms' => [
                 'fresh' => piratebox_display_fresh($fs, 'nhc_storms'), 'available' => $st !== [],
@@ -228,6 +303,42 @@ if (!function_exists('piratebox_display_str')) {
                 'items' => array_map(static fn($x) => ['title' => piratebox_display_str($x['title'] ?? null, 100),
                                                      'published' => piratebox_display_int($x['published'] ?? null)], array_slice($swItems, 0, 3)),
             ],
+        ];
+    }
+
+    /**
+     * Regional Watch: hazards near the configured location, from data
+     * FieldSync already caches (no extra source). Distances come from the
+     * providers themselves (computed from the configured coordinates).
+     */
+    function piratebox_display_regional(array $fs, int $now): array
+    {
+        $r = 400;   // km - roughly Oregon plus southern Washington from Portland
+        $near = static fn($x, $lim) => is_numeric($x['dist_km'] ?? null) && (float) $x['dist_km'] <= $lim;
+        $q = piratebox_fs_data('usgs_quakes') ?? [];
+        $quakes = array_values(array_filter(is_array($q['items'] ?? null) ? $q['items'] : [], static fn($x) => $near($x, 400)));
+        usort($quakes, static fn($x, $y) => ($x['dist_km'] ?? 0) <=> ($y['dist_km'] ?? 0));
+        $f = piratebox_fs_data('nifc_fires') ?? [];
+        $fires = [];
+        foreach (is_array($f['items'] ?? null) ? $f['items'] : [] as $x) {
+            if ($near($x, 450)) $fires[] = $x + ['_status' => piratebox_display_fire_status($x, $now)];
+        }
+        $rank = ['active' => 0, 'quiet' => 1, 'contained' => 2];
+        usort($fires, static fn($x, $y) => [$rank[$x['_status']], $x['dist_km']] <=> [$rank[$y['_status']], $y['dist_km']]);
+        $g = piratebox_fs_data('gdacs') ?? [];
+        $gd = array_values(array_filter(is_array($g['items'] ?? null) ? $g['items'] : [], static fn($x) => !empty($x['current']) && $near($x, 1000)));
+        return [
+            'radius_km' => $r,
+            'quakes' => ['available' => $q !== [], 'fresh' => piratebox_display_fresh($fs, 'usgs_quakes'),
+                         'items' => array_map(static fn($x) => [
+                             'mag' => piratebox_display_num($x['mag'] ?? null), 'place' => piratebox_display_str($x['place'] ?? null, 90),
+                             'published' => piratebox_display_int($x['published'] ?? null), 'depth_km' => piratebox_display_num($x['depth_km'] ?? null, 0),
+                             'dist_km' => piratebox_display_num($x['dist_km'] ?? null, 0),
+                             'lat' => piratebox_display_num($x['lat'] ?? null, 3), 'lon' => piratebox_display_num($x['lon'] ?? null, 3)], array_slice($quakes, 0, 15))],
+            'fires' => ['available' => $f !== [], 'fresh' => piratebox_display_fresh($fs, 'nifc_fires'),
+                        'items' => array_map('piratebox_display_fire', array_slice($fires, 0, 25))],
+            'disasters' => array_map(static fn($x) => ['title' => piratebox_display_str($x['title'] ?? null, 120), 'level' => piratebox_display_str($x['level'] ?? null, 10),
+                                                       'lat' => piratebox_display_num($x['lat'] ?? null, 2), 'lon' => piratebox_display_num($x['lon'] ?? null, 2)], array_slice($gd, 0, 6)),
         ];
     }
 
@@ -299,25 +410,16 @@ if (!function_exists('piratebox_display_str')) {
         $catalog = piratebox_history_catalog($export);
         $sens = is_array($export['data']['sensors'] ?? null) ? $export['data']['sensors'] : [];
         $internal = $sens['temp_internal'] ?? null;
-        $series = static function (string $signal, bool $isTemp) use ($unit): array {
-            $q = piratebox_history_query($signal, 86400);
-            $pts = [];
-            foreach ($q['points'] as $p) {
-                $v = $isTemp ? piratebox_convert_temp_c($p['v'], $unit) : $p['v'];
-                $pts[] = [(int) $p['t'], $v === null ? null : round((float) $v, 2)];
-            }
-            // At most ~48 points per series: plenty for a sparkline.
-            if (count($pts) > 48) {
-                $step = (int) ceil(count($pts) / 48);
-                $pts = array_values(array_filter($pts, static fn($k) => $k % $step === 0, ARRAY_FILTER_USE_KEY));
-            }
-            return $pts;
-        };
+        $conv = static fn($v) => $v === null ? null : piratebox_convert_temp_c((float) $v, $unit);
+        $series = static fn(string $signal, bool $isTemp): array => piratebox_display_series($signal, 86400, 48, $isTemp ? $conv : null);
         $probes = [];
         $labels = array_column($ds['probes'], null, 'label');
         foreach ($catalog['probes'] as $slug => $c) {
             $live = $labels[$c['label']] ?? null;
-            $probes[] = ['label' => piratebox_display_str($c['label'], 40), 'state' => $c['current_state'],
+            $label = piratebox_display_str($c['label'], 40);
+            $probes[] = ['label' => $label, 'state' => $c['current_state'],
+                         // Default labels are "Probe N"; anything else is an operator-assigned role.
+                         'role_assigned' => !preg_match('/^Probe \d+$/', (string) $label),
                          'value' => $live && $live['ok'] ? round((float) piratebox_convert_temp_c($live['value_c'], $unit), 2) : null,
                          'history' => $series($c['signal_id'], true)];
         }
@@ -333,6 +435,15 @@ if (!function_exists('piratebox_display_str')) {
         ];
     }
 
+    /** Decode the Pi firmware's get_throttled bits into plain words. */
+    function piratebox_display_throttle($hex): ?array
+    {
+        if (!is_string($hex) || !preg_match('/^0x[0-9a-fA-F]+$/', $hex)) return null;
+        $v = hexdec($hex);
+        return ['now' => ['undervoltage' => (bool) ($v & 0x1), 'freq_capped' => (bool) ($v & 0x2), 'throttled' => (bool) ($v & 0x4), 'soft_temp_limit' => (bool) ($v & 0x8)],
+                'since_boot' => ['undervoltage' => (bool) ($v & 0x10000), 'freq_capped' => (bool) ($v & 0x20000), 'throttled' => (bool) ($v & 0x40000), 'soft_temp_limit' => (bool) ($v & 0x80000)]];
+    }
+
     function piratebox_display_system(array $helper, int $now): array
     {
         $st = $helper['status'] ?? [];
@@ -343,8 +454,13 @@ if (!function_exists('piratebox_display_str')) {
         foreach (preg_split('/\n/', (string) @file_get_contents('/proc/meminfo')) as $line) {
             if (preg_match('/^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+)/', $line, $mm)) $mem[$mm[1]] = (int) $mm[2];
         }
-        $load = piratebox_get_loadavg();
-        $root = '/';
+        // sys_getloadavg() is a system call, so it works under open_basedir,
+        // which blocks /proc/loadavg for the web server.
+        $load = function_exists('sys_getloadavg') ? (sys_getloadavg() ?: [null, null, null]) : [null, null, null];
+        if ($load === [null, null, null] || $load[0] === null) $load = piratebox_get_loadavg();
+        // The web root sits on the root filesystem (same SD card partition);
+        // "/" itself is outside open_basedir.
+        $root = __DIR__ . '/..';
         $data = __DIR__ . '/../data';
         $disk = static function (string $p): ?array {
             $t = @disk_total_space($p);
@@ -375,7 +491,14 @@ if (!function_exists('piratebox_display_str')) {
             'cpus' => 4,
             'mem' => ['total_kb' => (int) ($mem['MemTotal'] ?? 0), 'avail_kb' => (int) ($mem['MemAvailable'] ?? 0),
                       'swap_total_kb' => (int) ($mem['SwapTotal'] ?? 0), 'swap_free_kb' => (int) ($mem['SwapFree'] ?? 0)],
-            'disk' => $disk($root), 'data_disk' => is_dir($data) ? $disk($data) : null,
+            'disk' => $disk($root),
+            'throttle' => piratebox_display_throttle($st['power']['throttled_hex'] ?? null),
+            'history' => [
+                'cpu_temp_c' => piratebox_display_series('pi_cpu_temp', 86400, 48, null, $now),
+                'mem_avail_mb' => piratebox_display_series('pi_mem_avail_mb', 86400, 48, null, $now),
+                'load1' => piratebox_display_series('pi_load1', 86400, 48, null, $now),
+                'battery_v' => piratebox_display_series('ups_battery_voltage', 86400, 48, null, $now),
+            ],
             'uptime_s' => ($u = piratebox_get_uptime_seconds()) !== null ? (int) $u : null,
             'clients' => piratebox_display_int($st['wifi_clients'] ?? null),
             'visitors_24h' => $conn['last_24h'] ?? null, 'peak_24h' => $conn['peak_24h'] ?? null,
@@ -500,7 +623,7 @@ if (!function_exists('piratebox_display_str')) {
             }
         }
         return [
-            'tz' => $view['tz_name'], 'tz_abbr' => $view['tz_abbr'], 'offset' => $view['offset'],
+            'tz' => $view['tz_name'], 'tz_abbr' => $view['tz_abbr'], 'offset' => $view['offset'], 'tz_source' => $view['tz_source'],
             'confidence' => ['level' => $view['confidence']['level'] ?? 'unknown', 'label' => $view['confidence']['label'] ?? null],
             'rtc' => $view['source']['rtc_detected'] ?? null, 'ntp' => $view['source']['ntp_synchronized'] ?? null,
             'sun' => $sun,
@@ -571,6 +694,8 @@ if (!function_exists('piratebox_display_str')) {
         $p = [
             'schema' => 1,
             'generated_at' => $now,
+            // Bumped when the payload gains fields the page relies on.
+            'revision' => 2,
             'meta' => [
                 'mode' => piratebox_get_mode(),
                 'emergency' => piratebox_get_mode() === PIRATEBOX_MODE_EMERGENCY,
@@ -589,9 +714,10 @@ if (!function_exists('piratebox_display_str')) {
                 ],
             ],
             'clock' => piratebox_display_clock($fs, $now),
-            'weather' => piratebox_display_weather($fs),
+            'weather' => piratebox_display_weather($fs, $now),
             'alerts' => piratebox_display_alerts($fs),
-            'world' => piratebox_display_world($fs),
+            'world' => piratebox_display_world($fs, $now),
+            'regional' => piratebox_display_regional($fs, $now),
             'news' => piratebox_display_news($fs),
             'fieldsync' => piratebox_display_fieldsync($fs),
             'environment' => piratebox_display_environment($unit),

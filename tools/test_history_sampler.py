@@ -40,11 +40,15 @@ class SampleOnceTests(unittest.TestCase):
         # Never read the live /run/piratebox/status.json from a test.
         self._orig_read_ups = sampler.read_ups_block
         sampler.read_ups_block = lambda: None
+        # ...nor the live /sys and /proc system readings.
+        self._orig_read_pi = sampler._read_pi_signals
+        sampler._read_pi_signals = lambda: {}
 
     def tearDown(self):
         history_mod.HISTORY_DIR = self._orig_dir
         client.get_diagnostics = self._orig_get_diag
         sampler.read_ups_block = self._orig_read_ups
+        sampler._read_pi_signals = self._orig_read_pi
         self._tmpdir.cleanup()
 
     def _fake(self, diag):
@@ -177,6 +181,50 @@ class SampleOnceTests(unittest.TestCase):
         client.get_diagnostics = _raise
         with self.assertRaises(RuntimeError):
             sampler.sample_once(now=1000.0)
+
+
+class PiSampleTests(unittest.TestCase):
+    """Pi system signals read from /sys and /proc."""
+
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._orig_dir = history_mod.HISTORY_DIR
+        history_mod.HISTORY_DIR = self._tmpdir.name
+
+    def tearDown(self):
+        history_mod.HISTORY_DIR = self._orig_dir
+        self._tmpdir.cleanup()
+
+    def _files(self, temp="48312\n", mem="MemTotal: 926824 kB\nMemAvailable:  366952 kB\n", load="0.73 0.71 0.56 1/300 42\n"):
+        import os
+        paths = []
+        for name, body in (("t", temp), ("m", mem), ("l", load)):
+            p = os.path.join(self._tmpdir.name, name)
+            if body is not None:
+                with open(p, "w") as f:
+                    f.write(body)
+            paths.append(p)
+        return paths
+
+    def test_reads_all_three(self):
+        t, m, l = self._files()
+        r = sampler._read_pi_signals(t, m, l)
+        self.assertEqual(r, {"pi_cpu_temp": 48.3, "pi_mem_avail_mb": 358.4, "pi_load1": 0.73})
+
+    def test_missing_or_garbage_files_are_gaps(self):
+        t, m, l = self._files(temp="hot", mem=None, load="")
+        self.assertEqual(sampler._read_pi_signals(t, m, l), {})
+
+    def test_implausible_temperature_is_dropped(self):
+        t, m, l = self._files(temp="200000")
+        self.assertNotIn("pi_cpu_temp", sampler._read_pi_signals(t, m, l))
+
+    def test_sample_pi_records_present_and_skips_absent(self):
+        rec, skip = [], []
+        sampler.sample_pi(1000.0, rec, skip, {"pi_cpu_temp": 45.0})
+        self.assertEqual(rec, ["pi_cpu_temp"])
+        self.assertEqual({x[0] for x in skip}, {"pi_mem_avail_mb", "pi_load1"})
+        self.assertEqual(history_mod.load_signal_history("pi_cpu_temp")["raw"][0]["v"], 45.0)
 
 
 class UpsSampleTests(unittest.TestCase):

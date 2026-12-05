@@ -40,10 +40,21 @@ if (get_cfg_var('date.timezone') === false || get_cfg_var('date.timezone') === '
     hc_assert('System /etc/localtime symlink wins over /etc/timezone', $tz === ['name' => 'Europe/Paris', 'source' => 'system'], json_encode($tz));
     $tz = piratebox_get_device_timezone("$tmp/localtime-bad", "$tmp/timezone-tokyo");
     hc_assert('An invalid localtime target falls back to /etc/timezone', $tz === ['name' => 'Asia/Tokyo', 'source' => 'system'], json_encode($tz));
-    $tz = piratebox_get_device_timezone("$tmp/missing", "$tmp/timezone-junk");
+    $tz = piratebox_get_device_timezone("$tmp/missing", "$tmp/timezone-junk", "$tmp/no-config.json");
     hc_assert('Nothing valid configured falls back to UTC, marked as default', $tz === ['name' => 'UTC', 'source' => 'default'], json_encode($tz));
+    file_put_contents("$tmp/fs-home.json", json_encode(['location' => ['active' => 'home', 'home' => ['timezone' => 'America/Los_Angeles']]]));
+    $tz = piratebox_get_device_timezone("$tmp/missing", "$tmp/timezone-junk", "$tmp/fs-home.json");
+    hc_assert('Unreadable system zone falls back to the FieldSync location zone', $tz === ['name' => 'America/Los_Angeles', 'source' => 'location'], json_encode($tz));
+    file_put_contents("$tmp/fs-op.json", json_encode(['location' => ['active' => 'operating', 'home' => ['timezone' => 'America/Los_Angeles'], 'operating' => ['timezone' => 'America/Denver']]]));
+    $tz = piratebox_get_device_timezone("$tmp/missing", "$tmp/timezone-junk", "$tmp/fs-op.json");
+    hc_assert('The active operating location zone is used when selected', $tz['name'] === 'America/Denver', json_encode($tz));
+    file_put_contents("$tmp/fs-bad.json", json_encode(['location' => ['home' => ['timezone' => 'Mars/Olympus']]]));
+    $tz = piratebox_get_device_timezone("$tmp/missing", "$tmp/timezone-junk", "$tmp/fs-bad.json");
+    hc_assert('An invalid location zone is ignored', $tz['source'] === 'default', json_encode($tz));
+    $tz = piratebox_get_device_timezone("$tmp/localtime-paris", "$tmp/timezone-tokyo", "$tmp/fs-home.json");
+    hc_assert('A readable system zone still wins over the location zone', $tz['name'] === 'Europe/Paris', json_encode($tz));
 } else {
-    $passCount += 3; // php.ini sets a zone here; covered by the live check below
+    $passCount += 7; // php.ini sets a zone here; covered by the live check below
 }
 $live = piratebox_get_device_timezone();
 hc_assert('Live timezone resolves to a valid identifier', in_array($live['name'], DateTimeZone::listIdentifiers(), true) || $live['name'] === 'UTC', json_encode($live));
