@@ -427,7 +427,8 @@ class TestNet(unittest.TestCase):
         return r
 
     def checks(self, car=True, dns=True, http="ok", tls="ok"):
-        return {"carrier": lambda i: car, "resolves": lambda n: dns, "http": lambda: http, "tls": lambda: (tls, None)}
+        return {"carrier": lambda i: car, "resolves": lambda n: dns, "http": lambda: http, "tls": lambda: (tls, None),
+                "nudge": lambda gw, src=None: None}
 
     TABLE = {"-4 addr show": [{"addr_info": [{"family": "inet", "local": "192.0.2.5"}]}],
              "route show default": [{"dst": "default", "gateway": "192.0.2.1", "dev": "eth0"}],
@@ -470,6 +471,40 @@ class TestNet(unittest.TestCase):
         self.assertEqual(res["state"], "internet")
         self.assertTrue(res["trusted"])
         self.assertEqual(res["trust_label"], "Home")
+
+    def test_trust_recognised_when_only_the_nudge_resolves_gateway(self):
+        # Replug at home where the checks never touch the gateway over IPv4
+        # (IPv6 internet, DNS on another LAN host): the probe itself asks.
+        arp = {}
+        table = {k: v for k, v in self.TABLE.items() if "neigh" not in k}
+        sent = []
+
+        def r(args):
+            key = " ".join(args[2:])
+            if "neigh show" in key:
+                return json.dumps(arp.get("e", []))
+            for k, v in table.items():
+                if k in key:
+                    return json.dumps(v)
+            return "[]"
+
+        def nudge(gw, src=None):
+            sent.append((gw, src))
+            arp["e"] = self.TABLE["neigh show 192.0.2.1"]
+        c = self.checks()
+        c["nudge"] = nudge
+        fp = net.fingerprint("eth0", "192.0.2.1", "aa:bb:cc:00:11:22", "salt")
+        res = net.probe("eth0", trusted={fp: "Home"}, salt="salt", runner=r, checks=c)
+        self.assertTrue(res["trusted"])
+        self.assertEqual(sent, [("192.0.2.1", "192.0.2.5")])
+
+    def test_unknown_network_without_mac_stays_untrusted(self):
+        table = {k: v for k, v in self.TABLE.items() if "neigh" not in k}
+        r = self.runner(table)
+        fp = net.fingerprint("eth0", "192.0.2.1", "aa:bb:cc:00:11:22", "salt")
+        res = net.probe("eth0", trusted={fp: "Home"}, salt="salt", runner=r, checks=self.checks())
+        self.assertFalse(res["trusted"])
+        self.assertEqual(res["state"], "internet")
 
     def test_trust_and_privacy(self):
         r = self.runner(self.TABLE)

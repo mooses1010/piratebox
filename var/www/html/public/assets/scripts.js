@@ -471,7 +471,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         async function poll_for_new_chat() {
             try {
-                const response = await fetch("chat.php?fetch=1", { cache: "no-cache" });
+                const response = await fetch("/chat.php?fetch=1", { cache: "no-cache" });
                 if (!response.ok) return;
 
                 const chat = await response.json();
@@ -543,7 +543,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // Check Messages
         try {
-            const res = await fetch('messages.php?fetch=1');
+            const res = await fetch('/messages.php?fetch=1');
             if (res.ok) {
                 const messages = await res.json();
                 const lastSeenId = parseInt(localStorage.getItem('piratebox_last_message_id') || '-1');
@@ -564,7 +564,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // Check Chat
         try {
-            const res = await fetch('chat.php?fetch=1');
+            const res = await fetch('/chat.php?fetch=1');
             if (res.ok) {
                 const chats = await res.json();
                 const lastSeenId = parseInt(localStorage.getItem('piratebox_last_chat_id') || '-1');
@@ -585,7 +585,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // Check Bulletin Board
         try {
-            const res = await fetch('bulletin.php?fetch=1');
+            const res = await fetch('/bulletin.php?fetch=1');
             if (res.ok) {
                 const posts = await res.json();
                 const lastSeenId = parseInt(localStorage.getItem('piratebox_last_bulletin_id') || '-1');

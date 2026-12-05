@@ -155,6 +155,19 @@ def gateway_lladdr(gw, iface, runner=None):
     return None
 
 
+def nudge_arp(gw, src=None):
+    """Make the kernel resolve the gateway's MAC: one empty UDP datagram to
+    the discard port (9) of the gateway - the only host contacted. Needs no
+    privileges. Errors are ignored (an ICMP refusal still resolves ARP)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+            if src:
+                so.bind((src, 0))
+            so.sendto(b"", (gw, 9))
+    except OSError:
+        pass
+
+
 def fingerprint(iface, gw, lladdr, salt):
     """Stable id for 'this network' - never stored unless the operator trusts it."""
     if not (gw and lladdr):
@@ -222,7 +235,7 @@ def probe(iface="eth0", trusted=None, salt="", deep=True, runner=None, checks=No
     Returns a dict that is safe to publish (no raw MAC/addresses of
     untrusted networks).
     """
-    c = {"carrier": carrier, "resolves": resolves, "http": http_check, "tls": tls_check}
+    c = {"carrier": carrier, "resolves": resolves, "http": http_check, "tls": tls_check, "nudge": nudge_arp}
     c.update(checks or {})
     t0 = time.monotonic()
     res = {"interface": iface, "state": "no_link", "carrier": False, "address": False,
@@ -270,6 +283,18 @@ def probe(iface="eth0", trusted=None, salt="", deep=True, runner=None, checks=No
         return fp
 
     fp = identify()
+    if fp is None:
+        # Right after plug-in the ARP cache is empty (flushed on link loss) and
+        # nothing else may touch the gateway over IPv4 soon - here the checks
+        # run over IPv6 and DNS goes to another LAN host - so a trusted home
+        # network looked untrusted until a later probe. Ask for the gateway's
+        # MAC directly and wait briefly. (Found in the 2026-12-04 replug tests.)
+        c["nudge"](gw, addrs[0] if addrs else None)
+        for _ in range(10):
+            time.sleep(0.15) if runner is None else None
+            fp = identify()
+            if fp is not None:
+                break
     res["state"] = "local_only"
     if not deep:
         return _done(res, t0)
