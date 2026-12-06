@@ -2181,3 +2181,15 @@ NetworkManager or SSH was changed on the box.
 - Full suite: all suites pass, including the new test_local_info (66 checks).
 - Rollback: snapshot `~/piratebox-backups/pre-local-info-pre-20261206-084253`. The deploy is additive, so remove the new files by hand if a rollback is needed.
 - Browser-level visual check NOT performed; there is no browser on the Pi. This is pending operator review.
+
+## 2026-12-06 08:57 - Mesh transmit binding deployed (web); daemon install pending
+
+- Website submissions are bound to the connected radio. With no radio connected, nothing is queued. The daemon policy fails entries that are unbound, bound to another radio, or approved before the current connection. There is no redirection and no replay after a reconnect. Website transmission remains OFF, and nothing was sent over the air.
+- The web side is deployed. The daemon side (`piratebox_mesh.py`, `piratebox_mesh_policy.py`, `piratebox_mesh_proto.py`, including the `0cb0e44` changes) needs the operator to run `sudo ./setup_piratebox_mesh.sh`. The installed daemon is still older.
+- Physical radio: the Meshnology CP2102 dropped off USB at 2026-12-05 22:14:54, about 12 minutes after the charger replug. It started to re-enumerate at 22:14:55, never finished, and is still absent. No natural public LongFast text message has been observed yet.
+- Health:
+  - The UPS was idle and charged at 4.18 V, with autoshutdown monitoring.
+  - throttled=0x50000: no undervoltage right now, but 180 kernel undervoltage events in the last 10 h, after charge termination. This is the known §15 pattern, unresolved.
+  - FieldSync is completing automatic sessions about once a minute (light refreshes).
+  - All core services are active. Memory available: 253 MB.
+- Full suite: 0 suites failed.
