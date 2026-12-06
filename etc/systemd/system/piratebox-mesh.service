@@ -8,7 +8,10 @@
 # Idle cost with no radio selected: a /dev/serial/by-id listing every 3 s.
 [Unit]
 Description=PirateBox Mesh Communications (bring-your-own LoRa radio)
-After=local-fs.target
+# systemd-modules-load: usbserial/cdc_acm must have registered the ttyUSB /
+# ttyACM majors before DeviceAllow= below is resolved (see
+# /etc/modules-load.d/piratebox-mesh.conf).
+After=local-fs.target systemd-modules-load.service
 
 [Service]
 Type=simple

@@ -298,7 +298,15 @@ class Mesh:
         try:
             self.transport = self.transport_factory(sel, dev)
         except Exception as e:  # noqa: BLE001 - busy port, permissions, unplugged
-            self.set_conn("error", f"could not open: {type(e).__name__}: {str(e)[:120]}")
+            msg = f"could not open: {type(e).__name__}: {str(e)[:120]}"
+            if "[Errno 1]" in str(e):
+                # EPERM despite dialout: the unit's device allow-list was
+                # resolved before this serial driver existed. Fixed for good by
+                # /etc/modules-load.d/piratebox-mesh.conf; a running service
+                # needs one restart (sudo ./setup_piratebox_mesh.sh).
+                msg = ("could not open: blocked by the service sandbox (serial driver loaded after the "
+                       "service started) - run: sudo ./setup_piratebox_mesh.sh")
+            self.set_conn("error", msg)
             self.backoff_until = self.now() + self.backoff
             self.backoff = min(self.backoff * 2, 120)
             return

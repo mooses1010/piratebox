@@ -293,6 +293,30 @@ class Engine(unittest.TestCase):
         self.run_ticks(3, step=10)
         self.assertEqual(self.opened, ["usb-Espressif_heltec-if00"] * 2)
 
+    def test_sandbox_eperm_explains_the_fix(self):
+        # 2026-12-05 physical test: DeviceAllow=char-ttyUSB resolved before the
+        # cp210x/usbserial driver existed -> EPERM despite dialout.
+        def factory(sel, dev):
+            raise OSError("[Errno 1] could not open port /dev/ttyUSB0: [Errno 1] Operation not permitted")
+        self.m.transport_factory = factory
+        self.fake_device("usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0", "ttyUSB0", "0001", "10c4", "ea60")
+        self.put("selection.json", {"enabled": True, "protocol": "meshtastic",
+                                    "device": "usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0", "serial": "0001"})
+        self.run_ticks(2)
+        self.assertEqual(self.m.conn["state"], "error")
+        self.assertIn("setup_piratebox_mesh.sh", self.m.conn["detail"])
+
+    def test_serial_cores_loaded_before_service(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        conf = open(os.path.join(root, "etc/modules-load.d/piratebox-mesh.conf")).read().split()
+        self.assertIn("usbserial", conf)
+        self.assertIn("cdc_acm", conf)
+        unit = open(os.path.join(root, "etc/systemd/system/piratebox-mesh.service")).read()
+        self.assertIn("systemd-modules-load.service", unit)
+        self.assertIn("DeviceAllow=char-ttyUSB rw", unit)
+        setup = open(os.path.join(root, "setup_piratebox_mesh.sh")).read()
+        self.assertIn("etc/modules-load.d/piratebox-mesh.conf", setup)
+
     def test_meshcore_public_channel_listed_and_observed_channels_added(self):
         self.put("selection.json", {"enabled": True, "protocol": "mock-meshcore"})
         self.run_ticks(3)
