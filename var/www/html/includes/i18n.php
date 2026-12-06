@@ -62,6 +62,20 @@ const PIRATEBOX_LANG_COOKIE = 'piratebox_lang';
 if (!function_exists('piratebox_get_locale')) {
     function piratebox_get_locale(): string
     {
+        // Resolved once per request. Pages call this several times (layout,
+        // i18n helpers, season); without the cache every call re-sent the
+        // preference cookie, and on a Spanish first visit or a ?lang= click
+        // the repeated Set-Cookie headers overflowed nginx's FastCGI header
+        // buffer (502 Bad Gateway).
+        static $resolved = null;
+        if ($resolved !== null) {
+            return $resolved;
+        }
+        return $resolved = piratebox_resolve_locale();
+    }
+
+    function piratebox_resolve_locale(): string
+    {
         // 1. Explicit choice this request (a language-selector click) -
         // also persists it, so every later request behaves the same
         // way without needing the query parameter again.
