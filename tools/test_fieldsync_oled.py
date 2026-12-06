@@ -46,6 +46,22 @@ class T(unittest.TestCase):
             for k in ("title", "line1", "line2"):
                 self.assertLessEqual(len(v[k]), 22, (k, v[k]))
 
+    def test_routine_sessions_do_not_take_over(self):
+        quiet = o.view(st(phase="syncing", session={"total": 2, "done": 1, "bytes": 10, "prominent": False},
+                          safe_to_disconnect=False, stats={"last_success_at": N - 300}), N)
+        self.assertEqual(quiet["key"], "connected")
+        self.assertFalse(quiet["busy"])
+        after = o.view(st(phase="complete", last_session={"results": {"a": "unchanged"}, "prominent": False}), N)
+        self.assertEqual(after["key"], "connected")
+        t = o.EventTracker()
+        t.update(o.view(st(phase="complete", last_session={"results": {"a": "updated"}, "prominent": True}), N), N)
+        self.assertFalse(t.update(quiet, N + 600))
+        self.assertFalse(t.update(after, N + 700))
+        loud = o.view(st(phase="syncing", session={"total": 2, "done": 0, "prominent": True}), N)
+        self.assertTrue(loud["busy"])
+        for v in (quiet, after):
+            self.assertTrue(all(len(v[k]) <= 21 for k in ("title", "line1", "line2")))
+
     def test_tracker_announces_changes_not_startup(self):
         t = o.EventTracker()
         self.assertFalse(t.update(o.view(st(phase="complete", last_session={}), N), N))  # found on start
@@ -56,7 +72,7 @@ class T(unittest.TestCase):
 
     def test_progression_context_counts_only(self):
         c = o.progression_context(st())
-        self.assertEqual(set(c), {"sessions_complete", "sessions", "bytes_total"})
+        self.assertEqual(set(c), {"sessions_complete", "supply_runs", "sessions", "bytes_total"})
 
 
 if __name__ == "__main__":

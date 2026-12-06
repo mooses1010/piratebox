@@ -84,6 +84,16 @@ def view(st, now=None):
     last_ok = stats.get("last_success_at")
     safe = bool(st.get("safe_to_disconnect", sess is None))
 
+    cached = f"Data {_ago(last_ok, now)}" if last_ok else "No data downloaded"
+    # Routine background refreshes (2026-12-05 scheduler) never take over the
+    # screen: no "keep plugged in", no "sync complete" announcement. Sessions
+    # written before the flag existed count as prominent (old behaviour).
+    quiet_now = isinstance(sess, dict) and sess.get("prominent") is False
+    quiet_last = sess is None and phase in ("complete", "partial") and last.get("prominent") is False
+    if quiet_now or quiet_last:
+        return {"key": "connected", "title": "ONLINE - AUTO SYNC", "line1": cached,
+                "line2": "OK TO UNPLUG", "progress": None, "safe": True, "busy": False}
+
     if isinstance(sess, dict):
         total = int(sess.get("total") or 0)
         done = int(sess.get("done") or 0)
@@ -92,7 +102,6 @@ def view(st, now=None):
                 "line1": f"{_kb(sess.get('bytes'))} received", "line2": "WAIT - KEEP PLUGGED IN",
                 "progress": max(0.0, min(1.0, frac)), "safe": False, "busy": True}
 
-    cached = f"Data {_ago(last_ok, now)}" if last_ok else "No data downloaded"
     if phase == "complete":
         n = sum(1 for r in (last.get("results") or {}).values() if r in ("updated", "unchanged"))
         return {"key": "complete", "title": "SYNC COMPLETE", "line1": f"{n} sources, {_kb(last.get('bytes'))}",
@@ -154,6 +163,7 @@ def progression_context(st):
     stats = (st or {}).get("stats") or {}
     try:
         return {"sessions_complete": int(stats.get("sessions_complete") or 0),
+                "supply_runs": int(stats.get("supply_runs", stats.get("sessions_complete")) or 0),
                 "sessions": int(stats.get("sessions") or 0),
                 "bytes_total": int(stats.get("bytes_total") or 0)}
     except (TypeError, ValueError):

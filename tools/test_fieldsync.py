@@ -224,6 +224,110 @@ class TestEngine(EngineCase):
 
 
 # ------------------------------------------------------------------ http (real sockets)
+class TestScheduling(EngineCase):
+    """2026-12-05: after the first session of a daemon run, no automatic
+    session ever started again (the due-check gate was pushed forward on
+    every 5 s tick). These run the real tick loop over simulated hours."""
+
+    def clock(self, start=1_800_000_000):
+        self.t = [float(start)]
+        self.eng.now = lambda: self.t[0]
+        self.eng.started_at = self.t[0] - 3600   # daemon long since started
+
+    def run_for(self, seconds, state=None, step=5):
+        state = {} if state is None else state
+        sessions = []
+        orig = self.eng.run_session
+
+        def rs(trigger="auto", force_all=False, prominent=None):
+            r = orig(trigger, force_all, prominent)
+            sessions.append(r)
+            return r
+        self.eng.run_session = rs
+        end = self.t[0] + seconds
+        while self.t[0] < end:
+            self.eng.tick(state)
+            self.t[0] += step
+        self.eng.run_session = orig
+        return sessions
+
+    def test_periodic_sessions_keep_happening(self):
+        self.clock()
+        a = FakeProvider("nws_alerts_local", tier=1, result={"items": []})
+        self.use(a)
+        sessions = self.run_for(3600)
+        self.assertGreaterEqual(len(sessions), 10)          # every ~5 min (field profile: 5)
+        self.assertGreaterEqual(a.calls, 10)
+
+    def test_profiles_and_operator_override(self):
+        q = FakeProvider("usgs_quakes", result={"items": []})
+        n = FakeProvider("news_x", result={"items": []})
+        self.use(q, n)
+        self.eng.uplink["trusted"] = False
+        self.assertEqual(self.eng.effective_profile(), "field")
+        self.assertEqual(self.eng.provider_settings(q)[1], 10)
+        self.assertEqual(self.eng.provider_settings(n)[1], 60)
+        self.eng.uplink["trusted"] = True
+        self.assertEqual(self.eng.effective_profile(), "home")
+        self.assertEqual(self.eng.provider_settings(q)[1], 5)
+        self.eng.cfg["sync_profile"] = "emergency"
+        self.assertEqual(self.eng.provider_settings(n)[1], 120)
+        self.eng.cfg["providers"]["usgs_quakes"] = {"enabled": None, "interval_min": 45}
+        self.assertEqual(self.eng.provider_settings(q)[1], 45)
+        self.assertEqual(self.eng.provider_status()["usgs_quakes"]["interval_source"], "operator")
+        unknown = FakeProvider("future_thing")
+        unknown.interval_min = 90
+        self.assertEqual(self.eng.provider_settings(unknown)[1], 90)
+
+    def test_manual_only_profile_never_syncs_automatically(self):
+        self.clock()
+        self.eng.cfg["sync_profile"] = "manual"
+        a = FakeProvider("nws_alerts_local", result={"items": []})
+        self.use(a)
+        self.assertEqual(self.run_for(1800), [])
+        self.assertIsNone(self.eng.schedule_status()["next_due_at"])
+        with open(self.req, "w") as f:
+            json.dump({"sync_now": {"at": self.t[0]}}, f)
+        s = self.run_for(30)
+        self.assertEqual([x["trigger"] for x in s], ["manual"])
+        self.assertTrue(s[0]["prominent"])
+
+    def test_routine_sessions_are_quiet_initial_and_stale_are_prominent(self):
+        self.clock()
+        a = FakeProvider("nws_alerts_local", result={"items": []})
+        self.use(a)
+        state = {}
+        first = self.run_for(400, state)
+        self.assertTrue(first[0]["prominent"])               # first after internet appeared
+        self.assertTrue(all(not s["prominent"] for s in first[1:]))
+        later = self.run_for(900, state)
+        self.assertTrue(later and all(not s["prominent"] for s in later))
+        self.assertGreaterEqual(self.eng.schedule_status()["sessions_this_connection"], 3)
+        # cached data older than 6 h -> prominent again
+        self.eng.state["stats"]["last_success_at"] = self.t[0] - 7 * 3600
+        self.assertTrue(self.eng.run_session()["prominent"])
+
+    def test_daemon_restart_onto_existing_connection_is_not_announced(self):
+        self.clock()
+        self.eng.started_at = self.t[0]
+        self.eng.state["stats"]["last_success_at"] = self.t[0] - 600
+        self.use(FakeProvider("nws_alerts_local", result={"items": []}))
+        s = self.run_for(10)
+        self.assertEqual(len(s), 1)
+        self.assertFalse(s[0]["prominent"])
+
+    def test_schedule_status_reports_connection_and_next_due(self):
+        self.clock()
+        self.use(FakeProvider("nws_alerts_local", result={"items": []}))
+        self.run_for(30)
+        sch = self.eng.status()["schedule"]
+        self.assertIsNotNone(sch["online_since"])
+        self.assertAlmostEqual(sch["next_due_at"], self.t[0] - 30 + 300, delta=10)
+        self.carrier = False
+        self.eng.tick({})
+        self.assertIsNone(self.eng.status()["schedule"]["online_since"])
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass

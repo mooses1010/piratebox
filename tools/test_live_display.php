@@ -281,6 +281,15 @@ $html = ob_get_clean();
 t('shell renders', str_contains($html, 'id="ld-stage"') && str_contains($html, '"sakura"') && str_contains($html, 'display.js?v='));
 t('shell loads no external assets', !preg_match('#(src|href)="https?://#', $html));
 
+// FieldSync schedule in the public display feed (2026-12-05): words, times, counts only
+$sch = piratebox_display_fs_schedule(['schedule' => ['profile' => 'home', 'automatic' => true, 'next_due_at' => 1800000300,
+    'online_since' => 1800000000, 'sessions_this_connection' => 4, 'bytes_this_connection' => 9000, 'retries_pending' => 0,
+    'profile_setting' => 'auto', 'fingerprint' => 'secret']]);
+t('fs schedule: profile and times pass', $sch['profile'] === 'home' && $sch['next_due_at'] === 1800000300 && $sch['sessions_this_connection'] === 4);
+t('fs schedule: nothing else leaks', !array_key_exists('fingerprint', $sch) && !array_key_exists('profile_setting', $sch));
+t('fs schedule: unknown profile dropped', piratebox_display_fs_schedule(['schedule' => ['profile' => '<script>']])['profile'] === null);
+t('fs schedule: absent -> null', piratebox_display_fs_schedule([]) === null);
+
 rmrf($root);
 echo "$pass passed, " . count($fail) . " failed\n";
 foreach ($fail as $f) echo "  FAIL: $f\n";

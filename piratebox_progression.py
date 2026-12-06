@@ -451,7 +451,10 @@ ACHIEVEMENTS = {
                         lambda s, c: (c.get("fieldsync") or {}).get("sessions_complete", 0) >= 1),
     "fieldsync_10":  _mk("Regular Supply Runs", 120, False,
                         "Completed ten full information resupplies over its life.",
-                        lambda s, c: (c.get("fieldsync") or {}).get("sessions_complete", 0) >= 10),
+                        # supply_runs: connections/manual/stale resupplies, not the
+                        # 5-minute background refreshes (2026-12-05 scheduler).
+                        lambda s, c: (c.get("fieldsync") or {}).get(
+                            "supply_runs", (c.get("fieldsync") or {}).get("sessions_complete", 0)) >= 10),
 
     # --- Meta ---
     "collector_10": _mk("Collector", 150, False,

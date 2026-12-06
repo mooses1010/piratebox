@@ -61,6 +61,7 @@ DEFAULTS = {
     # stay about the primary/eth0 alone).
     "wifi_uplink_interface": None,
     "auto_sync": True,
+    "sync_profile": "auto",
     # Field networks are untrusted for *inbound* access, but outbound HTTPS
     # to the configured providers is the whole point of plugging in.
     "auto_sync_untrusted": True,
@@ -74,6 +75,33 @@ DEFAULTS = {
     ],
 }
 
+# Synchronization profiles (2026-12-05, FIELDSYNC-DESIGN "Scheduling").
+# Minutes between refreshes per provider while an uplink has internet.
+# "auto" picks home on a trusted network, field on any other. An operator
+# interval override for a provider (admin page) beats the profile. Providers
+# not listed (future ones) keep their own interval_min. Every request is
+# conditional (ETag/Last-Modified), so an unchanged source costs one small
+# 304 response. "manual" = no automatic sessions.
+SYNC_PROFILES = {
+    #                  home  field  emergency
+    "nws_alerts_local": (5, 5, 5),
+    "nws_alerts_state": (5, 5, 5),
+    "usgs_quakes": (5, 10, 5),
+    "nws_forecast": (15, 30, 15),   # current conditions + forecast in one provider
+    "gdacs": (15, 30, 15),
+    "nifc_fires": (30, 60, 30),
+    "nhc_storms": (30, 60, 30),
+    "swpc": (30, 60, 60),
+    "news": (30, 60, 120),          # every RSS news_* feed; deprioritized in an emergency
+}
+PROFILE_NAMES = ("auto", "home", "field", "emergency", "manual")
+PROFILE_COLUMN = {"home": 0, "field": 1, "emergency": 2}
+# A session is "prominent" (the OLED takes over, "keep plugged in") only when
+# it matters to the person holding the cable: operator-requested, the first
+# one after internet appears, or cached data is old. Routine background
+# refreshes stay quiet.
+PROMINENT_STALE_S = 6 * 3600
+DUE_CHECK_S = 60
 BACKOFF_BASE_S = 120
 BACKOFF_MAX_S = 6 * 3600
 LOC_KEYS = ("label", "country", "country_name", "subdivision", "subdivision_name", "county", "region",
@@ -161,6 +189,8 @@ def load_config(path):
         for k in ("auto_sync", "auto_sync_untrusted", "bulk_enabled"):
             if isinstance(user.get(k), bool):
                 cfg[k] = user[k]
+        if user.get("sync_profile") in PROFILE_NAMES:
+            cfg["sync_profile"] = user["sync_profile"]
         b = user.get("budgets") or {}
         cfg["budgets"]["session_mb"] = _num(b.get("session_mb"), 1, 500) or cfg["budgets"]["session_mb"]
         cfg["budgets"]["storage_mb"] = _num(b.get("storage_mb"), 5, 2000) or cfg["budgets"]["storage_mb"]
@@ -213,6 +243,8 @@ class Engine:
         self.uplink2 = None   # secondary (Wi-Fi) probe result, only when configured
         self.session = None
         self.phase = "starting"
+        # This connection (internet on the active uplink) only - RAM, not state.
+        self.conn = {"online_since": None, "sessions": 0, "bytes": 0, "initial_done": False}
         self.started_at = now()
 
     # -- state
@@ -227,6 +259,9 @@ class Engine:
         st.setdefault("stats", {"sessions": 0, "sessions_complete": 0, "sessions_partial": 0, "bytes_total": 0,
                                 "providers_updated_total": 0, "first_sync_at": None, "last_success_at": None,
                                 "offline_seconds_total": 0})
+        # "Supply runs": prominent sessions only (connect, manual, stale data).
+        # Before the 2026-12-05 scheduler every session was one; migrate.
+        st["stats"].setdefault("supply_runs", int(st["stats"].get("sessions_complete") or 0))
         st.setdefault("salt", secrets.token_hex(16))
         st.setdefault("offline_since", None)
         st.setdefault("clock", {})
@@ -256,6 +291,22 @@ class Engine:
     def providers(self):
         return prov.registry([tuple(r) for r in self.cfg["news_feeds"]])
 
+    def effective_profile(self, up=None):
+        """home | field | emergency | manual - what the scheduler uses now."""
+        prof = self.cfg.get("sync_profile") or "auto"
+        if not self.cfg["auto_sync"]:
+            return "manual"
+        if prof != "auto":
+            return prof
+        up = self.active_uplink() if up is None else up
+        return "home" if up.get("trusted") else "field"
+
+    def profile_interval(self, p, profile=None):
+        profile = profile or self.effective_profile()
+        row = SYNC_PROFILES.get("news" if p.id.startswith("news_") else p.id)
+        col = PROFILE_COLUMN.get(profile, PROFILE_COLUMN["home"])
+        return int(row[col]) if row else int(p.interval_min)
+
     def provider_settings(self, p):
         ov = self.cfg["providers"].get(p.id, {})
         enabled = ov.get("enabled")
@@ -263,8 +314,17 @@ class Engine:
             enabled = not p.bulk
         if p.bulk and not self.cfg["bulk_enabled"]:
             enabled = False
-        interval = ov.get("interval_min") or p.interval_min
+        interval = ov.get("interval_min") or self.profile_interval(p)
         return enabled, int(interval)
+
+    def next_due_at(self, p):
+        """When this provider next becomes due (epoch s), None if never/automatic off."""
+        meta = self.state["providers"].get(p.id, {})
+        enabled, interval = self.provider_settings(p)
+        if not enabled or p.bulk or p.available(active_location(self.cfg)):
+            return None
+        t = (meta.get("last_success") or 0) + interval * 60
+        return max(t, meta.get("next_retry") or 0)
 
     # -- scheduling
     def due(self, p, now, manual=False):
@@ -417,15 +477,19 @@ class Engine:
             state["next_probe2"] = now + (300 if res.get("state") == "internet" else 60)
 
     # -- one session
-    def run_session(self, trigger="auto", force_all=False):
+    def run_session(self, trigger="auto", force_all=False, prominent=None):
         now = self.now()
+        if prominent is None:
+            last_ok = self.state["stats"].get("last_success_at") or 0
+            prominent = trigger == "manual" or (now - last_ok) > PROMINENT_STALE_S
         loc = active_location(self.cfg)
         todo = []
         for p in sorted(self.providers(), key=lambda p: (p.tier, p.id)):
             ok, _ = self.due(p, now, manual=(trigger == "manual" and (force_all or not p.bulk or self.cfg["bulk_enabled"])))
             if ok:
                 todo.append(p)
-        sess = {"id": int(now), "trigger": trigger, "started_at": int(now), "ended_at": None, "total": len(todo),
+        sess = {"id": int(now), "trigger": trigger, "prominent": bool(prominent),
+                "profile": self.effective_profile(), "started_at": int(now), "ended_at": None, "total": len(todo),
                 "done": 0, "current": None, "bytes": 0, "results": {}, "result": "running",
                 "trusted": bool(self.active_uplink().get("trusted")),
                 "interface": self.active_iface()}
@@ -524,12 +588,18 @@ class Engine:
             elif sess["result"] in ("partial", "aborted"):
                 st["sessions_partial"] += 1
             if any(r.startswith(("updated", "unchanged")) for r in results):
+                if sess["prominent"]:
+                    st["supply_runs"] = st.get("supply_runs", 0) + 1
                 st["last_success_at"] = sess["ended_at"]
                 st["first_sync_at"] = st["first_sync_at"] or sess["ended_at"]
             self.state["sessions"] = (self.state["sessions"] + [{k: sess[k] for k in (
-                "id", "trigger", "started_at", "ended_at", "total", "bytes", "result")} | {"updated": updated,
+                "id", "trigger", "prominent", "started_at", "ended_at", "total", "bytes", "result")} | {"updated": updated,
                                                                                             "failed": len(failed)}])[-20:]
         self.state["last_session"] = sess
+        if todo:
+            c = self.conn
+            c["sessions"] = c.get("sessions", 0) + 1
+            c["bytes"] = c.get("bytes", 0) + sess["bytes"]
         self.save_state()
         self.session = None
         self.phase = {"complete": "complete", "partial": "partial", "aborted": "partial",
@@ -552,7 +622,9 @@ class Engine:
                 "last_changed": meta.get("last_changed"), "last_error": meta.get("last_error"),
                 "failures": meta.get("failures", 0), "next_retry": meta.get("next_retry"),
                 "bytes_last": meta.get("bytes_last"), "items": meta.get("items"),
-                "due": self.due(p, now)[0]}
+                "due": self.due(p, now)[0], "next_due_at": self.next_due_at(p),
+                "interval_source": "operator" if self.cfg["providers"].get(p.id, {}).get("interval_min") else (
+                    "profile" if SYNC_PROFILES.get("news" if p.id.startswith("news_") else p.id) else "provider")}
         return out
 
     def status(self):
@@ -583,7 +655,22 @@ class Engine:
             "clock": self.state.get("clock") or {}, "offline_since": self.state.get("offline_since"),
             "trusted_networks": [{"fp": fp, "label": lb} for fp, lb in self.state["trusted"].items()],
             "pending": sorted(self.pending_requests().keys()),
+            "schedule": self.schedule_status(),
         }
+
+    def schedule_status(self):
+        prof = self.effective_profile()
+        nexts = [t for t in (self.next_due_at(p) for p in self.providers()) if t]
+        online = self.active_uplink().get("state") == "internet"
+        retries = sum(1 for m in self.state["providers"].values() if (m.get("next_retry") or 0) > self.now())
+        return {"profile": prof, "profile_setting": self.cfg.get("sync_profile") or "auto",
+                "automatic": prof != "manual" and (self.active_uplink().get("trusted") or self.cfg["auto_sync_untrusted"]),
+                "check_every_s": DUE_CHECK_S,
+                "next_due_at": int(min(nexts)) if (nexts and prof != "manual") else None,
+                "online_since": self.conn.get("online_since") if online else None,
+                "sessions_this_connection": self.conn.get("sessions", 0) if online else 0,
+                "bytes_this_connection": self.conn.get("bytes", 0) if online else 0,
+                "retries_pending": retries}
 
     def write_status(self):
         try:
@@ -616,13 +703,28 @@ class Engine:
         manual = "sync_now" in reqs
         act = self.active_uplink()
         online = act.get("state") == "internet" and (car if act is self.uplink else bool(net.carrier(self.active_iface())))
+        if online and not self.conn.get("online_since"):
+            self.conn = {"online_since": int(now), "sessions": 0, "bytes": 0, "initial_done": False}
+        elif not online and self.conn.get("online_since"):
+            self.conn = {"online_since": None, "sessions": 0, "bytes": 0, "initial_done": False}
         if online:
-            allowed = self.cfg["auto_sync"] and (act.get("trusted") or self.cfg["auto_sync_untrusted"])
-            if manual or (allowed and now >= state.get("next_due_check", 0) and self.anything_due(now)):
-                if manual:
-                    self.state["handled"]["sync_now"] = reqs["sync_now"]["at"]
-                self.run_session("manual" if manual else "auto")
-            state["next_due_check"] = now + 60
+            allowed = self.effective_profile(act) != "manual" and (act.get("trusted") or self.cfg["auto_sync_untrusted"])
+            if manual:
+                self.state["handled"]["sync_now"] = reqs["sync_now"]["at"]
+                self.run_session("manual")
+                self.conn["initial_done"] = True
+            elif allowed and now >= state.get("next_due_check", 0):
+                # Only re-arm the gate when the check actually happens. (Until
+                # 2026-12-05 it was pushed forward on EVERY 5 s tick, so after
+                # the first session of a daemon run no automatic session ever
+                # started again.)
+                state["next_due_check"] = now + DUE_CHECK_S
+                if self.anything_due(now):
+                    # The first session of a connection is announced - unless the
+                    # daemon itself just (re)started onto an existing connection.
+                    initial = not self.conn.get("initial_done") and (now - self.started_at) > 30
+                    self.run_session("auto", prominent=True if initial else None)
+                    self.conn["initial_done"] = True
         if now - state.get("last_status", 0) >= 20 or state.get("dirty"):
             self.write_status()
             state["last_status"] = now

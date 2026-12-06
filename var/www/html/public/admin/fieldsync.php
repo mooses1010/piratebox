@@ -58,12 +58,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $cfg['auto_sync'] = !empty($_POST['auto_sync']);
                 $cfg['auto_sync_untrusted'] = !empty($_POST['auto_sync_untrusted']);
                 $cfg['bulk_enabled'] = !empty($_POST['bulk_enabled']);
+                $prof = (string) ($_POST['sync_profile'] ?? 'auto');
+                $cfg['sync_profile'] = in_array($prof, ['auto', 'home', 'field', 'emergency', 'manual'], true) ? $prof : 'auto';
                 $s = (float) ($_POST['session_mb'] ?? 20);
                 $q = (float) ($_POST['storage_mb'] ?? 40);
                 $cfg['budgets'] = ['session_mb' => max(1, min(500, $s)), 'storage_mb' => max(5, min(2000, $q))];
                 foreach ((array) ($_POST['prov'] ?? []) as $pid => $p) {
                     if (!preg_match('/^[a-z0-9_]{1,40}$/', (string) $pid) || !is_array($p)) continue;
-                    $iv = (int) ($p['interval'] ?? 0);
+                    // Blank = follow the synchronization profile; a number overrides it.
+                    $iv = trim((string) ($p['interval'] ?? '')) === '' ? 0 : (int) $p['interval'];
                     $cfg['providers'][$pid] = ['enabled' => !empty($p['enabled']), 'interval_min' => $iv >= 5 && $iv <= 10080 ? $iv : null];
                 }
                 $result = piratebox_fs_write_json_locked(piratebox_fs_path('config'), $cfg);
@@ -83,6 +86,14 @@ $tok = $h($_SESSION['csrf_token']);
 $up = $st['uplink'] ?? [];
 $UPLINK = ['no_link' => 'No cable / no link', 'no_address' => 'Link up, waiting for an address (DHCP)', 'no_gateway' => 'Address but no route out',
            'local_only' => 'Local network only - no internet', 'captive' => 'Login page or restricted network detected', 'internet' => 'Internet available (verified HTTPS)'];
+$FS_PROFILES = ['home' => 'Home / Stationary', 'field' => 'Travel / Field', 'emergency' => 'Emergency', 'manual' => 'Manual only'];
+$FS_PROFILES_HELP = [
+    'auto' => ['Automatic', 'Home on a trusted network, Travel / Field on any other (recommended)'],
+    'home' => ['Home / Stationary', 'alerts and earthquakes every 5 min, weather 15, news 30'],
+    'field' => ['Travel / Field', 'alerts 5 min, earthquakes 10, weather 30, news 60 - less data'],
+    'emergency' => ['Emergency', 'alerts, earthquakes and weather first and often; news only every 2 h'],
+    'manual' => ['Manual only', 'never automatically - only when you press Sync now'],
+];
 $locField = static function (string $prof, string $key, string $label, string $hint = '') use ($cfg, $h): string {
     $v = $cfg['location'][$prof][$key] ?? '';
     return '<label>' . $h($label) . ' <input type="text" name="' . $h($prof) . '[' . $h($key) . ']" value="' . $h($v) . '"' . ($hint ? ' placeholder="' . $h($hint) . '"' : '') . '></label>';
@@ -124,6 +135,14 @@ $locField = static function (string $prof, string $key, string $label, string $h
                 <dt>Last sync</dt><dd><?= $h(piratebox_fs_ago(isset($fs['stats']['last_success_at']) ? (int) $fs['stats']['last_success_at'] : null, $now)) ?><?php if (!empty($st['last_session'])): ?> &middot; <?= $h($st['last_session']['result'] ?? '') ?>, <?= number_format(((int) ($st['last_session']['bytes'] ?? 0)) / 1024) ?> KB<?php endif; ?></dd>
                 <dt>Safe to unplug</dt><dd><?= !empty($st['session']) ? '<strong class="status-bad">No - synchronizing now</strong>' : 'Yes' ?></dd>
                 <?php if (!empty($fs['clock']['note'])): ?><dt>Clock</dt><dd><?= $h($fs['clock']['note']) ?></dd><?php endif; ?>
+                <?php $sch = is_array($st['schedule'] ?? null) ? $st['schedule'] : []; ?>
+                <?php if ($sch): ?>
+                <dt>Automatic sync</dt><dd><?php if (($sch['profile'] ?? '') === 'manual'): ?>Off (Manual only)<?php elseif (empty($sch['automatic'])): ?>Off on this network (untrusted networks are excluded)<?php else: ?>On &middot; profile <strong><?= $h($FS_PROFILES[$sch['profile']] ?? $sch['profile']) ?></strong><?= ($sch['profile_setting'] ?? 'auto') === 'auto' ? ' <span class="muted">(chosen automatically)</span>' : '' ?><?php endif; ?></dd>
+                <dt>Next sync</dt><dd><?php $nd = $sch['next_due_at'] ?? null; ?><?= !$nd ? '&ndash;' : (empty($up['state']) || $up['state'] !== 'internet' ? 'when internet is available' : ($nd <= $now + 60 ? 'within a minute' : 'in ' . $h(piratebox_fs_duration((int) $nd - $now)))) ?></dd>
+                <?php if (!empty($sch['online_since'])): ?><dt>This connection</dt><dd>online for <?= $h(piratebox_fs_duration($now - (int) $sch['online_since'])) ?> &middot; <?= (int) ($sch['sessions_this_connection'] ?? 0) ?> syncs, <?= number_format(((int) ($sch['bytes_this_connection'] ?? 0)) / 1024) ?> KB downloaded</dd><?php endif; ?>
+                <?php if (!empty($sch['retries_pending'])): ?><dt>Retrying</dt><dd><?= (int) $sch['retries_pending'] ?> source(s) failed and will be retried with back-off</dd><?php endif; ?>
+                <?php endif; ?>
+                <dt>Lifetime</dt><dd><?= (int) ($fs['stats']['sessions'] ?? 0) ?> syncs &middot; <?= number_format(((int) ($fs['stats']['bytes_total'] ?? 0)) / 1048576, 1) ?> MB downloaded (counted by FieldSync itself)</dd>
                 <?php if (!empty($st['pending'])): ?><dt>Pending</dt><dd><?= $h(implode(', ', $st['pending'])) ?> (waiting for internet)</dd><?php endif; ?>
             </dl>
             <div class="hero-actions">
@@ -188,13 +207,19 @@ $locField = static function (string $prof, string $key, string $label, string $h
                 <input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="save_sync">
                 <label><input type="checkbox" name="auto_sync"<?= ($cfg['auto_sync'] ?? true) ? ' checked' : '' ?>> Synchronize automatically when internet is available</label><br>
                 <label><input type="checkbox" name="auto_sync_untrusted"<?= ($cfg['auto_sync_untrusted'] ?? true) ? ' checked' : '' ?>> &hellip;also on untrusted (field) networks</label><br>
+                <fieldset><legend>Synchronization profile</legend>
+                    <?php $curProf = $cfg['sync_profile'] ?? 'auto'; ?>
+                    <?php foreach ($FS_PROFILES_HELP as $val => [$label, $help]): ?>
+                        <label><input type="radio" name="sync_profile" value="<?= $h($val) ?>"<?= $curProf === $val ? ' checked' : '' ?>> <strong><?= $h($label) ?></strong> <span class="muted sit-small">&mdash; <?= $h($help) ?></span></label><br>
+                    <?php endforeach; ?>
+                </fieldset>
                 <label><input type="checkbox" name="bulk_enabled"<?= !empty($cfg['bulk_enabled']) ? ' checked' : '' ?>> Allow large offline asset updates (manual only; none are configured yet)</label>
                 <p>
                     <label>Download budget per session (MB) <input type="number" name="session_mb" min="1" max="500" value="<?= $h($cfg['budgets']['session_mb'] ?? 20) ?>"></label>
                     <label>Cache storage limit (MB) <input type="number" name="storage_mb" min="5" max="2000" value="<?= $h($cfg['budgets']['storage_mb'] ?? 40) ?>"></label>
                 </p>
                 <div class="table-wrapper"><table class="sit-table">
-                    <thead><tr><th>On</th><th>Source</th><th>Priority</th><th>Every (min)</th><th>Status</th></tr></thead>
+                    <thead><tr><th>On</th><th>Source</th><th>Priority</th><th>Every (min)</th><th>Last / next</th></tr></thead>
                     <tbody>
                     <?php $rows = $fs['providers']; uasort($rows, static fn($a, $b) => [(int) ($a['tier'] ?? 9), (string) ($a['id'] ?? '')] <=> [(int) ($b['tier'] ?? 9), (string) ($b['id'] ?? '')]); ?>
                     <?php foreach ($rows as $pid => $p): ?>
@@ -202,12 +227,14 @@ $locField = static function (string $prof, string $key, string $label, string $h
                             <td><input type="checkbox" name="prov[<?= $h($pid) ?>][enabled]"<?= !empty($p['enabled']) ? ' checked' : '' ?><?= !empty($p['bulk']) && empty($cfg['bulk_enabled']) ? ' disabled' : '' ?> aria-label="Enable <?= $h($p['name'] ?? $pid) ?>"></td>
                             <td><?= $h($p['name'] ?? $pid) ?><br><span class="muted sit-small"><?= $h($p['source'] ?? '') ?><?= !empty($p['unavailable']) ? ' &middot; ' . $h($p['unavailable']) : '' ?></span></td>
                             <td><?= (int) ($p['tier'] ?? 0) ?></td>
-                            <td><input type="number" min="5" max="10080" name="prov[<?= $h($pid) ?>][interval]" value="<?= (int) ($p['interval_min'] ?? 60) ?>" style="width:6em"></td>
-                            <td class="sit-small"><?= $h(piratebox_fs_ago(isset($p['last_success']) ? (int) $p['last_success'] : null, $now)) ?><?= !empty($p['last_error']) ? '<br><span class="status-bad">' . $h($p['last_error']) . '</span>' : '' ?></td>
+                            <?php $ovr = $cfg['providers'][$pid]['interval_min'] ?? null; ?>
+                            <td><input type="number" min="5" max="10080" name="prov[<?= $h($pid) ?>][interval]" value="<?= $ovr ? (int) $ovr : '' ?>" placeholder="<?= (int) ($p['interval_min'] ?? 60) ?>" style="width:6em" aria-label="Minutes between updates for <?= $h($p['name'] ?? $pid) ?> (blank = profile)"><br><span class="muted sit-small"><?= ($p['interval_source'] ?? '') === 'operator' ? 'your setting' : 'profile' ?></span></td>
+                            <td class="sit-small"><?= $h(piratebox_fs_ago(isset($p['last_success']) ? (int) $p['last_success'] : null, $now)) ?><?php if (!empty($p['next_due_at']) && !empty($p['enabled'])): ?><br><span class="muted">next <?= (int) $p['next_due_at'] <= $now + 60 ? 'within a minute' : 'in ' . $h(piratebox_fs_duration((int) $p['next_due_at'] - $now)) ?></span><?php endif; ?><?= !empty($p['last_error']) ? '<br><span class="status-bad">' . $h($p['last_error']) . '</span>' : '' ?></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>
                 </table></div>
+                <p class="muted sit-small">Leave "Every" blank to follow the profile. Every download is conditional, so a source that has not changed costs one tiny "not modified" reply. Failed sources retry with growing back-off (2 min up to 6 h).</p>
                 <?php if (!$rows): ?><p class="muted">The source list appears once the FieldSync service has started.</p><?php endif; ?>
                 <button type="submit">Save synchronization settings</button>
             </form>

@@ -260,6 +260,13 @@ if (!function_exists('piratebox_fs_read_json')) {
         if (!$fs['installed']) {
             return ['state' => 'not_installed', 'tone' => 'muted', 'text' => 'Situation Room', 'detail' => 'FieldSync is not set up on this PirateBox yet'];
         }
+        if ($fs['running'] && $sess && ($sess['prominent'] ?? true) === false) {
+            // Routine background refresh (2026-12-05 scheduler): no "keep the
+            // cable connected" - unplugging just keeps the previous copies.
+            return ['state' => 'updating', 'tone' => 'ok',
+                    'text' => 'Updating in the background',
+                    'detail' => sprintf('Routine refresh (%d/%d) - safe to unplug at any time; previous copies are kept', (int) $sess['done'], max(1, (int) $sess['total']))];
+        }
         if ($fs['running'] && $sess) {
             return ['state' => 'syncing', 'tone' => 'active',
                     'text' => sprintf('Synchronizing %d/%d', (int) $sess['done'], max(1, (int) $sess['total'])),
@@ -282,7 +289,7 @@ if (!function_exists('piratebox_fs_read_json')) {
                         'detail' => 'Some sources could not be updated - see the Situation Room'];
             }
             return ['state' => 'complete', 'tone' => 'ok', 'text' => 'Synchronized ' . piratebox_fs_ago($last, $now),
-                    'detail' => 'Internet available - information is current. Safe to disconnect.'];
+                    'detail' => 'Internet available - information is current' . (($st['schedule']['profile'] ?? 'manual') !== 'manual' && !empty($st['schedule']['automatic']) ? ' and refreshes automatically' : '') . '. Safe to disconnect.'];
         }
         if ($fs['running'] && $up === 'captive') {
             return ['state' => 'captive', 'tone' => 'warn', 'text' => 'Ethernet: login page / restricted',

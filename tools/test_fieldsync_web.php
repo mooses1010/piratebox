@@ -113,6 +113,11 @@ $mk = static function (array $st) use ($root, $now) {
     return piratebox_fs_summary(piratebox_fs_load($now))['state'];
 };
 t('syncing', $mk(['phase' => 'syncing', 'session' => ['done' => 2, 'total' => 9], 'stats' => ['last_success_at' => $now - 50]]) === 'syncing');
+t('routine background session is not "syncing"', $mk(['phase' => 'syncing', 'uplink' => ['state' => 'internet'], 'session' => ['done' => 1, 'total' => 3, 'prominent' => false], 'stats' => ['last_success_at' => $now - 300]]) === 'updating');
+t('prominent session still "syncing"', $mk(['phase' => 'syncing', 'session' => ['done' => 1, 'total' => 3, 'prominent' => true], 'stats' => ['last_success_at' => $now - 300]]) === 'syncing');
+put("$root/run/status.json", ['updated_at' => $now - 5, 'phase' => 'complete', 'uplink' => ['state' => 'internet'], 'stats' => ['last_success_at' => $now - 60],
+    'schedule' => ['profile' => 'home', 'automatic' => true, 'next_due_at' => $now + 240]]);
+t('complete mentions automatic refresh', str_contains(piratebox_fs_summary(piratebox_fs_load($now))['detail'], 'refreshes automatically'));
 t('partial', $mk(['phase' => 'partial', 'uplink' => ['state' => 'internet'], 'last_session' => ['result' => 'partial'], 'stats' => ['last_success_at' => $now - 50]]) === 'partial');
 t('captive', $mk(['phase' => 'captive', 'uplink' => ['state' => 'captive'], 'stats' => ['last_success_at' => $now - 50]]) === 'captive');
 t('ethernet without internet', $mk(['phase' => 'uplink', 'uplink' => ['state' => 'local_only'], 'stats' => ['last_success_at' => $now - 50]]) === 'uplink');
