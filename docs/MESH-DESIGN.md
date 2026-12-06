@@ -304,3 +304,64 @@ Live Display never shows positions. The admin page labels each option
 - live `POSITION_APP` (lat/lon, range-checked);
 - `TELEMETRY_APP` device metrics: battery (101 = external power), voltage;
 - for the radio's own packets, channel utilization and airtime.
+
+## 13. Plug-and-play discovery and identification (2026-12-05)
+
+**Modes** (`data/mesh/selection.json`, written by admin):
+
+| Mode | Behaviour |
+|---|---|
+| `auto` (default when no file exists) | Every USB serial device is listed without opening it. Devices on USB chips used by mesh radios (Espressif `303a`, Adafruit/nRF52 `239a`, Silicon Labs CP210x `10c4`, WCH CH34x `1a86`, RP2040 `2e8a`, Seeed `2886`) are identified one at a time; the first identified radio is connected. |
+| `manual` | The operator's chosen device + protocol. Protocol "auto" runs the same identification on that one device (for a radio on an unusual USB chip). Legacy `{"enabled": true, ...}` files are read as manual. |
+| `off` | Nothing is opened; any connection is closed. Legacy `{"enabled": false}` and "Release radio" mean off. |
+
+The VID list only decides *which devices may be asked*; it never decides the firmware. The ESP32 supervisor (serial `5CBB028993`) and anything in `ignored` are never opened.
+
+**Identification** (`Mesh.start_probe` / `probe_tick`), one exclusive-locked open per device:
+1. Meshtastic stage, up to 22 s: the documented wake bytes + `want_config_id` (sent at 0/5/10/16 s, because opening a CP210x/CH34x port often resets the board). Identified when `my_info` or `config_complete` arrives.
+2. MeshCore stage, up to 9 s: `DEVICE_QUERY` only. Identified only on a `DEVICE_INFO` reply that carries a model.
+3. Order is reversed for a device previously identified as MeshCore.
+
+**Probe safety:** both probes are read-only requests; the Meshtastic nonce is chosen so its frame contains no `<`, `>`, CR or LF (`proto.probe_safe`), so a MeshCore companion cannot frame it and no line-oriented console (MeshCore repeater/room-server CLI, Meshtastic text console) ever receives a complete line. Nothing is ever flashed, reset, or configured.
+
+**Failure:** a device that answers neither is retried once after 90 s (slow-booting boards), then left alone until it is unplugged and plugged in again (key = by-id name + USB bus/dev number, which changes on replug). The admin page explains what was seen: no reply (charge-only cable, console off); MeshCore text without the companion interface (repeater, room server, BLE-only companion — needs "Companion radio (USB serial)" firmware); Meshtastic log text without API answers; or unknown. A busy port is retried after 60 s.
+
+**Hand-off:** the identifying connection *becomes* the session (no second open, so no second reset). If the configuration download does not complete, the request is repeated every 20 s up to 6 times.
+
+**Validated on hardware (2026-12-05 20:10–20:12):** switching admin to Automatic identified the Meshnology Meshtastic radio (CP2102) in 1 s and connected in 4 s. Unplug at the radio end → "disconnected (radio unplugged)"; replug → identified in 1 s, but the board rebooted after answering, so the configuration completed on the 4th request (≈65 s after replug). The supervisor was never opened. MeshCore identification is fixture-tested only.
+
+**Multi-radio readiness:** devices, probe records (`probed`), known radios (`state["radios"]`, keyed by device id), channel approvals (`protocol:node_id:index:name`) and every stored message (`proto`, `radio`, `ckey`) are already per radio. The engine connects one radio at a time; running one `Mesh` engine per device, each with its own state file, is the planned extension. Meshtastic and MeshCore traffic is never bridged.
+
+## 14. Public channel classification
+
+Frequency/preset decides who can hear whom; **channels** are separate conversations with their own keys. A message is not public because the radio could decode it.
+
+| Protocol | "Standard public channel" (shown to visitors by default) |
+|---|---|
+| Meshtastic | PSK is the one-byte default key `0x01` **and** the channel name is empty or equals the modem preset name (e.g. LongFast), with a non-custom preset. |
+| MeshCore | The channel secret equals the published Public key `8b3387e9c5cdea6ac9e5edbaa115cd72`. |
+
+Everything else — including Meshtastic "simple" one-byte keys, unencrypted channels and MeshCore hashtag channels, all of which anyone *could* read — is shown to visitors only if the operator approves that exact radio/index/name in admin. Approvals for one radio never carry over to another. Keys are reduced to a class (`default`, `simple`, `hashtag`, `none`, `custom`) inside the protocol adapter; the secret itself is never stored or published.
+
+Classification is fixed **when the message is received** (`std`, `ckey` on the stored record), so history stays correct after the radio is changed, reconfigured or disconnected. The daemon marks each publishable message `"public": true`; every web reader (`piratebox_mesh_feed`, Live Display) drops anything without it (fail closed). Direct messages, private channel messages, keys, node DB, positions and radio identity never enter `public.json` unless their own visibility switch allows it.
+
+Policy keys: `auto_public_standard` (default true), `public_channel_keys` (operator approvals), `show_sender_names_public` (default true — the name the sender broadcast with the message; does **not** enable the node list, IDs or positions). The old index-based `public_channels` list is no longer honoured.
+
+## 15. Communications app, storage and future transmission
+
+**`/mesh/`** is a tabbed app (Overview, Messages, Channels, Nodes, Map, Telemetry, Activity, Radio). The PHP page server-renders the latest 100 public messages and a sanitised feed in a `JSON_HEX_*` script block; `/mesh/mesh.js` (vanilla, ~36 KB, `textContent`-only rendering) draws the tabs and polls `?fetch=feed&since=<seq>` every 10 s while visible. Unread counts per channel are kept in the viewer's localStorage. Without JavaScript all sections show in order. Mesh Watch on Live Display remains the separate ambient view. Linked from the homepage "Also on this network" row and the Utility page.
+
+**Nodes:** visitors see (if enabled) only nodes PirateBox heard over the air in 24 h; the admin explorer lists everything with search, filters (heard by PirateBox / 15 min / radio's list only / with position) and sortable columns, and shows hardware model, role, MQTT origin, "position heard" vs stored.
+
+**Map:** uses the Live Display's local Natural Earth basemap (region layer when everything fits the Pacific Northwest box, world otherwise); SVG with pan/zoom; solid markers = position heard by PirateBox in 24 h, hollow = older record; PirateBox's configured location is a diamond. Positions are only what nodes broadcast, rounded by the privacy setting (10 km default); nothing is inferred from signal. Hidden unless the operator enables positions. Next steps: admin map with exact positions, position history tracks.
+
+**Storage** (`/var/lib/piratebox-mesh`, not web-readable):
+
+| File | Contents | Limits / writes |
+|---|---|---|
+| `messages.json` | channel messages (incl. private, admin-only), direct messages | standard-public ≤1000 / 30 d; other channel ≤200 / 7 d; DMs ≤100 / 7 d; written ≤ once per 20 s when changed |
+| `state.json` | nodes, hourly activity (48 h), connection log (60), known radios, stats | written every 5 min |
+
+Writes are atomic (temp + rename). Dedupe: Meshtastic packet id + sender; MeshCore sender + text + channel within 2 s. Admin "Clear selected" writes `data/mesh/control.json` with a one-time id; the daemon applies it once.
+
+**Future transmission (design only — website TX stays OFF):** the existing outbox/approval/rate-limit path (§4–§6) remains the only route. Planned: per-channel permissions keyed by `ckey` (not index), admin-only sending first, then explicitly authorised guests with per-user, combined and airtime budgets, delivery/ack states, and the existing kill switch. No unrestricted visitor-to-LoRa gateway, no automatic protocol bridging.
