@@ -2193,3 +2193,26 @@ NetworkManager or SSH was changed on the box.
   - FieldSync is completing automatic sessions about once a minute (light refreshes).
   - All core services are active. Memory available: 253 MB.
 - Full suite: 0 suites failed.
+
+## 2026-12-06 09:52 - Interface quality phase deployed (683338d, merge c70aee3)
+
+- Deployed to the website after snapshot `~/piratebox-backups/ui-quality-pre-pre-20261206-095154`. Root causes, changes and limits are in docs/UI-FOUNDATION.md.
+- Live checks:
+  - HTTP 200 with no PHP warnings on: home, Emergency, Local Information, Mesh, Situation Room, Live Display, First Aid, chat, exports.
+  - `/assets/mesh.js`, `/assets/mesh-map.js` and `/assets/basemap.json` return 200 over the HTTPS admin vhost. This is the fix for the blank admin map.
+  - The same pages return 200 in Emergency mode; the mode was set back to normal.
+- Full suite: 0 suites failed. Includes the new `tools/test_ui_foundation.php` (56 checks), plus 85 Local Information checks and 87 Mesh web checks.
+- **Not visually verified:** no browser on PirateBox (operator's decision).
+- **Pending operator install:** `sudo ./setup_piratebox_fieldsync.sh`. The FieldSync daemon's accounting and log change is in the repo but not installed. The web displays already read the new fields when present.
+- **Health:** UPS available, 4.18 V, idle, autoshutdown monitoring. throttled=0x50000 (historical undervoltage only). No failed units. 211 MB available. The mesh daemon matches the repo. The backpack radio is not connected.
+
+### Screenshot checklist for the operator
+Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme (Default or Wired):
+1. `/utility/emergency/`: the red "If someone is in danger" box first, then the tiles. Tap "Earthquake": the topic opens. "Original source documents" is collapsed at the bottom.
+2. `/utility/local/`: Quick contacts in 3 tiers. The search bar sticks without covering headings. Repeater filter/sort. Map legend checkboxes; hollow markers are approximate. The "Take this with you" cards. The back-to-top link.
+3. `/mesh/`: the overview shows the status and channel cards in one row and the metric strip 3+ across. No bullets, no stray borders under card titles. Snow falls behind the cards.
+4. `https://<admin>/admin/mesh-map.php`: the map draws with stored positions. Try search and the filter.
+5. `/admin/mesh-preview.php`: all four scenario buttons.
+6. `/admin/local-info.php`: filters and pages; edit an entry and check the phone rows (cancel without saving if you prefer). Collapsed add and import sections.
+7. `/admin/fieldsync.php` and `/situation/` footer: "full syncs" vs "routine checks" (shows the new per-connection split after the FieldSync install).
+8. Any page in Christmas Harbor: scroll to the bottom; the last content clears the harbour.
