@@ -275,3 +275,78 @@ first/last sync) are kept in `state.json` and shown on the Situation Room.
 - **Firewall fail-open on stop.** The unit's `ExecStopPost` writes
   `stopped` to the trust file; the firewall helper maps it to accept
   (NETWORK-ISOLATION-VALIDATION.md §2).
+
+## 14. Scheduling: periodic sync, profiles, quiet refreshes (2026-12-05)
+
+**Bug found and fixed.** The daemon's due-check gate
+(`state["next_due_check"]`) was pushed 60 s ahead on *every* 5 s tick while
+online, so it was never reached again after the first session of a daemon
+run. Real sessions happened only on cable plug, daemon restart or "Sync now"
+(e.g. 20:39 sync, nothing all night, manual sync at 10:05). The gate now
+re-arms only when the check actually runs. `TestScheduling` drives the real
+tick loop for simulated hours, and its periodic test fails against the old
+code.
+
+**Profiles** (`config.json` `sync_profile`, admin FieldSync page):
+
+| Source | Home | Field | Emergency |
+|---|---|---|---|
+| NWS alerts (zone/county, state) | 5 | 5 | 5 |
+| USGS earthquakes | 5 | 10 | 5 |
+| NWS current conditions + forecast (one provider) | 15 | 30 | 15 |
+| GDACS disasters | 15 | 30 | 15 |
+| NIFC wildfires, NHC storms | 30 | 60 | 30 |
+| NOAA SWPC space weather | 30 | 60 | 60 |
+| News feeds (each) | 30 | 60 | 120 |
+| Bulk packs | manual only | | |
+
+- `auto` (the default) uses Home on a trusted network and Field on any
+  other. `manual` means no automatic sessions. `auto_sync=false` is
+  treated the same as manual.
+- An operator interval set on the admin page beats the profile; a blank
+  field follows the profile. Providers not in the table keep their own
+  `interval_min`.
+- Minutes are in `SYNC_PROFILES` in `piratebox_fieldsync.py`. The admin
+  help text repeats them; update both together.
+
+Costs and limits:
+- Every request is conditional (ETag / Last-Modified), so an unchanged
+  source costs a tiny 304 response.
+- Measured on the home network: the first full session was 82 KB; routine
+  5-minute sessions are typically a few KB.
+- Failures back off per source (2 min doubling to 6 h). There is never
+  more than one session at a time, since the loop is single-threaded and
+  sessions run inline. The per-session budget and storage quota are
+  unchanged.
+
+**Prominent vs routine.**
+- A session is *prominent* when it is:
+  - operator-requested;
+  - the first one after internet appears, but not a daemon restart onto an
+    existing connection;
+  - or run when cached data is older than 6 h.
+- Prominent sessions take over the OLED ("WAIT - KEEP PLUGGED IN", then
+  "SYNC COMPLETE") and show "Synchronizing" on the site.
+- Routine sessions are quiet:
+  - the OLED view key is `connected` ("ONLINE - AUTO SYNC", never
+    announced);
+  - the web summary state is `updating` ("Updating in the background"),
+    with no Live Display priority banner.
+- "Regular Supply Runs" counts `stats.supply_runs` (prominent sessions with
+  any success). It was migrated from `sessions_complete`, so it isn't
+  unlocked by 5-minute refreshes.
+
+**Status** `schedule` block:
+- profile, and whether automatic sync is on for this network;
+- next due time;
+- `online_since` (this connection);
+- syncs and bytes this connection;
+- retries pending.
+
+It is shown on the admin page (Automatic sync / Next sync / This connection
+/ Lifetime) and, as words, times and counts only, on the Live Display
+FieldSync screen.
+
+Wi-Fi uplink:
+- The same scheduler runs on whichever uplink is active.
+- A Wi-Fi uplink is never trusted, so `auto` gives Field intervals there.

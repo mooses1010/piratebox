@@ -225,3 +225,14 @@ twinkle stop.
   theme (`html[data-theme] .hero-emergency ...`), so it applies to the
   seasonal theme the same way.
 - Adding another season is one line in `PIRATEBOX_SEASONAL_THEMES`.
+
+### Seasonal table format (2026-12-05, second pass)
+`PIRATEBOX_SEASONAL_THEMES` is a list of `[theme, "MM-DD" start, "MM-DD" end)`
+in PirateBox's local zone:
+- the end date is exclusive;
+- end <= start means the season wraps over New Year;
+- the first matching row wins.
+
+Today it holds one row, `['christmas', '12-01', '01-01']`, which behaves
+exactly as before. `piratebox_season_pick()` is unit-tested with
+partial-month, wrapping and overlapping demo seasons.
