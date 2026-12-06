@@ -21,12 +21,12 @@ $_SERVER['REMOTE_ADDR'] = '10.0.0.23';
 // ------------------------------------------------ policy parity with the daemon
 $py = shell_exec('cd ' . escapeshellarg(__DIR__ . '/..') . ' && python3 -I -c ' . escapeshellarg(
     'import sys,json;sys.path.insert(0,".");import piratebox_mesh_policy as p;'
-    . 'print(json.dumps([p.DEFAULT_POLICY,p.LIMIT_BOUNDS,p.clean_policy({"web_tx_enabled":True,"tx_channels":[0,3,99,True],"show_stats_public":False,"show_node_ids_public":True,"position_precision":"approx","limits":{"guest_per_window":50,"spacing_s":1,"channel_util_guest_max":7}}),p.clean_policy({"position_precision":"street","show_history_public":"yes"})]))'));
+    . 'print(json.dumps([p.DEFAULT_POLICY,p.LIMIT_BOUNDS,p.clean_policy({"web_tx_enabled":True,"tx_channels":[0,3,99,True],"show_stats_public":False,"show_node_ids_public":True,"position_precision":"approx","public_channel_keys":["meshtastic:!b:1:Zé","meshtastic:!a:1:X","meshtastic:!a:1:X",5,""],"auto_public_standard":False,"limits":{"guest_per_window":50,"spacing_s":1,"channel_util_guest_max":7}}),p.clean_policy({"position_precision":"street","show_history_public":"yes"})]))'));
 [$pyDef, $pyBounds, $pyClean, $pyClean2] = json_decode((string) $py, true);
 $norm = static function ($a) { return json_decode(json_encode($a, JSON_PRESERVE_ZERO_FRACTION), true); };
 t('default policy identical to daemon', $norm(PIRATEBOX_MESH_DEFAULT_POLICY) == $pyDef);
 t('limit bounds identical to daemon', array_map(fn($b) => array_map('floatval', $b), PIRATEBOX_MESH_LIMIT_BOUNDS) == array_map(fn($b) => array_map('floatval', $b), $pyBounds));
-$phpClean = piratebox_mesh_clean_policy(['web_tx_enabled' => true, 'tx_channels' => [0, 3, 99, true], 'show_stats_public' => false, 'show_node_ids_public' => true, 'position_precision' => 'approx', 'limits' => ['guest_per_window' => 50, 'spacing_s' => 1, 'channel_util_guest_max' => 7]]);
+$phpClean = piratebox_mesh_clean_policy(['web_tx_enabled' => true, 'tx_channels' => [0, 3, 99, true], 'show_stats_public' => false, 'show_node_ids_public' => true, 'position_precision' => 'approx', 'public_channel_keys' => ['meshtastic:!b:1:Zé', 'meshtastic:!a:1:X', 'meshtastic:!a:1:X', 5, ''], 'auto_public_standard' => false, 'limits' => ['guest_per_window' => 50, 'spacing_s' => 1, 'channel_util_guest_max' => 7]]);
 t('clean_policy identical to daemon', $norm($phpClean) == $pyClean);
 t('clean_policy rejects bad visibility values like the daemon', $norm(piratebox_mesh_clean_policy(['position_precision' => 'street', 'show_history_public' => 'yes'])) == $pyClean2);
 t('defaults: anonymous counts on, identifying off', PIRATEBOX_MESH_DEFAULT_POLICY['show_stats_public'] && PIRATEBOX_MESH_DEFAULT_POLICY['show_history_public']
@@ -113,39 +113,61 @@ t('approved with no daemon record shows queued', piratebox_mesh_entry_state(['id
 $now = time();
 $common = ['schema' => 1, 'updated_at' => $now, 'connection' => ['state' => 'connected', 'since' => $now], 'protocol' => 'meshtastic',
     'capabilities' => ['snr' => true, 'hops' => true, 'max_text_bytes' => 200, 'direct_messages' => true], 'web_tx_enabled' => false];
-put("$root/run/public.json", $common + ['identity' => [], 'channels' => [['index' => 0, 'name' => 'LongFast']],
-    'messages' => [['channel' => 0, 'from' => 'HILL', 'text' => '<script>alert(1)</script>', 'rx_time' => $now - 30, 'snr' => 5.5, 'hops' => 1]],
+put("$root/run/public.json", $common + ['identity' => [], 'channels' => [['index' => 0, 'name' => 'LongFast', 'readable' => true, 'standard' => true],
+                                                                           ['index' => 1, 'name' => 'Family', 'readable' => false, 'standard' => false]],
+    'policy' => ['auto_public_standard' => true, 'show_stats_public' => true],
+    'messages' => [
+        ['seq' => 7, 'channel' => 0, 'channel_name' => 'LongFast', 'from' => ['name' => 'Hilltop </script><b>x', 'short' => 'HILL'],
+         'text' => '<script>alert(1)</script>', 'rx_time' => $now - 30, 'snr' => 5.5, 'hops' => 1, 'route' => 'relayed', 'public' => true],
+        ['seq' => 8, 'channel' => 1, 'from' => ['name' => 'MOM'], 'text' => 'NOT-MARKED-PUBLIC', 'rx_time' => $now - 10],   // fail closed
+    ],
+    'radio' => ['channel_util' => 4.2, 'air_util_tx' => 0.4, 'power' => 'external'],
+    'activity' => ['known_nodes' => 201, 'heard_15m' => 2, 'heard_1h' => 5, 'heard_24h' => 9, 'packets_1h' => 40, 'packets_24h' => 300,
+                   'last_packet_at' => $now - 20, 'history' => array_map(fn($i) => [$now - (23 - $i) * 3600, $i * 2, 0, $i % 5, 3.5, null], range(0, 23))],
     'nodes' => [], 'tx' => []]);
-put("$root/run/private.json", $common + ['identity' => ['name' => 'Op Radio', 'node_id' => '!1a2b3c4d'], 'channels' => [['index' => 0, 'name' => 'LongFast'], ['index' => 1, 'name' => 'Family']],
+put("$root/run/private.json", $common + ['identity' => ['name' => 'Op Radio', 'node_id' => '!1a2b3c4d'], 'channels' => [['index' => 0, 'name' => 'LongFast', 'standard' => true, 'key' => 'default', 'ckey' => 'meshtastic:!1a2b3c4d:0:LongFast'], ['index' => 1, 'name' => 'Family', 'standard' => false, 'key' => 'custom', 'ckey' => 'meshtastic:!1a2b3c4d:1:Family']],
     'messages' => [], 'direct' => [['from' => '!0badc0de', 'text' => 'SECRET DM', 'rx_time' => $now]], 'nodes' => [['node_id' => '!0badc0de', 'name' => 'Hilltop', 'position' => ['lat' => 45.5, 'lon' => -122.4]]],
-    'devices' => [['id' => 'usb-1a86_USB_Single_Serial_5CBB028993-if00', 'reserved' => true, 'reserved_reason' => 'ESP32-S3 hardware supervisor - never used for mesh']], 'tx' => []]);
-$render = static function (string $page, string $addr) use ($root) {
+    'devices' => [['id' => 'usb-1a86_USB_Single_Serial_5CBB028993-if00', 'reserved' => true, 'reserved_reason' => 'ESP32-S3 hardware supervisor - never used for mesh'],
+                  ['id' => 'usb-Silicon_Labs_CP2102-if00-port0', 'reserved' => false, 'probe_ok' => true, 'vid' => '10c4', 'pid' => 'ea60',
+                   'probe' => ['state' => 'unidentified', 'detail' => 'no reply at all']]],
+    'discovery' => ['mode' => 'auto', 'ignored' => [], 'probing' => null], 'conn_log' => [[$now - 60, 'connected', null, 'x', 'meshtastic']],
+    'storage' => ['state.json' => 2048, 'messages.json' => 4096], 'tx' => []]);
+$render = static function (string $page, string $addr, string $query = '') use ($root) {
     $dir = __DIR__ . '/../var/www/html/public/' . dirname($page);
-    $code = '$_SERVER["REMOTE_ADDR"]=' . var_export($addr, true) . ';$_SERVER["REQUEST_METHOD"]="GET";chdir(' . var_export($dir, true) . ');include ' . var_export(basename($page), true) . ';';
+    parse_str($query, $get);
+    $code = '$_SERVER["REMOTE_ADDR"]=' . var_export($addr, true) . ';$_SERVER["REQUEST_METHOD"]="GET";$_GET=' . var_export($get, true) . ';chdir(' . var_export($dir, true) . ');include ' . var_export(basename($page), true) . ';';
     return (string) shell_exec('PIRATEBOX_MESH_TEST_ROOT=' . escapeshellarg($root) . ' php -d display_errors=1 -d session.save_path=' . escapeshellarg($root) . ' -r ' . escapeshellarg($code) . ' 2>&1');
 };
 $pub = $render('mesh/index.php', '10.0.0.70');
 t('public page renders without warnings', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $pub));
 t('public page escapes messages', !str_contains($pub, '<script>alert(1)</script>') && str_contains($pub, '&lt;script&gt;'));
-t('public page never shows DMs or private channels', !str_contains($pub, 'SECRET DM') && !str_contains($pub, 'Family'));
+t('embedded feed cannot close its script tag', !str_contains($pub, '</script><b>x') && substr_count($pub, '</script>') === substr_count($pub, '<script'));
+t('public page never shows DMs, private channel text or unmarked messages', !str_contains($pub, 'SECRET DM') && !str_contains($pub, 'NOT-MARKED-PUBLIC'));
+t('public page has the eight sections', count(array_filter(['overview', 'messages', 'channels', 'nodes', 'map', 'telemetry', 'activity', 'radio'], fn($k) => str_contains($pub, 'data-panel="' . $k . '"'))) === 8);
 t('public page says sending is off', str_contains($pub, 'switched off'));
+t('app script is local', str_contains($pub, 'src="/mesh/mesh.js"') && !preg_match('#src="https?://#', $pub));
+$feedJson = $render('mesh/index.php', '10.0.0.70', 'fetch=feed&since=0');
+$feed = json_decode($feedJson, true);
+t('feed endpoint returns JSON', is_array($feed) && ($feed['schema'] ?? 0) === 1);
+t('feed keeps only messages marked public', is_array($feed) && array_column($feed['messages'], 'text') === ['<script>alert(1)</script>']);
+t('feed carries sender object, route and channel', is_array($feed) && $feed['messages'][0]['from']['short'] === 'HILL' && $feed['messages'][0]['route'] === 'relayed');
+t('feed never contains private data', !str_contains($feedJson, 'SECRET') && !str_contains($feedJson, '!1a2b3c4d') && !str_contains($feedJson, 'Op Radio') && !str_contains($feedJson, '45.5'));
+$feed2 = json_decode($render('mesh/index.php', '10.0.0.70', 'fetch=feed&since=7'), true);
+t('feed since=seq returns only newer messages', is_array($feed2) && $feed2['messages'] === []);
+t('feed history rows typed', is_array($feed) && $feed['activity']['history'][0][4] === 3.5 && $feed['activity']['history'][0][5] === null);
 $admWifi = $render('admin/mesh.php', '10.0.0.70');
 t('admin over visitor Wi-Fi hides DMs and radio admin', !str_contains($admWifi, 'SECRET DM') && !str_contains($admWifi, 'name="protocol"') && str_contains($admWifi, 'open visitor Wi-Fi'));
 $admLan = $render('admin/mesh.php', '192.168.1.14');
 t('admin from management LAN renders', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $admLan) && str_contains($admLan, 'SECRET DM'));
 t('reserved supervisor port cannot be selected', (bool) preg_match('/value="usb-1a86_USB_Single_Serial_5CBB028993-if00" disabled/', $admLan));
-// activity, name-only channels, node IDs and rounded positions (2026-12-05)
-put("$root/run/public.json", $common + ['identity' => [], 'channels' => [['index' => 0, 'name' => 'LongFast', 'readable' => true], ['index' => 1, 'name' => 'Family', 'readable' => false]],
-    'messages' => [], 'tx' => [], 'radio' => ['channel_util' => 4.2, 'air_util_tx' => 0.4, 'power' => 'external'],
-    'activity' => ['known_nodes' => 201, 'heard_15m' => 2, 'heard_1h' => 5, 'heard_24h' => 9, 'packets_1h' => 40, 'packets_24h' => 300,
-                   'last_packet_at' => $now - 20, 'history' => array_map(fn($i) => [$now - (23 - $i) * 3600, $i * 2, 0, $i % 5], range(0, 23))],
-    'nodes' => [['name' => 'Hilltop', 'short' => 'HILL', 'last_heard' => $now - 60, 'snr' => 4.0, 'hops' => 1, 'node_id' => '!0badc0de', 'position' => ['lat' => 45.5, 'lon' => -122.4, 'precision' => 'area']]]]);
-$pub2 = $render('mesh/index.php', '10.0.0.70');
-t('activity card renders counts and chart', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $pub2) && str_contains($pub2, 'Mesh activity') && str_contains($pub2, 'class="mesh-hist"') && str_contains($pub2, '201 nodes'));
-t('stored list is not presented as active', str_contains($pub2, 'not who is active or reachable now'));
-t('name-only channel listed apart from readable ones', str_contains($pub2, 'Family') && str_contains($pub2, 'names only'));
-t('node id and rounded position shown only when present', str_contains($pub2, '!0badc0de') && str_contains($pub2, '~10 km'));
-t('radio on external power shown', str_contains($pub2, 'External power'));
+t('admin shows mode, diagnostics and history', str_contains($admLan, 'Automatic (plug and play)') && str_contains($admLan, 'no reply at all') && str_contains($admLan, 'Stored history') && str_contains($admLan, 'Connection history'));
+t('admin approval checkbox only for non-standard channel', str_contains($admLan, 'value="meshtastic:!1a2b3c4d:1:Family"') && !str_contains($admLan, 'name="pub_key[]" value="meshtastic:!1a2b3c4d:0:LongFast"'));
+t('admin has no nested forms', !preg_match('#<form[^>]*>(?:(?!</form>).)*<form#s', $admLan));
+t('feed builder: unknown types dropped, strings bounded', (function () {
+    $f = piratebox_mesh_feed(['messages' => [['public' => true, 'seq' => 1, 'text' => str_repeat('a', 900), 'from' => ['name' => str_repeat('n', 90)], 'route' => 'teleport']],
+                              'nodes' => [['name' => 'x', 'position' => ['lat' => 'nope']]]]);
+    return mb_strlen($f['messages'][0]['text']) === 500 && mb_strlen($f['messages'][0]['from']['name']) === 40 && $f['messages'][0]['route'] === null && $f['nodes'][0]['position'] === null;
+})());
 
 rmrf("$root/run");
 $empty = $render('mesh/index.php', '10.0.0.70');

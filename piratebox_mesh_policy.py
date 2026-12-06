@@ -21,7 +21,15 @@ WINDOW_S = 600
 
 DEFAULT_POLICY = {
     "web_tx_enabled": False,          # master switch: OFF until an operator turns it on
-    "public_channels": [],            # channel indexes whose traffic visitors may read
+    "public_channels": [],            # LEGACY (indexes); no longer used for reading - see public_channel_keys
+    # 2026-12-05 public conversation (docs/MESH-DESIGN.md §14). The protocol's
+    # STANDARD public channel (verified from the radio's own configuration:
+    # default key + default name) is readable by visitors by default; any
+    # other channel needs an explicit operator approval, recorded per radio,
+    # index and name, so it never carries over to another radio or channel.
+    "auto_public_standard": True,
+    "public_channel_keys": [],        # "<protocol>:<radio id>:<index>:<name>" approved by the operator
+    "show_sender_names_public": True,  # sender names in the public conversation (not the node list)
     "tx_channels": [],                # channel indexes guests/trusted users may send on
     "show_nodes_public": False,       # node list (names, last heard, signal) for visitors
     "show_positions": False,          # node positions - operator only unless enabled
@@ -70,7 +78,8 @@ LIMIT_BOUNDS = {
 
 BOOL_KEYS = ("web_tx_enabled", "show_nodes_public", "show_positions", "show_identity_public",
              "moderation_enabled", "allow_operator_over_wifi", "show_stats_public", "show_history_public",
-             "show_radio_settings_public", "show_channel_names_public", "show_node_ids_public")
+             "show_radio_settings_public", "show_channel_names_public", "show_node_ids_public",
+             "auto_public_standard", "show_sender_names_public")
 # decimal places kept for a public position: 1 dp ~ 11 km, 2 dp ~ 1.1 km
 POSITION_PRECISION = {"area": 1, "approx": 2, "exact": 5}
 
@@ -97,6 +106,9 @@ def clean_policy(raw):
         v = raw.get(k)
         if isinstance(v, list):
             p[k] = sorted({int(x) for x in v if isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 15})
+    v = raw.get("public_channel_keys")
+    if isinstance(v, list):
+        p["public_channel_keys"] = sorted({x for x in v if isinstance(x, str) and 0 < len(x) <= 120})[:32]
     lim = raw.get("limits") if isinstance(raw.get("limits"), dict) else {}
     for k, (lo, hi) in LIMIT_BOUNDS.items():
         v = lim.get(k)

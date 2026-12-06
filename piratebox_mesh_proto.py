@@ -23,22 +23,38 @@ mesh.proto field numbers; MeshCore Companion-Radio-Protocol wiki) and tested
 against encoded fixtures and the mock radio. NOT yet validated against a
 real radio.
 """
+import hashlib
 import struct
 import time
 
 # --------------------------------------------------------------------------
 # Common event model
 #   {"type": "identity", "node_id", "name", "short", "firmware", "model", "region", "modem"}
-#   {"type": "channel", "index", "name", "role"}             (no keys, ever)
+#   {"type": "channel", "index", "name", "role", "key"}   (no keys, ever: "key" is only
+#       a CLASS - "default" (the protocol's well-known public key), "simple"
+#       (another well-known Meshtastic key), "hashtag" (MeshCore key derived from
+#       the channel name), "none" (unencrypted) or "custom" (a real secret).
+#       The key bytes are compared and dropped inside the parser.)
 #   {"type": "node", "node_id", "name", "short", "snr", "rssi", "hops", "last_heard",
 #    "via": "radio_db" (the radio's stored node list) | "live" (a packet heard now),
 #                    "battery", "voltage", "position": {"lat","lon"}|None, "kind"}
 #   {"type": "message", "scope": "channel"|"direct", "channel", "from", "to", "text",
-#                       "rx_time", "snr", "rssi", "hops", "packet_id", "mine": bool}
+#                       "rx_time", "snr", "rssi", "hops", "packet_id", "mine": bool,
+#                       "route": "direct"|"relayed"|"mqtt"|None, "relay": last byte of the relayer}
 #   {"type": "radio", "channel_util", "air_util_tx", "battery", "voltage", "queue_free"}
 #   {"type": "tx", "ref": <radio-side id>, "state": "accepted"|"acknowledged"|"failed", "detail"}
 #   {"type": "ready"}  (initial configuration download finished)
 # --------------------------------------------------------------------------
+
+
+# Bytes a probe must never contain (docs/MESH-DESIGN.md §13): '<' / '>' start
+# MeshCore frames, CR / LF would make a line-oriented console (MeshCore
+# repeater/room-server CLI, AT-command devices) execute what it has buffered.
+PROBE_UNSAFE = frozenset(b"<>\r\n")
+
+
+def probe_safe(frames):
+    return all(not (set(f) & PROBE_UNSAFE) for f in frames)
 
 
 class ProtocolError(Exception):
@@ -168,6 +184,11 @@ MT_REGIONS = {0: "UNSET", 1: "US", 2: "EU_433", 3: "EU_868", 4: "CN", 5: "JP", 6
 MT_PRESETS = {0: "LongFast", 1: "LongSlow", 2: "VeryLongSlow", 3: "MediumSlow", 4: "MediumFast",
               5: "ShortSlow", 6: "ShortFast", 7: "LongModerate", 8: "ShortTurbo"}
 MT_ROLES = {0: "disabled", 1: "primary", 2: "secondary"}
+# Device roles (User.role). Hardware models are shown as the raw code plus a
+# name only for a few codes verified against meshtastic/protobufs mesh.proto.
+MT_NODE_ROLES = {0: "client", 1: "client (muted)", 2: "router", 3: "router+client", 4: "repeater", 5: "tracker",
+                 6: "sensor", 7: "TAK", 8: "client (hidden)", 9: "lost and found", 10: "TAK tracker", 11: "router (late)"}
+MT_HW = {4: "T-Beam", 7: "T-Echo", 9: "RAK4631", 43: "Heltec V3", 50: "T-Deck"}
 MT_ROUTING_ERR = {0: None, 1: "no route", 2: "got NAK", 3: "timeout", 4: "no interface", 5: "max retransmit",
                   6: "no channel", 7: "too large", 8: "no response", 9: "duty cycle limit",
                   32: "bad request", 33: "not authorized", 34: "PKI failed", 35: "PKI unknown pubkey"}
@@ -212,9 +233,18 @@ class Meshtastic:
         return self.frame(pb)
 
     def handshake(self, nonce=None):
-        self.config_id = nonce if nonce is not None else int(self.now()) & 0x7FFFFFFF
+        """Wake sequence + want_config. Doubles as the identification probe:
+        the nonce is chosen so the frame contains no PROBE_UNSAFE byte, so a
+        MeshCore radio (frames start with '<') or a line-oriented console (no
+        CR/LF ever arrives) cannot interpret it as a command."""
+        cid = nonce if nonce is not None else int(self.now()) & 0x7FFFFFFF
+        frame = self._guard(pb_field(3, cid))
+        while nonce is None and not probe_safe([frame]):
+            cid = (cid * 1103515245 + 12345) & 0x7FFFFFFF
+            frame = self._guard(pb_field(3, cid))
+        self.config_id = cid
         wake = bytes([MT_START2]) * 32  # documented wake sequence; ignored by an awake radio
-        return [wake, self._guard(pb_field(3, self.config_id))]
+        return [wake, frame]
 
     def heartbeat(self):
         return self._guard(pb_field(7, b"", "bytes"))
@@ -278,13 +308,14 @@ class Meshtastic:
                 ev.append({"type": "identity", "region": MT_REGIONS.get(_one(lo, 7, 0), "?"),
                            "modem": MT_PRESETS.get(_one(lo, 2, 0), "custom") if _one(lo, 1, 0) else "custom",
                            "tx_enabled": bool(_one(lo, 9, 1))})
-        if 10 in d:  # channel - name and role only; settings.psk (field 2) is never read
+        if 10 in d:  # channel - name, role and the CLASS of its key (never the key)
             ch = pb_decode(d[10][-1])
             st = pb_decode(_one(ch, 2, b""))
             role = MT_ROLES.get(_one(ch, 3, 0), "?")
             if role != "disabled":
-                name = _str(_one(st, 3)) or ("Primary" if role == "primary" else f"Channel {_one(ch, 1, 0)}")
-                ev.append({"type": "channel", "index": _one(ch, 1, 0), "name": name, "role": role})
+                ev.append({"type": "channel", "index": _one(ch, 1, 0), "name": _str(_one(st, 3)) or "",
+                           "role": role, "key": self.key_class(_one(st, 2, b""))})
+            del st, ch
         if 11 in d:  # queueStatus
             q = pb_decode(d[11][-1])
             res, pid = _i32(_one(q, 1, 0)), _one(q, 4)
@@ -301,8 +332,25 @@ class Meshtastic:
             ev.extend(self._packet(pb_decode(d[2][-1])))
         return ev
 
+    @staticmethod
+    def key_class(psk):
+        """Meshtastic ChannelSettings.psk -> class only. Per channel.proto:
+        empty or 0x00 = no encryption; 0x01 = the default (public) key;
+        0x02-0x0A = the other well-known 'simpleN' keys; 16/32 bytes = a
+        real secret. The bytes are not returned or stored."""
+        psk = bytes(psk or b"")
+        if len(psk) == 0 or psk == b"\0":
+            return "none"
+        if len(psk) == 1:
+            return "default" if psk[0] == 1 else "simple"
+        return "custom"
+
     def _user(self, u):
-        return {"name": _str(_one(u, 2), 40), "short": _str(_one(u, 3), 8), "user_id": _str(_one(u, 1), 16)}
+        # Never read: macaddr (4), public_key (8).
+        hw = _one(u, 5)
+        return {"name": _str(_one(u, 2), 40), "short": _str(_one(u, 3), 8), "user_id": _str(_one(u, 1), 16),
+                "hw_model": (MT_HW.get(hw) or f"code {hw}") if hw else None,
+                "role": MT_NODE_ROLES.get(_one(u, 7, 0), None) if 2 in u else None}
 
     @staticmethod
     def _position(pos):
@@ -320,6 +368,7 @@ class Meshtastic:
         dm = pb_decode(_one(ni, 6, b""))
         position = self._position(pb_decode(_one(ni, 3, b"")))
         ev = [{"type": "node", "node_id": node_hex(num), "name": u["name"], "short": u["short"],
+               "hw_model": u["hw_model"], "role": u["role"], "via_mqtt": bool(_one(ni, 8, 0)) or None,
                "snr": _f32(_one(ni, 4)), "rssi": None, "hops": _one(ni, 9),
                "last_heard": _u32(_one(ni, 5)), "battery": _one(dm, 1), "voltage": _f32(_one(dm, 2)),
                "position": position, "kind": "node", "via": "radio_db"}]
@@ -337,8 +386,13 @@ class Meshtastic:
         port = _one(data, 1)
         hop_start, hop_limit = _one(p, 15), _one(p, 9)
         hops = (hop_start - hop_limit) if hop_start is not None and hop_limit is not None else None
-        common = {"snr": _f32(_one(p, 8)), "rssi": _i32(_one(p, 12)), "hops": hops,
-                  "rx_time": _u32(_one(p, 7)) or int(self.now())}
+        mqtt = bool(_one(p, 14, 0))
+        route = "mqtt" if mqtt else (None if hops is None else ("direct" if hops == 0 else "relayed"))
+        relay = _one(p, 19)
+        # rx_time: PirateBox's own clock (the radio's clock may be unset).
+        common = {"snr": _f32(_one(p, 8)), "rssi": _i32(_one(p, 12)), "hops": hops, "route": route,
+                  "relay": f"{relay & 0xFF:02x}" if relay and route == "relayed" else None,
+                  "rx_time": int(self.now())}
         if port == PORT_TEXT:
             return [{"type": "message", "scope": "channel" if to == MT_BROADCAST else "direct",
                      "channel": _one(p, 3, 0), "from": node_hex(frm), "to": node_hex(to),
@@ -359,26 +413,28 @@ class Meshtastic:
         if port == PORT_NODEINFO and frm is not None:
             u = self._user(pb_decode(_one(data, 2, b"")))
             return [{"type": "node", "node_id": node_hex(frm), "name": u["name"], "short": u["short"],
+                     "hw_model": u["hw_model"], "role": u["role"], "route": route,
                      "last_heard": common["rx_time"], "snr": common["snr"], "rssi": common["rssi"],
                      "hops": hops, "kind": "node", "via": "live"}]
         if port == PORT_POSITION and frm is not None:
             pos = self._position(pb_decode(_one(data, 2, b"")))
             return [{"type": "node", "node_id": node_hex(frm), "last_heard": common["rx_time"],
-                     "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node", "via": "live",
+                     "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node", "via": "live", "route": route,
                      "position": pos, "pkt": "position"}]
         if port == PORT_TELEMETRY and frm is not None:
             tm = pb_decode(_one(data, 2, b""))
             dm = pb_decode(_one(tm, 2, b""))     # device_metrics only; environment etc. ignored
             ev = [{"type": "node", "node_id": node_hex(frm), "last_heard": common["rx_time"],
                    "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node", "via": "live",
-                   "battery": _one(dm, 1), "voltage": _f32(_one(dm, 2)), "pkt": "telemetry"}]
+                   "route": route, "battery": _one(dm, 1), "voltage": _f32(_one(dm, 2)), "pkt": "telemetry"}]
             if frm == self.my_num and dm:
                 ev.append({"type": "radio", "channel_util": _f32(_one(dm, 3)), "air_util_tx": _f32(_one(dm, 4)),
                            "battery": _one(dm, 1), "voltage": _f32(_one(dm, 2))})
             return ev
         if frm is not None:  # anything else: just "heard from"
             return [{"type": "node", "node_id": node_hex(frm), "last_heard": common["rx_time"],
-                     "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node", "via": "live"}]
+                     "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node", "via": "live",
+                     "route": route}]
         return []
 
 
@@ -386,7 +442,11 @@ class Meshtastic:
 MC_TO_RADIO, MC_FROM_RADIO = 0x3C, 0x3E  # '<' app->radio, '>' radio->app
 MC_MAX = 300
 CMD_APP_START, CMD_SEND_TXT_MSG, CMD_SEND_CHANNEL_TXT_MSG, CMD_GET_CONTACTS = 1, 2, 3, 4
-CMD_SYNC_NEXT_MESSAGE, CMD_GET_BATT_AND_STORAGE, CMD_DEVICE_QUERY = 10, 20, 22
+CMD_SYNC_NEXT_MESSAGE, CMD_GET_BATT_AND_STORAGE, CMD_DEVICE_QUERY, CMD_GET_CHANNEL = 10, 20, 22, 0x1F
+RESP_CHANNEL_INFO = 0x12
+# docs.meshcore.io/companion_protocol: "The built-in public channel uses the
+# well-known key izOH6cXN6mrJ5e26oRXNcg==". Compared, never stored.
+MC_PUBLIC_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")
 RESP_OK, RESP_ERR, RESP_CONTACTS_START, RESP_CONTACT, RESP_END_CONTACTS = 0, 1, 2, 3, 4
 RESP_SELF_INFO, RESP_SENT, RESP_CONTACT_MSG, RESP_CHANNEL_MSG, RESP_NO_MORE = 5, 6, 7, 8, 10
 RESP_BATT, RESP_DEVICE_INFO, RESP_CONTACT_MSG_V3, RESP_CHANNEL_MSG_V3 = 12, 13, 16, 17
@@ -408,7 +468,7 @@ class MeshCore:
         "max_text_bytes": 130,
     }
     ALLOWED_CMDS = {CMD_APP_START, CMD_DEVICE_QUERY, CMD_GET_CONTACTS, CMD_SYNC_NEXT_MESSAGE,
-                    CMD_GET_BATT_AND_STORAGE, CMD_SEND_TXT_MSG, CMD_SEND_CHANNEL_TXT_MSG}
+                    CMD_GET_BATT_AND_STORAGE, CMD_GET_CHANNEL, CMD_SEND_TXT_MSG, CMD_SEND_CHANNEL_TXT_MSG}
 
     def __init__(self, now=time.time):
         self.buf = bytearray()
@@ -416,6 +476,8 @@ class MeshCore:
         self.ready = False
         self.self_name = ""
         self.pending_sent = []   # our local refs awaiting RESP_SENT, in order
+        self.max_channels = 0
+        self.channels_asked = False
 
     def _guard(self, payload):
         if not payload or payload[0] not in self.ALLOWED_CMDS:
@@ -431,6 +493,30 @@ class MeshCore:
                 self._guard(bytes([CMD_DEVICE_QUERY, 3])),
                 self._guard(bytes([CMD_GET_CONTACTS])),
                 self._guard(bytes([CMD_SYNC_NEXT_MESSAGE]))]
+
+    def probe(self):
+        """Identification probe: DEVICE_QUERY only (read-only; contains no
+        PROBE_UNSAFE byte other than its own '<' frame start, which only a
+        MeshCore companion interprets)."""
+        return [self._guard(bytes([CMD_DEVICE_QUERY, 3]))]
+
+    def channel_requests(self):
+        """Read-only channel listing, once, after DEVICE_INFO said how many."""
+        if self.channels_asked or not self.max_channels:
+            return []
+        self.channels_asked = True
+        return [self._guard(bytes([CMD_GET_CHANNEL, i])) for i in range(min(self.max_channels, 16))]
+
+    @staticmethod
+    def key_class(name, secret):
+        secret = bytes(secret)
+        if secret == MC_PUBLIC_KEY:
+            return "default"
+        if not any(secret):
+            return "none"
+        if name.startswith("#") and hashlib.sha256(name.encode()).digest()[:16] == secret:
+            return "hashtag"
+        return "custom"
 
     def heartbeat(self):
         return self._guard(bytes([CMD_GET_BATT_AND_STORAGE]))
@@ -497,8 +583,19 @@ class MeshCore:
         if code == RESP_DEVICE_INFO and len(p) >= 80:
             # code, fw_ver, max_contacts/2, max_channels, ble_pin(4) [never kept],
             # build date(12), model(40), semantic version(20)
+            if p[1] >= 3:
+                self.max_channels = p[3]
             return [{"type": "identity", "firmware": _cstr(p[60:80], 20) or f"v{p[1]}",
-                     "build_date": _cstr(p[8:20], 12), "model": _cstr(p[20:60], 40)}]
+                     "build_date": _cstr(p[8:20], 12), "model": _cstr(p[20:60], 40)},
+                    {"type": "channels_known"}]
+        if code == RESP_CHANNEL_INFO and len(p) >= 50:
+            # idx, name(32), secret(16) -> name + key CLASS; the secret is dropped here.
+            name = _cstr(p[2:34], 32)
+            cls = self.key_class(name, p[34:50])
+            if not name and cls == "none":
+                return []  # empty slot
+            return [{"type": "channel", "index": p[1], "name": name, "role": "primary" if p[1] == 0 else "secondary",
+                     "key": cls}]
         if code in (RESP_CONTACT, PUSH_NEW_ADVERT) and len(p) >= 148:
             # pubkey(32) -> only a 6-byte prefix is kept (enough to address a DM)
             name = _cstr(p[100:132], 32)
@@ -569,6 +666,7 @@ class MockRadio:
         self.out = bytearray()     # bytes the 'radio' will send to PirateBox
         self.received = []         # frames PirateBox wrote
         self.my = 0x1A2B3C4D
+        self.public_primary = True
 
     # meshtastic helpers
     def _mt(self, pb):
@@ -608,6 +706,12 @@ class MockRadio:
                     self._mc(bytes([RESP_SENT, 1]) + struct.pack("<II", 0xABCD, 5000))
                 elif cmd == CMD_SYNC_NEXT_MESSAGE:
                     self._mc(bytes([RESP_NO_MORE]))
+                elif cmd == CMD_GET_CHANNEL:
+                    idx = data[4]
+                    slots = {0: ("Public", MC_PUBLIC_KEY), 1: ("#hike", hashlib.sha256(b"#hike").digest()[:16]),
+                             2: ("Crew", b"CREWSECRETCREWSE")}
+                    name, sec = slots.get(idx, ("", b"\0" * 16))
+                    self._mc(bytes([RESP_CHANNEL_INFO, idx]) + name.encode().ljust(32, b"\0") + sec)
 
     def _mc(self, payload):
         self.out += bytes([MC_FROM_RADIO]) + struct.pack("<H", len(payload)) + payload
@@ -623,16 +727,22 @@ class MockRadio:
         self._mt(pb_field(13, pb_field(1, "2.6.11.mock", "bytes")))
         lora = pb_field(1, 1) + pb_field(2, 0) + pb_field(7, 1) + pb_field(9, 1)
         self._mt(pb_field(5, pb_field(6, lora, "bytes")))
-        # primary channel with a PSK that PirateBox must never keep
-        self._mt(pb_field(10, pb_field(1, 0) + pb_field(2, pb_field(2, b"\x01" * 16, "bytes"), "bytes") + pb_field(3, 1)))
+        # primary = the standard public channel (default key 0x01, no name);
+        # secondary "Family" = a real secret PirateBox must never keep.
+        psk = b"\x01" if self.public_primary else b"\x01" * 16
+        self._mt(pb_field(10, pb_field(1, 0) + pb_field(2, pb_field(2, psk, "bytes"), "bytes") + pb_field(3, 1)))
         self._mt(pb_field(10, pb_field(1, 1) + pb_field(2, pb_field(2, b"SECRETKEYSECRETK", "bytes") + pb_field(3, "Family", "bytes"), "bytes") + pb_field(3, 2)))
         self._mt(pb_field(7, cid))
 
-    def inject_text(self, text, channel=0, frm=0x0BADC0DE, to=MT_BROADCAST):
+    def next_pid(self):
+        self.pid = getattr(self, "pid", 776) + 1
+        return self.pid
+
+    def inject_text(self, text, channel=0, frm=0x0BADC0DE, to=MT_BROADCAST, packet_id=None):
         if self.protocol == "meshtastic":
             data = pb_field(1, PORT_TEXT) + pb_field(2, text, "bytes")
             pkt = (pb_field(1, frm, "fixed32") + pb_field(2, to, "fixed32") + pb_field(3, channel)
-                   + pb_field(4, data, "bytes") + pb_field(6, 777, "fixed32") + pb_field(7, int(self.now()), "fixed32")
+                   + pb_field(4, data, "bytes") + pb_field(6, packet_id or self.next_pid(), "fixed32") + pb_field(7, int(self.now()), "fixed32")
                    + pb_field(8, 5.5, "float") + pb_field(9, 2) + pb_field(15, 3))
             self._mt(pb_field(2, pkt, "bytes"))
         else:
