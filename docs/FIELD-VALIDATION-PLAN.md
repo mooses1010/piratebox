@@ -120,6 +120,16 @@ Checks added for both:
   Display's Mesh Watch show only "radio connected", no node names, no
   messages, no positions, until the operator marks a channel public.
 
+**Result 2026-12-05 (Meshtastic 2.7.26, Meshnology backpack, CP2102):**
+steps 1-6 passed after three fixes (see CHECKPOINTS 2026-12-05 16:40).
+Step 5: the radio most likely resets on first port open; the first
+configuration request is lost and the 20 s retry succeeds. Step 7 (settings
+unchanged, checked in the phone app after Release) still to do. Practical
+notes: use a known **data** cable (a charge-only cable shows no USB event at
+all); plug the radio into the existing VIA hub - working cables into the
+Pi's tightly packed ports knocked the ALFA off USB and coincided with the
+UPS I2C failure.
+
 Not part of this test: any transmission. A first transmit test later
 needs the operator's explicit go-ahead, a private test channel, and the
 master switch turned on only for that test.
