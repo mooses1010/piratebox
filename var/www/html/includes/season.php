@@ -21,11 +21,29 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/fieldtools_time.php';
 
+// Seasons as [theme, start "MM-DD", end "MM-DD"]: active from start 00:00
+// local up to (not including) end 00:00 local. end <= start means the
+// season wraps over New Year (e.g. ['x', '12-20', '01-07']). First match
+// wins, so put a short special season above a long one. Adding a season =
+// one line here + the theme itself.
 const PIRATEBOX_SEASONAL_THEMES = [
-    // month (1-12) => theme id. One entry today; another season is one line.
-    12 => 'christmas',
+    ['christmas', '12-01', '01-01'],   // Christmas Harbor: all of December
 ];
 const PIRATEBOX_SEASON_MIN_YEAR = 2026;
+
+if (!function_exists('piratebox_season_pick')) {
+    /** Theme for a local "MM-DD" date, or null. */
+    function piratebox_season_pick(string $md, array $seasons = PIRATEBOX_SEASONAL_THEMES): ?string
+    {
+        foreach ($seasons as [$theme, $start, $end]) {
+            $in = $start < $end ? ($md >= $start && $md < $end) : ($md >= $start || $md < $end);
+            if ($in) {
+                return $theme;
+            }
+        }
+        return null;
+    }
+}
 
 if (!function_exists('piratebox_seasonal_default_theme')) {
     function piratebox_seasonal_default_theme(?int $now = null, ?string $tz = null): ?string
@@ -40,7 +58,7 @@ if (!function_exists('piratebox_seasonal_default_theme')) {
         if ((int) $d->format('Y') < PIRATEBOX_SEASON_MIN_YEAR) {
             return null;   // clock not plausible: no seasonal guess
         }
-        return PIRATEBOX_SEASONAL_THEMES[(int) $d->format('n')] ?? null;
+        return piratebox_season_pick($d->format('m-d'));
     }
 }
 

@@ -11877,3 +11877,40 @@ PHP setting, you currently have to update both:
 A future phase could make the installer deploy the repo's file directly (or
 apply the same `sed` transforms to it too) so this can't drift again - out
 of scope here.
+
+## Autonomy pass 2026-12-05: FieldSync schedule, mesh visibility defaults, seasonal theme
+
+**Decision date:** 2026-12-05 (operator brief "make PirateBox increasingly autonomous").
+
+- **FieldSync syncs periodically by itself.** With internet available, the
+  `auto` profile refreshes alerts every 5 min on a trusted network (Home)
+  and uses the leaner Field intervals elsewhere. This fixes the gate bug
+  that had limited automatic sync to one session per daemon run.
+  - Routine refreshes are deliberately quiet: no OLED takeover, no "keep
+    plugged in". Only manual, first-after-connect or stale-data (> 6 h)
+    sessions are announced.
+  - "Regular Supply Runs" counts those announced resupplies only.
+- **Mesh visibility defaults.** Anonymous aggregates are on by default
+  because they identify nobody: counts, hourly history, channel use, the
+  radio's airtime and power source. Everything that names, locates or
+  quotes a person or node stays off until the operator ticks it:
+  - radio name and radio settings;
+  - channel names, node list and node IDs;
+  - positions (rounded to ~10 km by default when enabled);
+  - public channel messages.
+
+  The public node list only ever contains nodes PirateBox heard over the
+  air in the last 24 h. Website transmission is unchanged: OFF.
+- **Seasonal default theme.** Christmas Harbor is the December default
+  (Dec 1 00:00 to Jan 1 00:00, PirateBox's local zone; clock-not-trusted
+  means no seasonal default). A visitor's saved choice always wins.
+  - Seasons live in one table (`PIRATEBOX_SEASONAL_THEMES` in
+    `includes/season.php`): `[theme, start MM-DD, end MM-DD)`. Ranges can be
+    partial months or wrap over New Year, and the first match wins. Adding
+    another season is one line plus its theme.
+- **UPS I2C outage 17:32-~18:57.** Recorded, not "fixed". It coincided
+  with cable handling at the Pi's tightly packed ports; the Pi visibly
+  leans under the cable weight. The operator will remount the Pi/UPS
+  stack later.
+  - Until then: no battery or discharge tests.
+  - Charger stays connected.

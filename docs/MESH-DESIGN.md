@@ -257,3 +257,50 @@ confirm no settings changed afterwards (compare in the vendor app);
 confirm whether the board resets on connect; unplug/replug. A first
 transmit test only with the operator's explicit approval, on a private
 test channel.
+
+## 12. Live activity and visibility controls (2026-12-05, after the first physical radio)
+
+**Stored list vs heard.**
+- A Meshtastic radio hands over its whole stored NodeDB on connect. The
+  test radio had 201 nodes, many last heard days ago.
+- PirateBox tags each node event `via: radio_db | live`.
+- `heard_live` (PirateBox's own clock) is set only for packets heard while
+  connected: node info, position, telemetry, text, or anything else.
+- The stored list is never counted as activity or shown publicly as
+  "active".
+
+**Activity** (daemon `state.activity`, 48 hourly rows of
+`[packets, messages, distinct nodes]`, counts only):
+- nodes heard in 15 min / 1 h / 24 h / ever;
+- packets in 1 h / 24 h; messages in 24 h;
+- last packet time; link uptime.
+
+A restart mid-hour reseeds the distinct-node set from `heard_live`, so it
+doesn't double count.
+
+**Visibility policy** (`piratebox_mesh_policy.py` and `includes/mesh.php`,
+parity-tested):
+
+| Key | Default | Exposes |
+|---|---|---|
+| `show_stats_public` | **on** | anonymous counts above, channel use, own airtime, radio power source |
+| `show_history_public` | **on** | 24 hourly bars (packets, distinct nodes) |
+| `show_radio_settings_public` | off | region + modem preset |
+| `show_channel_names_public` | off | names of all channels (messages still only for `public_channels`) |
+| `show_identity_public` | off | this radio's node name |
+| `show_nodes_public` | off | nodes heard live in the last 24 h: name, short, PirateBox's last-heard, SNR, hops |
+| `show_node_ids_public` | off | adds `!xxxxxxxx` IDs to that list |
+| `show_positions` + `position_precision` | off, `area` | rounded positions: area 0.1° (~10 km), approx 0.01° (~1 km), exact |
+
+Never shown to visitors, whatever the settings:
+- direct messages;
+- messages on channels not in `public_channels`;
+- keys / PSKs (dropped at parse time).
+
+Live Display never shows positions. The admin page labels each option
+"anonymous" or "identifying" and states exactly what it exposes.
+
+**Parsing added:**
+- live `POSITION_APP` (lat/lon, range-checked);
+- `TELEMETRY_APP` device metrics: battery (101 = external power), voltage;
+- for the radio's own packets, channel utilization and airtime.

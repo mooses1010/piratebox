@@ -297,7 +297,16 @@ theme_assert('season: implausible clock (1970 December) -> none', piratebox_seas
 theme_assert('season: bad zone falls back safely', piratebox_seasonal_default_theme($at('2026-12-10 12:00:00', 'UTC'), 'Not/AZone'), 'christmas');
 theme_assert('season: html attr', piratebox_season_html_attr($at('2026-12-10 12:00:00', $LA), $LA), ' data-season-theme="christmas"');
 theme_assert('season: html attr empty outside December', piratebox_season_html_attr($at('2026-07-04 12:00:00', $LA), $LA), '');
-theme_assert_true('season: every seasonal theme is a real theme', array_diff(PIRATEBOX_SEASONAL_THEMES, PIRATEBOX_THEMES) === []);
+theme_assert_true('season: every seasonal theme is a real theme', array_diff(array_column(PIRATEBOX_SEASONAL_THEMES, 0), PIRATEBOX_THEMES) === []);
+theme_assert_true('season: table rows are well formed', array_reduce(PIRATEBOX_SEASONAL_THEMES, static fn($ok, $r) => $ok && count($r) === 3
+    && preg_match('/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/', $r[1]) && preg_match('/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/', $r[2]), true));
+// The table is generic: partial-month and New-Year-wrapping seasons, first match wins.
+$demo = [['halloween', '10-15', '11-01'], ['winter', '12-20', '01-07'], ['christmas', '12-01', '01-01']];
+theme_assert('season ranges: inside a partial-month season', piratebox_season_pick('10-31', $demo), 'halloween');
+theme_assert('season ranges: end day is exclusive', piratebox_season_pick('11-01', $demo), null);
+theme_assert('season ranges: wrap over New Year (Jan 3)', piratebox_season_pick('01-03', $demo), 'winter');
+theme_assert('season ranges: first match wins (Dec 24)', piratebox_season_pick('12-24', $demo), 'winter');
+theme_assert('season ranges: later row still applies (Dec 5)', piratebox_season_pick('12-05', $demo), 'christmas');
 $missing = [];
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__ . '/../var/www/html/public')) as $f) {
     if ($f->isFile() && str_ends_with($f->getFilename(), '.php')) {
