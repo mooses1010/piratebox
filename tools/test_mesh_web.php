@@ -152,7 +152,7 @@ t('embedded feed cannot close its script tag', !str_contains($pub, '</script><b>
 t('public page never shows DMs, private channel text or unmarked messages', !str_contains($pub, 'SECRET DM') && !str_contains($pub, 'NOT-MARKED-PUBLIC'));
 t('public page has the eight sections', count(array_filter(['overview', 'messages', 'channels', 'nodes', 'map', 'telemetry', 'activity', 'radio'], fn($k) => str_contains($pub, 'data-panel="' . $k . '"'))) === 8);
 t('public page says sending is off', str_contains($pub, 'switched off'));
-t('app script is local', str_contains($pub, 'src="/mesh/mesh.js"') && !preg_match('#src="https?://#', $pub));
+t('app script is local and served from /assets/ (reachable over the HTTPS admin vhost)', str_contains($pub, 'src="/assets/mesh.js"') && !preg_match('#src="https?://#', $pub));
 $feedJson = $render('mesh/index.php', '10.0.0.70', 'fetch=feed&since=0');
 $feed = json_decode($feedJson, true);
 t('feed endpoint returns JSON', is_array($feed) && ($feed['schema'] ?? 0) === 1);
@@ -196,10 +196,15 @@ $prev = $render('admin/mesh-preview.php', '192.168.1.14');
 t('preview renders with labelled sample data', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $prev) && str_contains($prev, 'Preview with sample data') && str_contains($prev, 'Sample · Ridge Hiker'));
 t('preview escapes hostile sample text', !str_contains($prev, '<script>alert("this') && !str_contains($prev, '<b>not bold'));
 t('preview never polls or writes', str_contains($prev, '"preview":true') && !is_file("$root/data/mesh/messages.json"));
+foreach (['disconnected' => '"state":"disconnected"', 'quiet' => '"messages":[]', 'private' => '"show_nodes_public":false'] as $sc => $needle) {
+    $pv = $render('admin/mesh-preview.php', '192.168.1.14', 'scenario=' . $sc);
+    t("preview scenario $sc renders without warnings and is labelled sample", !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $pv) && str_contains($pv, 'Preview with sample data') && str_contains($pv, 'aria-current="page"'));
+}
+t('unknown preview scenario falls back to active', str_contains($render('admin/mesh-preview.php', '192.168.1.14', 'scenario=<x>'), 'Sample · Ridge Hiker'));
 $css = (string) file_get_contents(__DIR__ . '/../var/www/html/public/assets/styles.css');
-t('css: hidden unread badge stays hidden; Christmas scenery cleared', str_contains($css, '.mesh-badge[hidden] { display: none; }') && str_contains($css, 'html[data-theme="christmas"] .mesh-app { padding-bottom'));
+t('css: [hidden] always hides; scenery height reserved site-wide; snow behind content', str_contains($css, '[hidden] { display: none !important; }') && str_contains($css, 'body { padding-bottom: calc(1rem + var(--scenery-h, 0px)); }') && str_contains($css, 'html[data-theme="christmas"] { --scenery-h:') && preg_match('/\[data-theme="christmas"\][^{]*\) body::after \{ z-index: -1; \}/', $css) === 1);
 t('css: reduced motion stops mesh pulses', (bool) preg_match('/prefers-reduced-motion: reduce\)\s*\{\s*\.mesh-live\.is-active/', $css));
-$js = (string) file_get_contents(__DIR__ . '/../var/www/html/public/mesh/mesh.js') . file_get_contents(__DIR__ . '/../var/www/html/public/mesh/mesh-map.js');
+$js = (string) file_get_contents(__DIR__ . '/../var/www/html/public/assets/mesh.js') . file_get_contents(__DIR__ . '/../var/www/html/public/assets/mesh-map.js');
 t('mesh scripts never use innerHTML and fetch nothing remote', !preg_match('/\.innerHTML\s*=/', $js) && !preg_match('#https?://(?!www\.w3\.org)#', $js));
 
 rmrf("$root/run");

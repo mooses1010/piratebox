@@ -302,7 +302,10 @@ class TestScheduling(EngineCase):
         self.assertTrue(all(not s["prominent"] for s in first[1:]))
         later = self.run_for(900, state)
         self.assertTrue(later and all(not s["prominent"] for s in later))
-        self.assertGreaterEqual(self.eng.schedule_status()["sessions_this_connection"], 3)
+        sc = self.eng.schedule_status()
+        # a full sync is counted once; routine refreshes are counted separately
+        self.assertEqual(sc["sessions_this_connection"], 1)
+        self.assertGreaterEqual(sc["routine_this_connection"], 2)
         # cached data older than 6 h -> prominent again
         self.eng.state["stats"]["last_success_at"] = self.t[0] - 7 * 3600
         self.assertTrue(self.eng.run_session()["prominent"])

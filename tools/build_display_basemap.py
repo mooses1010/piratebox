@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build var/www/html/public/display/basemap.json - the static, offline
+Build var/www/html/public/assets/basemap.json - the static, offline
 basemap for Live Display's World Watch and Regional Watch screens
 (docs/LIVE-DISPLAY-DESIGN.md §8).
 
@@ -37,7 +37,7 @@ import ne_shapefile as shp  # noqa: E402
 from atlas_geo import clip_polygon, clip_polyline, simplify, ring_area  # noqa: E402
 
 DEFAULT_SRC = Path.home() / "piratebox-atlas-sources" / "data"
-DEFAULT_OUT = HERE.parent / "var/www/html/public/display/basemap.json"
+DEFAULT_OUT = HERE.parent / "var/www/html/public/assets/basemap.json"
 DEFAULT_REGION = (-127.5, 40.5, -114.5, 49.8)   # Pacific Northwest around Portland
 
 

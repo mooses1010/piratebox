@@ -451,3 +451,11 @@ model is already keyed per radio (§13): known radios, channel keys
 This was deliberately deferred so the reliability of the one validated
 radio path isn't risked while the physical radio is unplugged and can't
 be re-validated (see CHECKPOINTS 2026-12-06).
+
+## 18. Interface-quality fixes (2026-12-06)
+
+- **Blank admin map, root cause:** mixed content. The HTTPS admin vhost serves only `/admin/` and `/assets/` and redirects the rest to HTTP, so `/mesh/mesh-map.js` and `/display/basemap.json` were blocked. Moved to `/assets/mesh-map.js`, `/assets/mesh.js` and `/assets/basemap.json`. The visitor page uses the same files.
+- The admin map adds search (name or ID) and a filter: all / recent / heard by PirateBox / stored list only. Stored-list positions now have their own marker (dashed, muted) and are never labelled with a time.
+- The overview is laid out as three independent rows (see UI-FOUNDATION.md).
+- Preview scenarios (`/admin/mesh-preview.php?scenario=active|disconnected|quiet|private`) are built in memory per request and never stored. They use the same `mesh_app.php` and `mesh.js` as `/mesh/`. Tests check that each renders, is labelled as a sample, and that unknown scenarios fall back to `active`.
+- No change to privacy settings, transmission (still off), radio configuration or the daemon.

@@ -163,10 +163,11 @@ if (!function_exists('piratebox_mesh_app_render')) {
             <summary>About PirateBox and the radio</summary>
             <p>PirateBox works as the radio's companion app, like the Meshtastic or MeshCore phone app: it reads what the radio hears and shows the public part here. It never changes the radio's name, settings, channels or keys. The radio's own firmware still sends small beacons and relays other people's messages on its own; that is normal mesh behaviour, not PirateBox. Private channels and direct messages are never shown on this page.</p>
         </details>
+        <?php if (empty($preview)): ?><p class="pb-related muted sit-small">Related: <a href="/utility/local/#repeaters">Regional radio reference</a> (weather radio, repeaters, simplex) &middot; <a href="/utility/emergency/#communications-outage">When phones &amp; internet are down</a></p><?php endif; ?>
     </div>
     <script type="application/json" id="mesh-boot"><?= json_encode($boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR) ?></script>
-    <script src="/mesh/mesh-map.js" defer></script>
-    <script src="/mesh/mesh.js" defer></script>
+    <script src="/assets/mesh-map.js" defer></script>
+    <script src="/assets/mesh.js" defer></script>
         <?php
     }
 }
@@ -179,8 +180,17 @@ if (!function_exists('piratebox_mesh_preview_status')) {
      * through piratebox_mesh_feed() like real data, so it exercises the same
      * sanitising - including a hostile-looking name and a very long message.
      */
-    function piratebox_mesh_preview_status(int $now, ?array $home = null): array
+    /** Sample scenarios the operator preview can switch between. */
+    if (!defined('PIRATEBOX_MESH_PREVIEW_SCENARIOS')) define('PIRATEBOX_MESH_PREVIEW_SCENARIOS', [
+        'active' => 'Busy mesh, radio connected',
+        'disconnected' => 'Radio unplugged, history kept',
+        'quiet' => 'Connected, nothing heard yet',
+        'private' => 'Visitor view with privacy settings on',
+    ]);
+
+    function piratebox_mesh_preview_status(int $now, ?array $home = null, string $scenario = 'active'): array
     {
+        if (!isset(PIRATEBOX_MESH_PREVIEW_SCENARIOS[$scenario])) $scenario = 'active';
         $lat0 = $home['lat'] ?? 45.5; $lon0 = $home['lon'] ?? -122.4;
         $hr = intdiv($now, 3600) * 3600;
         $people = [
@@ -229,7 +239,7 @@ if (!function_exists('piratebox_mesh_preview_status')) {
             $d = (int) round(18 + 14 * sin($k / 3.8) + ($k % 5) * 2);
             $hist[] = [$t, max(0, $d), $k % 7 === 0 ? 2 : ($k % 3 === 0 ? 1 : 0), max(1, intdiv($d, 4)), round(6 + 4 * sin($k / 5), 1), round(0.3 + 0.2 * cos($k / 4), 2), $k === 0 ? (int) date('i', $now) : 60];
         }
-        return [
+        $st = [
             'updated_at' => $now, 'installed' => true, 'running' => true,
             'connection' => ['state' => 'connected', 'since' => $now - 3 * 3600 - 1200],
             'protocol' => 'meshtastic', 'web_tx_enabled' => false,
@@ -249,5 +259,25 @@ if (!function_exists('piratebox_mesh_preview_status')) {
             'policy' => ['auto_public_standard' => true, 'show_nodes_public' => true, 'show_positions' => true, 'show_stats_public' => true,
                          'show_history_public' => true, 'show_sender_names_public' => true],
         ];
+        if ($scenario === 'disconnected') {
+            // unplugged 40 min ago: stored messages and nodes stay, live radio facts go
+            $st['connection'] = ['state' => 'disconnected', 'since' => $now - 2400];
+            $st['radio'] = [];
+            $st['activity']['heard_15m'] = 0;
+            $st['activity']['heard_1h'] = 2;
+            $st['activity']['packets_1h'] = 9;
+            $st['activity']['last_packet_at'] = $now - 2450;
+            $st['activity']['connected_since'] = null;
+        } elseif ($scenario === 'quiet') {
+            $st['messages'] = [];
+            $st['nodes'] = [];
+            $st['connection']['since'] = $now - 300;
+            $st['activity'] = ['known_nodes' => 0, 'heard_15m' => 0, 'heard_1h' => 0, 'heard_24h' => 0, 'heard_ever' => 0, 'packets_1h' => 0,
+                'packets_24h' => 0, 'public_messages_24h' => 0, 'last_packet_at' => null, 'connected_since' => $now - 300, 'history' => []];
+        } elseif ($scenario === 'private') {
+            $st['policy'] = ['auto_public_standard' => true, 'show_nodes_public' => false, 'show_positions' => false, 'show_stats_public' => true,
+                'show_history_public' => false, 'show_sender_names_public' => false];
+        }
+        return $st;
     }
 }

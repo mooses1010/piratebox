@@ -20,7 +20,9 @@ $now = time();
 $fsLoc = piratebox_fs_load($now)['location'] ?? [];
 $home = (is_numeric($fsLoc['lat'] ?? null) && is_numeric($fsLoc['lon'] ?? null))
     ? ['lat' => round((float) $fsLoc['lat'], 2), 'lon' => round((float) $fsLoc['lon'], 2), 'label' => 'PirateBox'] : null;
-$feed = piratebox_mesh_feed(piratebox_mesh_preview_status($now, $home), 0, $now);
+$scenario = (string) ($_GET['scenario'] ?? 'active');
+if (!isset(PIRATEBOX_MESH_PREVIEW_SCENARIOS[$scenario])) $scenario = 'active';
+$feed = piratebox_mesh_feed(piratebox_mesh_preview_status($now, $home, $scenario), 0, $now);
 ?>
 <!DOCTYPE html>
 <html lang="en"<?php require_once __DIR__ . '/../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
@@ -36,6 +38,12 @@ $feed = piratebox_mesh_feed(piratebox_mesh_preview_status($now, $home), 0, $now)
 <body>
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <p class="utility-breadcrumb sit-page"><a href="/admin/">Admin</a> &rsaquo; <a href="/admin/mesh.php">Mesh Communications</a> &rsaquo; Layout preview</p>
+    <nav class="sit-page mesh-preview-switch" aria-label="Sample scenario">
+        <span class="muted sit-small">Sample scenario:</span>
+        <?php foreach (PIRATEBOX_MESH_PREVIEW_SCENARIOS as $k => $label): ?>
+            <a href="?scenario=<?= htmlspecialchars($k) ?>" class="mesh-pill<?= $k === $scenario ? ' mesh-tone-ok' : '' ?>"<?= $k === $scenario ? ' aria-current="page"' : '' ?>><?= htmlspecialchars($label) ?></a>
+        <?php endforeach; ?>
+    </nav>
     <?php piratebox_mesh_app_render(['feed' => $feed, 'home' => $home, 'tz' => piratebox_get_device_timezone()['name'] ?? 'UTC', 'preview' => true,
         'who' => ['kind' => 'visitor', 'id' => ''], 'pol' => piratebox_mesh_policy(), 'tok' => '', 'mine' => [], 'tx' => []]); ?>
     <?php require_once __DIR__ . '/../../includes/footer.php'; ?>

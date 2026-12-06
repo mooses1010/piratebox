@@ -94,13 +94,17 @@ $withPos = count(array_filter($nodes, static fn($n) => $n['position'] !== null))
             <p class="muted">Exact positions as each node broadcast them - <?= $withPos ?> of <?= count($nodes) ?> known nodes reported one. Solid markers: position heard by PirateBox in the last 24 h. Dashed: older, or only in the radio's stored list. The dashed orange line is one node's own reported positions over time (up to 24 points, 7 days, recorded by PirateBox). Nothing is estimated from signal strength, and no lines are drawn between different nodes. Visitors see positions only if you enable them, rounded on PirateBox (<a href="/admin/mesh.php#visibility">visibility settings</a>).</p>
             <section class="sit-card mesh-card"><div id="mesh-admin-map"></div></section>
             <script type="application/json" id="mesh-admin-boot"><?= json_encode(['nodes' => $nodes, 'home' => $home, 'now' => time(), 'tz' => piratebox_get_device_timezone()['name'] ?? 'UTC'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR) ?></script>
-            <script src="/mesh/mesh-map.js"></script>
+            <script src="/assets/mesh-map.js"></script>
             <script>
             (function () {
                 var b = JSON.parse(document.getElementById('mesh-admin-boot').textContent), skew = b.now - Date.now() / 1000;
                 function now() { return Date.now() / 1000 + skew; }
                 function ago(t) { if (!t) return 'never'; var d = Math.max(0, now() - t); return d < 45 ? 'just now' : d < 3600 ? Math.round(d / 60) + ' min ago' : d < 86400 ? Math.round(d / 3600) + ' h ago' : Math.round(d / 86400) + ' d ago'; }
                 function fmt(t) { try { return new Intl.DateTimeFormat(undefined, { timeZone: b.tz, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(t * 1000)); } catch (e) { return new Date(t * 1000).toLocaleString(); } }
+                if (!window.PBMeshMap) {
+                    document.getElementById('mesh-admin-map').textContent = 'The map component could not be loaded (/assets/mesh-map.js). Reload the page; if it persists, check that the latest PirateBox deploy completed.';
+                    return;
+                }
                 var api = window.PBMeshMap.mount(document.getElementById('mesh-admin-map'), { nodes: b.nodes, home: b.home, exact: true, tracks: true, now: now, ago: ago, fmt: fmt });
                 setInterval(function () {
                     if (document.hidden) return;

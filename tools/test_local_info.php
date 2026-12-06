@@ -127,6 +127,11 @@ li_ok('page has quick-dial 911', strpos($page, 'href="tel:911"') !== false);
 li_ok('page has map data', strpos($page, 'id="liMap"') !== false);
 li_ok('page links Situation Room', strpos($page, 'href="/situation/"') !== false);
 li_ok('page renders every entry', substr_count($page, 'id="e-') >= 150);
+li_ok('quick contacts are tiered (emergency first, routine last)', ($i1 = strpos($page, 'li-tier-1')) !== false && ($i3 = strpos($page, 'li-tier-3')) !== false && $i1 < $i3);
+li_ok('an organisation with several numbers is one card', (bool) preg_match('/<li class="li-dial-card">(?:(?!<\/li>).)*?li-dial-btn(?:(?!<\/li>).)*?li-dial-btn/s', $page));
+li_ok('repeater table says "not listed" instead of guessing', strpos($page, 'not listed') !== false && strpos($page, 'data-sort="mhz"') !== false);
+li_ok('map points mark approximate positions', strpos($page, '&quot;q&quot;:&quot;approx&quot;') !== false && strpos($page, '&quot;q&quot;:&quot;exact&quot;') !== false);
+li_ok('back-to-top link present', strpos($page, 'class="pb-to-top" href="#top"') !== false && strpos($page, 'id="top"') !== false);
 $tpage = li_render($ROOT . '/public/utility/local/index.php', [], true);
 li_ok('travel-mode page hides regional entries', strpos($tpage, 'Gresham Police') === false && strpos($tpage, 'id="liMap"') === false && strpos($tpage, 'tel:911') !== false);
 $ex = li_render($ROOT . '/public/utility/local/export.php', ['sheet' => 'essential', 'format' => 'html']);
@@ -134,6 +139,13 @@ li_ok('essential HTML export self-contained', strpos($ex, '<style>') !== false &
 li_ok('HTML export has no PirateBox-relative links', !preg_match('/href="\//', $ex));
 $exc = li_render($ROOT . '/public/utility/local/export.php', ['sheet' => 'radio', 'format' => 'csv']);
 li_ok('radio CSV export has header and rows', substr_count($exc, "\n") > 50 && stripos($exc, 'listen_mhz') !== false);
+$rows = array_map('str_getcsv', array_filter(explode("\r\n", ltrim($exc, "\xEF\xBB\xBF"))));
+$hdr = $rows[0];
+$col = static fn(string $n) => array_search($n, $hdr, true);
+li_ok('radio-programming CSV has band, tone and mode columns', $col('band') !== false && $col('tone') !== false && $col('mode') !== false && $col('code_as_published') !== false);
+$toneVals = array_map(static fn($r) => $r[$col('tone')] ?? null, array_slice($rows, 1));
+li_ok('radio CSV writes unknown tones out (never blank)', !in_array('', $toneVals, true) && in_array('not listed', $toneVals, true));
+li_ok('radio CSV frequencies are numeric', count(array_filter(array_slice($rows, 1), static fn($r) => !is_numeric($r[$col('listen_mhz')] ?? ''))) === 0);
 $exj = json_decode(li_render($ROOT . '/public/utility/local/export.php', ['sheet' => 'all', 'format' => 'json']), true);
 li_ok('JSON export re-validates (round trip)', is_array($exj) && piratebox_local_validate($exj)['ok']);
 $extr = li_render($ROOT . '/public/utility/local/export.php', ['sheet' => 'all', 'format' => 'json'], true);
@@ -147,6 +159,55 @@ li_ok('admin page refuses writes on plain visitor Wi-Fi', strpos($admin, "\$canW
 li_ok('admin page validates imports', strpos($admin, 'piratebox_local_validate(json_decode') !== false);
 li_ok('admin linked from admin index', strpos((string) file_get_contents($ROOT . '/public/admin/index.php'), '/admin/local-info.php') !== false);
 li_ok('state dir is gitignored', strpos((string) file_get_contents(__DIR__ . '/../.gitignore'), 'var/www/html/data/utility/local/state/') !== false);
+
+// ---------------------------------------------------------------- admin page (2026-12-06)
+// Runs the real admin page against a throwaway copy of the code tree, so
+// edits never touch the repository's data directory.
+$tmpRoot = sys_get_temp_dir() . '/pb-li-admin-' . bin2hex(random_bytes(4));
+$web = __DIR__ . '/../var/www/html';
+mkdir("$tmpRoot/public/admin", 0700, true);
+mkdir("$tmpRoot/data/utility", 0700, true);
+exec('cp -r ' . escapeshellarg("$web/includes") . ' ' . escapeshellarg("$tmpRoot/includes"));
+exec('cp -r ' . escapeshellarg("$web/data/utility/local") . ' ' . escapeshellarg("$tmpRoot/data/utility/local"));
+copy("$web/public/admin/local-info.php", "$tmpRoot/public/admin/local-info.php");
+$adminRun = static function (array $get = [], ?array $post = null) use ($tmpRoot): string {
+    $code = '$_SERVER["REMOTE_ADDR"]="192.168.1.14";$_SERVER["REQUEST_METHOD"]=' . var_export($post === null ? 'GET' : 'POST', true) . ';'
+        . '$_GET=' . var_export($get, true) . ';$_POST=' . var_export($post ?? [], true) . ';'
+        . 'session_id("litest");session_start();$_SESSION["csrf_token"]="tok";session_write_close();'
+        . 'chdir(' . var_export("$tmpRoot/public/admin", true) . ');include "local-info.php";';
+    return (string) shell_exec('php -d display_errors=1 -d session.save_path=' . escapeshellarg($tmpRoot) . ' -r ' . escapeshellarg($code) . ' 2>&1');
+};
+$page = $adminRun();
+li_ok('admin page renders without warnings', $page !== '' && !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $page));
+li_ok('admin page has search, filters and state column', str_contains($page, 'name="q"') && str_contains($page, 'name="conf"') && str_contains($page, 'name="age"') && str_contains($page, 'li-state-shipped'));
+li_ok('admin list is paginated', str_contains($page, 'class="li-pages"') && substr_count($page, 'li-edit-link') <= 40);
+li_ok('destructive actions ask for confirmation', !str_contains($page, 'value="delete_entry"') || str_contains($page, 'data-confirm='));
+li_ok('no pipe-separated phone textarea remains', !str_contains($page, 'name="phones"') && str_contains($page, 'name="phone_number[]"'));
+$f911 = $adminRun(['q' => 'poison']);
+li_ok('admin search narrows the list', substr_count($f911, 'li-edit-link') >= 1 && substr_count($f911, 'li-edit-link') < 5);
+$pk = json_decode((string) file_get_contents("$tmpRoot/data/utility/local/packs/us-or-portland-metro.json"), true);
+$target = null;
+foreach ($pk['entries'] as $e) if (!empty($e['phones']) && empty($e['radio'])) { $target = $e; break; }
+$post = ['csrf_token' => 'tok', 'action' => 'save_entry', 'entry' => $target['id'], 'title' => $target['title'], 'summary' => $target['summary'] ?? '',
+    'verified' => $target['verified'] ?? '2026-12-01', 'status' => $target['status'] ?? 'static', 'confidence' => $target['confidence'] ?? 'medium',
+    'phone_label' => ['Main line', '', 'After hours'], 'phone_number' => ['503-555-0100', '', '503-555-0199'], 'phone_type' => ['info', 'info', '24h']];
+$out = $adminRun([], $post);
+li_ok('structured phone rows save', str_contains($out, 'Entry saved') || str_contains($out, 'Saved with notes'));
+$ed = json_decode((string) @file_get_contents("$tmpRoot/data/utility/local/state/edits/us-or-portland-metro.json"), true);
+$ph = $ed['entries'][$target['id']]['phones'] ?? null;
+li_ok('blank phone rows are ignored and types kept', is_array($ph) && count($ph) === 2 && $ph[1]['type'] === '24h' && $ph[0]['label'] === 'Main line');
+li_ok('edited entry shows as edited', str_contains($adminRun(['state' => 'edited']), 'li-state-edited'));
+$rep = null;
+foreach ($pk['entries'] as $e) if (($e['kind'] ?? '') === 'repeater' && !empty($e['radio']['arrl_code'])) { $rep = $e; break; }
+$rpost = ['csrf_token' => 'tok', 'action' => 'save_entry', 'entry' => $rep['id'], 'title' => $rep['title'], 'verified' => $rep['verified'], 'status' => $rep['status'] ?? 'static',
+    'confidence' => $rep['confidence'] ?? 'medium', 'phone_number' => [''], 'has_radio' => '1', 'radio_listen_mhz' => '146.9600', 'radio_offset' => '-0.6', 'radio_tone' => '',
+    'radio_callsign' => $rep['radio']['callsign'] ?? ''];
+$adminRun([], $rpost);
+$ed = json_decode((string) @file_get_contents("$tmpRoot/data/utility/local/state/edits/us-or-portland-metro.json"), true);
+$rr = $ed['entries'][$rep['id']]['radio'] ?? null;
+li_ok('radio fields save and keep the published code', is_array($rr) && abs($rr['listen_mhz'] - 146.96) < 1e-6 && ($rr['arrl_code'] ?? '') === $rep['radio']['arrl_code'] && !isset($rr['tone']));
+li_ok('visitor-WiFi refusal still applies', str_contains((string) shell_exec('php -d display_errors=1 -d session.save_path=' . escapeshellarg($tmpRoot) . ' -r ' . escapeshellarg('$_SERVER["REMOTE_ADDR"]="10.0.0.77";$_SERVER["REQUEST_METHOD"]="POST";$_POST=' . var_export($post, true) . ';session_id("litest");session_start();$_SESSION["csrf_token"]="tok";session_write_close();chdir(' . var_export("$tmpRoot/public/admin", true) . ');include "local-info.php";') . ' 2>&1'), 'Refused'));
+exec('rm -r -- ' . escapeshellarg($tmpRoot));
 
 if ($failures) {
     foreach ($failures as $f) echo "FAIL: $f\n";

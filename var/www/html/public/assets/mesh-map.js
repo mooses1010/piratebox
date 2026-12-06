@@ -2,7 +2,7 @@
  * and the operator's private map (/admin/mesh-map.php).
  *
  * Offline only: the basemap is the Live Display's locally stored Natural
- * Earth geometry (/display/?fetch=basemap). No tiles, no CDN.
+ * Earth geometry (/assets/basemap.json - also served over the HTTPS admin site). No tiles, no CDN.
  * It draws only coordinates it is given. The visitor page receives positions
  * already rounded on the server; this file never sees exact positions there.
  * Nothing is inferred from signal strength and no lines are drawn between
@@ -17,7 +17,7 @@
 
     function loadBasemap() {
         if (!basemapPromise) {
-            basemapPromise = fetch('/display/?fetch=basemap').then(function (r) {
+            basemapPromise = fetch('/assets/basemap.json').then(function (r) {
                 if (!r.ok) throw new Error(r.status);
                 return r.json();
             }).catch(function () { return null; });
@@ -62,6 +62,16 @@
         var status = add(mapBox, el('div', 'mesh-map-status', 'Loading the offline map…'));
         var side = add(wrap, el('div', 'mesh-map-side'));
         var info = add(side, el('div', 'mesh-map-info'));
+        // search + freshness filter (2026-12-06): narrows markers and the list
+        var filt = add(side, el('div', 'mesh-map-filter'));
+        var fq = add(filt, el('input')); fq.type = 'search'; fq.placeholder = 'Find a node (name or ID)'; fq.setAttribute('aria-label', 'Find a node by name or ID');
+        var fk = add(filt, el('select')); fk.setAttribute('aria-label', 'Which positions to show');
+        [['all', 'All positions'], ['fresh', 'Recent positions only'], ['heard', 'Heard by PirateBox'], ['stored', 'Radio\'s stored list only']].forEach(function (o) {
+            var op = add(fk, el('option', null, o[1])); op.value = o[0];
+        });
+        var query = '', kind = 'all';
+        fq.addEventListener('input', function () { query = fq.value.trim().toLowerCase(); draw(); drawList(); });
+        fk.addEventListener('change', function () { kind = fk.value; draw(); drawList(); });
         var listBox = add(side, el('details', 'mesh-map-listbox'));
         listBox.open = window.matchMedia ? window.matchMedia('(min-width: 900px)').matches : true;
         var listSum = add(listBox, el('summary', null, 'Nodes on the map'));
@@ -86,7 +96,21 @@
 
         function X(lon) { return lon * kx; }
         function Y(lat) { return -lat; }
-        function pts() { return nodes.filter(function (n) { return n.position; }); }
+        // fresh = position heard by PirateBox within freshS; old = heard by PirateBox
+        // earlier; stored = only in the radio's stored node list (time unknown).
+        function posClass(n) { return !n.pos_at ? 'is-stored' : (opts.now() - n.pos_at < freshS ? 'is-fresh' : 'is-old'); }
+        function posText(n) { var c = posClass(n); return c === 'is-fresh' ? 'recent position' : c === 'is-old' ? 'older position heard by PirateBox' : 'position from the radio\'s stored list (time unknown)'; }
+        function allPts() { return nodes.filter(function (n) { return n.position; }); }
+        function pts() {
+            return allPts().filter(function (n) {
+                var c = posClass(n);
+                if (kind === 'fresh' && c !== 'is-fresh') return false;
+                if (kind === 'heard' && c === 'is-stored') return false;
+                if (kind === 'stored' && c !== 'is-stored') return false;
+                if (!query) return true;
+                return [n.name, n.short, n.node_id].some(function (v) { return v && String(v).toLowerCase().indexOf(query) !== -1; });
+            });
+        }
         function aspect() { var w = mapBox.clientWidth || 600, h = mapBox.clientHeight || 400; return h / w; }
         function pxUnit() { return view.w / (mapBox.clientWidth || 600); }
         function fit() {
@@ -174,12 +198,12 @@
                     return;
                 }
                 g.forEach(function (n) {
-                    var fresh = n.pos_at && now - n.pos_at < freshS;
+                    var pc = posClass(n);
                     var x = X(n.position.lon), y = Y(n.position.lat);
                     var m = svg('circle', { cx: x, cy: y, r: (n === sel ? 8 : 6) * u, tabindex: '0', role: 'button',
-                        class: 'mesh-map-node ' + (fresh ? 'is-fresh' : 'is-old') + (n === sel ? ' is-sel' : ''),
-                        'aria-label': (n.name || n.short || 'Node') + (fresh ? ', recent position' : ', older position') });
-                    var tt = svg('title', {}); tt.textContent = (n.name || n.short || 'Node') + ' · ' + (fresh ? 'position heard ' + opts.ago(n.pos_at) : 'older position record');
+                        class: 'mesh-map-node ' + pc + (n === sel ? ' is-sel' : ''),
+                        'aria-label': (n.name || n.short || 'Node') + ', ' + posText(n) });
+                    var tt = svg('title', {}); tt.textContent = (n.name || n.short || 'Node') + ' · ' + (pc === 'is-stored' ? posText(n) : 'position heard ' + opts.ago(n.pos_at));
                     add(m, tt);
                     var pick = function () { select(n, false); };
                     m.addEventListener('click', pick);
@@ -232,25 +256,27 @@
         function drawList() {
             clear(list);
             var withPos = pts().slice().sort(function (a, b) { return (b.pos_at || 0) - (a.pos_at || 0) || (b.last_heard || 0) - (a.last_heard || 0); });
-            listSum.textContent = 'Nodes on the map (' + withPos.length + ')';
+            var total = allPts().length;
+            listSum.textContent = 'Nodes on the map (' + (withPos.length === total ? total : withPos.length + ' of ' + total) + ')';
             withPos.slice(0, 200).forEach(function (n) {
-                var fresh = n.pos_at && opts.now() - n.pos_at < freshS;
                 var b = el('button', 'mesh-map-item' + (n === sel ? ' is-sel' : ''));
                 b.type = 'button';
-                add(b, el('span', 'mesh-map-swatch ' + (fresh ? 'is-fresh' : 'is-old')), el('span', 'mesh-map-item-name', n.name || n.short || 'Node'),
-                    el('span', 'muted sit-small', n.pos_at ? opts.ago(n.pos_at) : 'older record'));
+                add(b, el('span', 'mesh-map-swatch ' + posClass(n)), el('span', 'mesh-map-item-name', n.name || n.short || 'Node'),
+                    el('span', 'muted sit-small', n.pos_at ? opts.ago(n.pos_at) : 'stored list'));
                 b.addEventListener('click', function () { select(n, true); });
                 add(list, add(el('li'), b));
             });
-            var without = nodes.length - withPos.length;
+            var without = nodes.length - total;
             if (without > 0) add(list, el('li', 'muted sit-small mesh-map-without', without + ' node' + (without === 1 ? '' : 's') + ' without a reported position'));
-            if (!withPos.length) add(list, el('li', 'muted sit-small', 'No node has reported a position yet.'));
+            if (!total) add(list, el('li', 'muted sit-small', 'No node has reported a position yet.'));
+            else if (!withPos.length) add(list, el('li', 'muted sit-small', 'No position matches this search or filter.'));
         }
         function drawLegend() {
             clear(legend);
             var ul = add(legend, el('ul', 'mesh-legend'));
             add(ul, add(el('li'), el('span', 'mesh-map-swatch is-fresh'), el('span', null, 'Position heard in the last ' + Math.round(freshS / 3600) + ' h')));
-            add(ul, add(el('li'), el('span', 'mesh-map-swatch is-old'), el('span', null, 'Older position record')));
+            add(ul, add(el('li'), el('span', 'mesh-map-swatch is-old'), el('span', null, 'Older position heard by PirateBox')));
+            add(ul, add(el('li'), el('span', 'mesh-map-swatch is-stored'), el('span', null, 'From the radio\'s stored node list (when it was heard is unknown)')));
             add(ul, add(el('li'), el('span', 'mesh-map-swatch is-cluster'), el('span', null, 'Several nodes close together')));
             if (opts.home) add(ul, add(el('li'), el('span', 'mesh-map-swatch is-home'), el('span', null, 'PirateBox')));
             if (opts.tracks !== undefined) add(ul, add(el('li'), el('span', 'mesh-map-swatch is-track'), el('span', null, 'One node\'s own reported positions over time')));

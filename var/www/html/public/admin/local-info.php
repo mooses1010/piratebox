@@ -38,12 +38,37 @@ $parsePhones = static function (string $txt): array {
     }
     return $out;
 };
-$fieldsFromPost = static function () use ($parsePhones): array {
+/** Structured phone rows (2026-12-06): phone_label[], phone_number[], phone_type[]; blank rows are ignored. */
+$phonesFromRows = static function (): array {
+    $out = [];
+    $nums = is_array($_POST['phone_number'] ?? null) ? $_POST['phone_number'] : [];
+    foreach (array_slice($nums, 0, 12, true) as $i => $num) {
+        $num = trim((string) $num);
+        if ($num === '') continue;
+        $label = trim((string) ($_POST['phone_label'][$i] ?? '')) ?: 'Phone';
+        $type = (string) ($_POST['phone_type'][$i] ?? 'info');
+        $out[] = ['label' => $label, 'number' => $num, 'type' => in_array($type, ['emergency', 'non-emergency', '24h', 'info'], true) ? $type : 'info'];
+    }
+    return $out;
+};
+/** Radio fields for radio-category entries; null when the form had none. */
+$radioFromPost = static function (): ?array {
+    if (empty($_POST['has_radio'])) return null;
+    $r = [];
+    foreach (['listen_mhz', 'transmit_mhz', 'offset', 'tone', 'mode', 'callsign', 'service', 'nearest_city', 'transmitter', 'licence'] as $k) {
+        $v = trim((string) ($_POST['radio_' . $k] ?? ''));
+        if ($v !== '') $r[$k] = in_array($k, ['listen_mhz', 'transmit_mhz'], true) ? (float) $v : $v;
+    }
+    $r['receive_only'] = !empty($_POST['radio_receive_only']);
+    return $r;
+};
+$fieldsFromPost = static function () use ($parsePhones, $phonesFromRows, $radioFromPost): array {
     $f = [];
     foreach (['title', 'summary', 'details', 'address', 'area', 'hours', 'source', 'source_url', 'verified', 'status', 'confidence', 'email'] as $k) {
         $f[$k] = trim((string) ($_POST[$k] ?? ''));
     }
-    $f['phones'] = $parsePhones((string) ($_POST['phones'] ?? ''));
+    $f['phones'] = isset($_POST['phone_number']) ? $phonesFromRows() : $parsePhones((string) ($_POST['phones'] ?? ''));
+    $f['radio'] = $radioFromPost();
     $lat = trim((string) ($_POST['lat'] ?? '')); $lon = trim((string) ($_POST['lon'] ?? ''));
     if ($lat !== '' && $lon !== '') { $f['lat'] = $lat; $f['lon'] = $lon; } else { $f['lat'] = null; $f['lon'] = null; }
     $f['essential'] = !empty($_POST['essential']);
@@ -76,7 +101,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $id = $v['pack']['id'];
                 if (isset($packs[$id]) && $packs[$id]['origin'] === 'shipped') { $result = ['ok' => false, 'msg' => "Not imported - '$id' is a pack shipped with PirateBox. Give the imported pack a different id."]; break; }
                 $ok = piratebox_local_write_json($stateDir . '/imported/' . $id . '.json', $v['pack']);
-                $result = ['ok' => $ok, 'msg' => $ok ? 'Imported "' . $v['pack']['name'] . '" (' . count($v['pack']['entries']) . ' entries' . ($v['warnings'] ? ', ' . count($v['warnings']) . ' warnings: ' . implode('; ', array_slice($v['warnings'], 0, 5)) : '') . '). It is not active until you select it.' : 'Could not save the imported pack.'];
+                $byCat = array_count_values(array_column($v['pack']['entries'], 'category'));
+                $catNames = array_column($v['pack']['categories'], 'title', 'id');
+                $result = ['ok' => $ok, 'msg' => $ok ? 'Imported "' . $v['pack']['name'] . '" for ' . ($v['pack']['region_label'] ?? 'an unnamed region') . ': ' . count($v['pack']['entries']) . ' entries ('
+                    . implode(', ', array_map(static fn($c, $n) => ($catNames[$c] ?? $c) . ' ' . $n, array_keys($byCat), $byCat)) . ')'
+                    . ($v['warnings'] ? '. ' . count($v['warnings']) . ' warning' . (count($v['warnings']) === 1 ? '' : 's') . ': ' . implode('; ', array_slice($v['warnings'], 0, 8)) . (count($v['warnings']) > 8 ? '; ...' : '') : '. No warnings')
+                    . '. It is NOT active: review it, then choose "Make active" when you are ready.' : 'Could not save the imported pack.'];
                 $packs = piratebox_local_packs();
                 break;
             case 'delete_import':
@@ -110,6 +140,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     foreach (piratebox_local_load($activeId, null, false)['entries'] ?? [] as $e) if ($e['id'] === $eid) $current = $e;
                     if (!$current) { $result = ['ok' => false, 'msg' => 'Unknown entry.']; break; }
                     $merged = array_merge($current, array_filter($f, static fn($v) => $v !== null && $v !== ''));
+                    if ($f['radio'] !== null) {
+                        // keep shipped radio facts the form does not edit (sponsor, published code, power)
+                        $keep = array_intersect_key($current['radio'] ?? [], array_flip(['sponsor', 'arrl_code', 'power_w']));
+                        $merged['radio'] = $keep + $f['radio'];
+                    } elseif (isset($current['radio'])) {
+                        $merged['radio'] = $current['radio'];
+                    } else {
+                        unset($merged['radio']);
+                    }
                     foreach (['summary', 'details', 'address', 'area', 'hours', 'source', 'source_url', 'email'] as $k) if (($f[$k] ?? '') === '') unset($merged[$k]);
                     if ($f['lat'] === null) unset($merged['lat'], $merged['lon']);
                     if (!$f['phones']) unset($merged['phones']);
@@ -155,18 +194,48 @@ $deleted = array_keys(array_filter($edits['entries'], static fn($c) => !empty($c
 $editId = (string) ($_GET['edit'] ?? '');
 $editing = null;
 foreach ($pack['entries'] ?? [] as $e) if ($e['id'] === $editId) $editing = $e;
-$filter = (string) ($_GET['cat'] ?? '');
-$sort = (string) ($_GET['sort'] ?? 'category');
-$list = $pack['entries'] ?? [];
-if ($filter !== '') $list = array_values(array_filter($list, static fn($e) => $e['category'] === $filter));
-if ($sort === 'verified') usort($list, static fn($a, $b) => strcmp($a['verified'] ?? '0000', $b['verified'] ?? '0000'));
+// Entry browser (2026-12-06): search + filters + sort + pages, all GET so the
+// view is linkable and works without JavaScript.
 $staleBefore = date('Y-m-d', strtotime('-12 months'));
+$addedIds = array_column($edits['added'], 'id');
+$stateOf = static fn(array $e): string => in_array($e['id'], $addedIds, true) ? 'added' : (isset($edits['entries'][$e['id']]) ? 'edited' : 'shipped');
+$F = [
+    'q' => mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 80),
+    'cat' => (string) ($_GET['cat'] ?? ''),
+    'conf' => (string) ($_GET['conf'] ?? ''),
+    'age' => (string) ($_GET['age'] ?? ''),
+    'state' => (string) ($_GET['state'] ?? ''),
+    'sort' => (string) ($_GET['sort'] ?? 'category'),
+];
+$filter = $F['cat'];
+$list = array_values(array_filter($pack['entries'] ?? [], static function ($e) use ($F, $staleBefore, $stateOf) {
+    if ($F['cat'] !== '' && $e['category'] !== $F['cat']) return false;
+    if ($F['conf'] !== '' && ($e['confidence'] ?? '') !== $F['conf']) return false;
+    if ($F['age'] === 'stale' && ($e['verified'] ?? '0000') >= $staleBefore) return false;
+    if ($F['age'] === 'recent' && ($e['verified'] ?? '0000') < $staleBefore) return false;
+    if ($F['state'] !== '' && $stateOf($e) !== $F['state']) return false;
+    if ($F['q'] !== '') {
+        $blob = piratebox_local_search_blob($e) . ' ' . strtolower($e['id']);
+        foreach (preg_split('/\s+/', strtolower($F['q'])) as $w) if ($w !== '' && !str_contains($blob, $w)) return false;
+    }
+    return true;
+}));
+$catOrder = array_flip(array_column($pack['categories'] ?? [], 'id'));
+usort($list, match ($F['sort']) {
+    'verified' => static fn($a, $b) => strcmp($a['verified'] ?? '0000', $b['verified'] ?? '0000'),
+    'title' => static fn($a, $b) => strcasecmp($a['title'], $b['title']),
+    default => static fn($a, $b) => (($catOrder[$a['category']] ?? 99) <=> ($catOrder[$b['category']] ?? 99)) ?: strcasecmp($a['title'], $b['title']),
+});
+$perPage = 40;
+$total = count($list);
+$pages = max(1, (int) ceil($total / $perPage));
+$pageNo = min($pages, max(1, (int) ($_GET['page'] ?? 1)));
+$list = array_slice($list, ($pageNo - 1) * $perPage, $perPage);
+$qs = static fn(array $over) => '?' . http_build_query(array_filter($over + $F, static fn($v) => $v !== '' && $v !== 'category' && $v !== 1));
 $stale = array_filter($pack['entries'] ?? [], static fn($e) => ($e['verified'] ?? '0000') < $staleBefore);
 $cats = $pack['categories'] ?? [];
 $counts = array_count_values(array_column($pack['entries'] ?? [], 'category'));
-$phonesText = static function (array $e): string {
-    return implode("\n", array_map(static fn($p) => $p['label'] . ' | ' . $p['number'] . ' | ' . $p['type'], $e['phones'] ?? []));
-};
+$catTitles = array_column($cats, 'title', 'id');
 ?>
 <!DOCTYPE html>
 <html lang="en"<?php require_once __DIR__ . '/../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
@@ -201,18 +270,19 @@ $phonesText = static function (array $e): string {
                         <td><?= $h($p['origin']) ?></td><td><?= (int) $p['entries'] ?></td><td><?= $h($p['verified']) ?></td>
                         <td>
                             <?php if ($p['id'] === $activeId): ?><strong>Active</strong><?php else: ?>
-                                <form method="post" class="inline-form"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="activate"><input type="hidden" name="pack" value="<?= $h($p['id']) ?>"><button type="submit"<?= $canWrite ? '' : ' disabled' ?>>Make active</button></form>
-                                <?php if ($p['origin'] === 'imported'): ?><form method="post" class="inline-form"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="delete_import"><input type="hidden" name="pack" value="<?= $h($p['id']) ?>"><button type="submit"<?= $canWrite ? '' : ' disabled' ?>>Remove</button></form><?php endif; ?>
+                                <form method="post" class="inline-form"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="activate"><input type="hidden" name="pack" value="<?= $h($p['id']) ?>"><button type="submit" data-confirm="Make this the active region? Visitors will see its information immediately."<?= $canWrite ? '' : ' disabled' ?>>Make active</button></form>
+                                <?php if ($p['origin'] === 'imported'): ?><form method="post" class="inline-form"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="delete_import"><input type="hidden" name="pack" value="<?= $h($p['id']) ?>"><button type="submit" class="button-danger" data-confirm="Remove this imported pack from PirateBox? Edits made to it are kept but unused."<?= $canWrite ? '' : ' disabled' ?>>Remove</button></form><?php endif; ?>
                             <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
             </table>
-            <h3>Import a pack</h3>
+            <details class="li-import"><summary><h3>Import a pack</h3></summary>
             <p class="sit-small">A JSON file in the <code>piratebox-local-pack</code> v2 format (the same format as the export below). It is validated: unknown fields are dropped, links must be http(s) or site-relative, phone numbers must look like phone numbers. Imported packs are not activated automatically.</p>
-            <form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="import">
+            <form method="post" enctype="multipart/form-data" class="pb-form-plain li-import-form"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="import">
                 <input type="file" name="packfile" accept="application/json,.json" required> <button type="submit"<?= $canWrite ? '' : ' disabled' ?>>Validate and import</button></form>
+            </details>
             <h3>Export</h3>
             <p class="sit-small"><a href="/utility/local/export.php?sheet=all&amp;format=json">Active pack with your edits (JSON)</a> &middot; <a href="/utility/local/export.php?sheet=all&amp;format=csv">All entries (CSV)</a> &middot; edits only: <code><?= $h('data/utility/local/state/edits/' . ($activeId ?? '') . '.json') ?></code></p>
         </section>
@@ -222,34 +292,53 @@ $phonesText = static function (array $e): string {
             <div class="sit-card-head"><h2>Active: <?= $h($pack['name']) ?></h2></div>
             <p><?= count($pack['entries']) ?> entries &middot; <?= count($edits['entries']) - count($deleted) ?> edited &middot; <?= count($edits['added']) ?> added &middot; <?= count($deleted) ?> hidden &middot;
                 <?= count($stale) ?> not verified in the last 12 months (before <?= $h($staleBefore) ?>).</p>
-            <p class="sit-small">
-                <a href="/admin/local-info.php">All</a>
-                <?php foreach ($cats as $c): ?> &middot; <a href="?cat=<?= $h($c['id']) ?>"><?= $h($c['title']) ?> (<?= (int) ($counts[$c['id']] ?? 0) ?>)</a><?php endforeach; ?>
-                &middot; <a href="?sort=verified<?= $filter ? '&amp;cat=' . $h($filter) : '' ?>">Oldest verification first</a>
-            </p>
-            <?php if ($deleted): ?><p class="sit-small">Hidden entries: <?php foreach ($deleted as $d): ?><form method="post" class="inline-form"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="revert_entry"><input type="hidden" name="entry" value="<?= $h($d) ?>"><button type="submit"<?= $canWrite ? '' : ' disabled' ?>>Restore <?= $h($d) ?></button></form> <?php endforeach; ?></p><?php endif; ?>
-            <div class="li-table-wrap">
+            <form method="get" class="li-filter-form pb-toolbar" role="search" aria-label="Find entries">
+                <input type="search" name="q" value="<?= $h($F['q']) ?>" placeholder="Search name, number, town, frequency, id" aria-label="Search entries">
+                <label>Category <select name="cat"><option value="">All</option><?php foreach ($cats as $c): ?><option value="<?= $h($c['id']) ?>"<?= $F['cat'] === $c['id'] ? ' selected' : '' ?>><?= $h($c['title']) ?> (<?= (int) ($counts[$c['id']] ?? 0) ?>)</option><?php endforeach; ?></select></label>
+                <label>Confidence <select name="conf"><option value="">Any</option><?php foreach (PIRATEBOX_LOCAL_CONFIDENCE as $c): ?><option<?= $F['conf'] === $c ? ' selected' : '' ?>><?= $h($c) ?></option><?php endforeach; ?></select></label>
+                <label>Verified <select name="age"><option value="">Any time</option><option value="stale"<?= $F['age'] === 'stale' ? ' selected' : '' ?>>Over 12 months ago</option><option value="recent"<?= $F['age'] === 'recent' ? ' selected' : '' ?>>Within 12 months</option></select></label>
+                <label>State <select name="state"><option value="">All</option><?php foreach (['shipped' => 'As shipped', 'edited' => 'Edited here', 'added' => 'Added here'] as $k => $l): ?><option value="<?= $k ?>"<?= $F['state'] === $k ? ' selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></label>
+                <label>Sort <select name="sort"><?php foreach (['category' => 'Category', 'title' => 'Name', 'verified' => 'Oldest verification first'] as $k => $l): ?><option value="<?= $k ?>"<?= $F['sort'] === $k ? ' selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></label>
+                <button type="submit">Apply</button> <a href="/admin/local-info.php">Clear</a>
+            </form>
+            <p class="sit-small" aria-live="polite"><?= $total ?> matching <?= $total === 1 ? 'entry' : 'entries' ?><?= $pages > 1 ? ' &middot; page ' . $pageNo . ' of ' . $pages : '' ?></p>
+            <?php if ($deleted): ?>
+                <details class="li-hidden-list"><summary>Hidden entries (<?= count($deleted) ?>) - not shown to visitors</summary>
+                    <ul><?php foreach ($deleted as $d): ?><li><code><?= $h($d) ?></code> <form method="post" class="inline-form"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="revert_entry"><input type="hidden" name="entry" value="<?= $h($d) ?>"><button type="submit"<?= $canWrite ? '' : ' disabled' ?>>Restore</button></form></li><?php endforeach; ?></ul>
+                </details>
+            <?php endif; ?>
+            <div class="li-table-wrap li-admin-table">
                 <table class="li-table">
-                    <thead><tr><th>Entry</th><th>Category</th><th>Verified</th><th>Confidence</th><th>Source</th><th></th></tr></thead>
+                    <thead><tr><th scope="col">Entry</th><th scope="col">State</th><th scope="col">Category</th><th scope="col">Verified</th><th scope="col">Confidence</th><th scope="col">Source</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
                     <tbody>
-                    <?php foreach ($list as $e): ?>
-                        <tr>
-                            <td><?= $h($e['title']) ?><?= !empty($e['local_edit']) ? ' <span class="li-badge li-badge-edit">edited</span>' : '' ?></td>
-                            <td><?= $h($e['category']) ?></td>
-                            <td<?= ($e['verified'] ?? '0000') < $staleBefore ? ' class="status-bad"' : '' ?>><?= $h($e['verified'] ?? '-') ?></td>
-                            <td><?= $h($e['confidence'] ?? '') ?></td>
-                            <td class="sit-small"><?= !empty($e['source_url']) && str_starts_with($e['source_url'], 'http') ? '<a href="' . $h($e['source_url']) . '" rel="noopener noreferrer">' . $h(mb_strimwidth($e['source'] ?? $e['source_url'], 0, 40, '...')) . '</a>' : $h(mb_strimwidth($e['source'] ?? '', 0, 40, '...')) ?></td>
-                            <td><a href="?edit=<?= $h(rawurlencode($e['id'])) ?>#edit">Edit</a></td>
+                    <?php foreach ($list as $e): $stt = $stateOf($e); ?>
+                        <tr<?= $editId === $e['id'] ? ' class="is-current"' : '' ?>>
+                            <td><strong><?= $h($e['title']) ?></strong><br><span class="muted sit-small"><?= $h($e['id']) ?></span></td>
+                            <td><span class="li-state li-state-<?= $stt ?>"><?= ['shipped' => 'shipped', 'edited' => 'edited', 'added' => 'added'][$stt] ?></span></td>
+                            <td><?= $h($catTitles[$e['category']] ?? $e['category']) ?></td>
+                            <td<?= ($e['verified'] ?? '0000') < $staleBefore ? ' class="status-bad" title="Not verified in the last 12 months"' : '' ?>><?= $h($e['verified'] ?? '-') ?></td>
+                            <td><span class="li-conf li-conf-<?= $h($e['confidence'] ?? '') ?>"><?= $h($e['confidence'] ?? '') ?></span></td>
+                            <td class="sit-small"><?= !empty($e['source_url']) && str_starts_with($e['source_url'], 'http') ? '<a href="' . $h($e['source_url']) . '" rel="noopener noreferrer">' . $h(mb_strimwidth($e['source'] ?? $e['source_url'], 0, 48, '...')) . '</a>' : $h(mb_strimwidth($e['source'] ?? '', 0, 48, '...')) ?></td>
+                            <td><a class="button-link li-edit-link" href="<?= $h($qs(['edit' => $e['id'], 'page' => $pageNo])) ?>#edit">Edit</a></td>
                         </tr>
                     <?php endforeach; ?>
+                    <?php if (!$list): ?><tr><td colspan="7" class="pb-empty">No entry matches these filters.</td></tr><?php endif; ?>
                     </tbody>
                 </table>
             </div>
+            <?php if ($pages > 1): ?>
+                <nav class="li-pages" aria-label="Pages">
+                    <?php if ($pageNo > 1): ?><a href="<?= $h($qs(['page' => $pageNo - 1])) ?>">&larr; Previous</a><?php endif; ?>
+                    <?php for ($i = 1; $i <= $pages; $i++): ?><a href="<?= $h($qs(['page' => $i])) ?>"<?= $i === $pageNo ? ' aria-current="page"' : '' ?>><?= $i ?></a><?php endfor; ?>
+                    <?php if ($pageNo < $pages): ?><a href="<?= $h($qs(['page' => $pageNo + 1])) ?>">Next &rarr;</a><?php endif; ?>
+                </nav>
+            <?php endif; ?>
         </section>
 
         <?php $formEntry = $editing ?? ['category' => $filter ?: ($cats[0]['id'] ?? ''), 'status' => 'static', 'confidence' => 'medium', 'verified' => date('Y-m-d')]; ?>
         <section class="sit-card" id="edit">
-            <div class="sit-card-head"><h2><?= $editing ? 'Edit: ' . $h($editing['title']) : 'Add an entry' ?></h2></div>
+            <details class="li-edit-details"<?= $editing || ($result && !$result['ok'] && in_array($_POST['action'] ?? '', ['add_entry', 'save_entry'], true)) ? ' open' : '' ?>>
+            <summary><h2><?= $editing ? 'Edit: ' . $h($editing['title']) : 'Add a new entry' ?></h2></summary>
             <form method="post" class="li-edit-form">
                 <input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>">
                 <input type="hidden" name="action" value="<?= $editing ? 'save_entry' : 'add_entry' ?>">
@@ -257,8 +346,44 @@ $phonesText = static function (array $e): string {
                 <?php else: ?><label>Category <select name="category"><?php foreach ($cats as $c): ?><option value="<?= $h($c['id']) ?>"<?= $c['id'] === $formEntry['category'] ? ' selected' : '' ?>><?= $h($c['title']) ?></option><?php endforeach; ?></select></label><?php endif; ?>
                 <label>Title <input type="text" name="title" maxlength="200" required value="<?= $h($formEntry['title'] ?? '') ?>"></label>
                 <label>Summary <textarea name="summary" rows="2" maxlength="600"><?= $h($formEntry['summary'] ?? '') ?></textarea></label>
-                <label>Phones <span class="muted sit-small">one per line: <code>Label | number | type</code> (type: emergency, non-emergency, 24h, info)</span>
-                    <textarea name="phones" rows="3"><?= $h($phonesText($formEntry)) ?></textarea></label>
+                <fieldset class="li-phones-edit">
+                    <legend>Telephone numbers</legend>
+                    <p class="muted sit-small"><strong>Emergency</strong>: call-now lines (911, gas leak, crisis). <strong>24/7</strong>: answered around the clock but not for emergencies. <strong>Non-emergency</strong>: police/fire non-emergency dispatch. <strong>Information</strong>: offices and help lines. Leave a row's number empty to remove it.</p>
+                    <?php $phRows = $formEntry['phones'] ?? []; $phRows[] = ['label' => '', 'number' => '', 'type' => 'info']; if (count($phRows) < 2) $phRows[] = ['label' => '', 'number' => '', 'type' => 'info']; ?>
+                    <div class="li-phone-rows">
+                    <?php foreach ($phRows as $pr): ?>
+                        <div class="li-phone-row">
+                            <label>Label <input type="text" name="phone_label[]" maxlength="80" value="<?= $h($pr['label']) ?>" placeholder="e.g. Report an outage"></label>
+                            <label>Number <input type="tel" name="phone_number[]" maxlength="40" value="<?= $h($pr['number']) ?>" placeholder="503-555-0100"></label>
+                            <label>Type <select name="phone_type[]"><?php foreach (['emergency' => 'Emergency', '24h' => '24/7', 'non-emergency' => 'Non-emergency', 'info' => 'Information'] as $tk => $tl): ?><option value="<?= $tk ?>"<?= ($pr['type'] ?? 'info') === $tk ? ' selected' : '' ?>><?= $tl ?></option><?php endforeach; ?></select></label>
+                            <button type="button" class="li-phone-remove" hidden aria-label="Remove this number">Remove</button>
+                        </div>
+                    <?php endforeach; ?>
+                    </div>
+                    <button type="button" class="li-phone-add" hidden>Add another number</button>
+                </fieldset>
+                <?php if (($formEntry['category'] ?? '') === 'radio' || isset($formEntry['radio'])): $rd = $formEntry['radio'] ?? []; ?>
+                <fieldset class="li-radio-edit">
+                    <legend>Radio</legend>
+                    <input type="hidden" name="has_radio" value="1">
+                    <div class="li-edit-row">
+                        <label>Listen MHz <input type="number" step="0.0001" min="0" name="radio_listen_mhz" value="<?= $h($rd['listen_mhz'] ?? '') ?>"></label>
+                        <label>Transmit MHz <input type="number" step="0.0001" min="0" name="radio_transmit_mhz" value="<?= $h($rd['transmit_mhz'] ?? '') ?>"></label>
+                        <label>Offset <input type="text" name="radio_offset" maxlength="20" value="<?= $h($rd['offset'] ?? '') ?>" placeholder="+0.6"></label>
+                        <label>Tone <input type="text" name="radio_tone" maxlength="80" value="<?= $h($rd['tone'] ?? '') ?>" placeholder="leave empty if not published"></label>
+                    </div>
+                    <div class="li-edit-row">
+                        <label>Mode <input type="text" name="radio_mode" maxlength="40" value="<?= $h($rd['mode'] ?? '') ?>" placeholder="FM, D-STAR, ..."></label>
+                        <label>Callsign <input type="text" name="radio_callsign" maxlength="20" value="<?= $h($rd['callsign'] ?? '') ?>"></label>
+                        <label>Service <input type="text" name="radio_service" maxlength="60" value="<?= $h($rd['service'] ?? '') ?>" placeholder="Amateur, GMRS, NOAA"></label>
+                        <label>Nearest town <input type="text" name="radio_nearest_city" maxlength="80" value="<?= $h($rd['nearest_city'] ?? '') ?>"></label>
+                    </div>
+                    <label>Transmitter location <input type="text" name="radio_transmitter" maxlength="120" value="<?= $h($rd['transmitter'] ?? '') ?>"></label>
+                    <label>Licence note <input type="text" name="radio_licence" maxlength="160" value="<?= $h($rd['licence'] ?? '') ?>"></label>
+                    <label class="li-check"><input type="checkbox" name="radio_receive_only" value="1"<?= !empty($rd['receive_only']) ? ' checked' : '' ?>> Receive only (no transmit frequency)</label>
+                    <p class="muted sit-small">Only enter what a source publishes. An empty tone is shown to visitors as "not listed", never as "no tone".</p>
+                </fieldset>
+                <?php endif; ?>
                 <label>Address <input type="text" name="address" maxlength="300" value="<?= $h($formEntry['address'] ?? '') ?>"></label>
                 <div class="li-edit-row"><label>Latitude <input type="text" name="lat" inputmode="decimal" value="<?= $h($formEntry['lat'] ?? '') ?>"></label>
                     <label>Longitude <input type="text" name="lon" inputmode="decimal" value="<?= $h($formEntry['lon'] ?? '') ?>"></label></div>
@@ -276,12 +401,13 @@ $phonesText = static function (array $e): string {
                 <label>Source <input type="text" name="source" maxlength="300" value="<?= $h($formEntry['source'] ?? '') ?>"></label>
                 <label>Source URL <input type="url" name="source_url" maxlength="500" value="<?= $h($formEntry['source_url'] ?? '') ?>"></label>
                 <p><button type="submit"<?= $canWrite ? '' : ' disabled' ?>><?= $editing ? 'Save changes' : 'Add entry' ?></button>
-                    <?php if ($editing): ?><a href="/admin/local-info.php">Cancel</a><?php endif; ?></p>
+                    <?php if ($editing): ?><a href="<?= $h($qs([])) ?>">Cancel</a><?php endif; ?></p>
             </form>
+            </details>
             <?php if ($editing): ?>
                 <form method="post" class="inline-form"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="entry" value="<?= $h($editing['id']) ?>">
-                    <?php if (!empty($editing['local_edit']) && isset($edits['entries'][$editing['id']])): ?><button type="submit" name="action" value="revert_entry"<?= $canWrite ? '' : ' disabled' ?>>Revert to shipped version</button><?php endif; ?>
-                    <button type="submit" name="action" value="delete_entry"<?= $canWrite ? '' : ' disabled' ?>>Hide this entry</button></form>
+                    <?php if (!empty($editing['local_edit']) && isset($edits['entries'][$editing['id']])): ?><button type="submit" name="action" value="revert_entry" data-confirm="Discard your edits to this entry and restore the shipped version?"<?= $canWrite ? '' : ' disabled' ?>>Revert to shipped version</button><?php endif; ?>
+                    <button type="submit" name="action" value="delete_entry" class="button-danger" data-confirm="Hide this entry from visitors? You can restore it later from the Hidden entries list."<?= $canWrite ? '' : ' disabled' ?>>Hide this entry</button></form>
                 <p class="muted sit-small">Radio details, guides and tags are kept as shipped; edit them through an exported and re-imported pack.</p>
             <?php endif; ?>
         </section>

@@ -1247,7 +1247,7 @@
         if (st.total_client_encounters !== undefined) add(stats, stat('Visitors welcomed', String(st.total_client_encounters)));
         if (st.boots_observed !== undefined) add(stats, stat('Voyages', String(st.boots_observed), 'power-ups'));
         if (st.rare_events_witnessed !== undefined) add(stats, stat('Rare sightings', String(st.rare_events_witnessed)));
-        if (data.fieldsync.sessions) add(stats, stat('Word from shore', String(data.fieldsync.sessions_complete || 0), 'complete syncs'));
+        if (data.fieldsync.sessions) add(stats, stat('Word from shore', String(data.fieldsync.supply_runs || 0), 'full syncs'));
         add(s, head, add(el('div', 'ld-cap-grid'), ach, log), stats);
         return s;
     };
@@ -1296,7 +1296,7 @@
                 var dn = sc.next_due_at - now();
                 bits.push(updating ? 'refreshing now' : dn <= 60 ? 'next check within a minute' : 'next in ' + dur(dn));
             }
-            if (online && sc.online_since) bits.push('online ' + dur(now() - sc.online_since) + (sc.sessions_this_connection ? ' · ' + sc.sessions_this_connection + ' updates, ' + Math.round((sc.bytes_this_connection || 0) / 1024) + ' KB' : ''));
+            if (online && sc.online_since) bits.push('online ' + dur(now() - sc.online_since) + (sc.sessions_this_connection || sc.routine_this_connection ? ' · ' + (sc.sessions_this_connection || 0) + ' full sync' + (sc.sessions_this_connection === 1 ? '' : 's') + ', ' + (sc.routine_this_connection || 0) + ' routine checks, ' + Math.round((sc.bytes_this_connection || 0) / 1024) + ' KB' : ''));
             if (sc.retries_pending) bits.push(sc.retries_pending + ' retrying');
             add(s, el('p', 'ld-fs-sched', bits.join('  ·  ')));
         }
@@ -1313,7 +1313,7 @@
             add(el('span', 'ld-fresh ld-fresh-fresh'), document.createTextNode('Fresh: within its normal refresh')),
             add(el('span', 'ld-fresh ld-fresh-cached'), document.createTextNode('Cached: older, still useful')),
             add(el('span', 'ld-fresh ld-fresh-stale'), document.createTextNode('Stale: over a day old'))));
-        add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', (f.sessions_complete || 0) + ' complete sync sessions' + (f.offline_since ? ' · offline since ' + fmtTime(f.offline_since, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '') + ' · Offline first. Internet enhanced. Never internet dependent.')));
+        add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', (f.supply_runs || 0) + ' full syncs' + (f.offline_since ? ' · offline since ' + fmtTime(f.offline_since, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '') + ' · Offline first. Internet enhanced. Never internet dependent.')));
         return s;
     };
 

@@ -24,7 +24,7 @@ if ($fetch === 'basemap') {
     // Static Natural Earth geometry (tools/build_display_basemap.py). Sent
     // compressed and cached by the browser for a day, so a display fetches
     // it about once per day rather than on every page load.
-    $f = __DIR__ . '/basemap.json';
+    $f = __DIR__ . '/../assets/basemap.json';
     $etag = '"bm-' . (@filemtime($f) ?: 0) . '"';
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: public, max-age=86400');
