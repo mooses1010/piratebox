@@ -656,7 +656,9 @@
             var snrs = feed.nodes.filter(function (n) { return nAge(n) < 3600 && has(n.snr); }).map(function (n) { return n.snr; }).sort(function (x, y) { return x - y; });
             if (snrs.length) add(grid, metric('Signal · last hour', snrs[Math.floor(snrs.length / 2)] + ' dB', 'median SNR of ' + snrs.length + ' nodes · best ' + snrs[snrs.length - 1] + ' dB'));
         }
-        if (!grid.firstChild) add(grid, add(card('Telemetry', null, 'mesh-span-3'), none(a.heard_15m === undefined ? 'The operator keeps radio telemetry private.' : 'No telemetry received yet.')));
+        if (!grid.firstChild) add(grid, add(card('Telemetry', null, 'mesh-span-3'), none(a.heard_15m === undefined ? 'The operator keeps radio telemetry private.'
+            : feed.state !== 'connected' ? 'No radio connected, so there is no live telemetry. Stored history, where there is any, is below.'
+            : 'No telemetry received yet.')));
         if (a.history && a.history.length) {
             var ch = put(grid, card('Radio airtime over time', null, 'mesh-span-3'));
             add(ch.firstChild, rangeControl('telemetry', function () { RENDER.telemetry(); }));
