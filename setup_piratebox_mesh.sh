@@ -12,7 +12,9 @@
 #   4. www-data joins group `piratebox-mesh` so the operator page can read
 #      /run/piratebox-mesh/private.json (0640); PHP-FPM open_basedir gains
 #      /run/piratebox-mesh; PHP-FPM restarted (group change needs a restart).
-#   5. piratebox-mesh.service enabled and started.
+#   5. usbserial + cdc_acm loaded at boot (/etc/modules-load.d), so the
+#      unit's DeviceAllow=char-ttyUSB/char-ttyACM resolve at start.
+#   6. piratebox-mesh.service enabled and (re)started.
 #
 # Does NOT: open, probe or configure any radio (nothing is opened until an
 # operator selects one on /admin/mesh.php), install packages (pyserial is
@@ -55,6 +57,12 @@ if ! grep -q '^open_basedir.*/run/piratebox-mesh' "$PHP_INI"; then
     echo "  open_basedir += /run/piratebox-mesh"
 fi
 systemctl restart "php$PHP_VER-fpm"
+
+echo "== Serial driver cores (load before the sandboxed service starts) =="
+install -m 0644 -o root -g root "$REPO_DIR/etc/modules-load.d/piratebox-mesh.conf" /etc/modules-load.d/
+modprobe usbserial
+modprobe cdc_acm
+grep -E ' tty(USB|ACM)$' /proc/devices
 
 echo "== Service =="
 install -m 0644 -o root -g root "$REPO_DIR/etc/systemd/system/piratebox-mesh.service" /etc/systemd/system/
