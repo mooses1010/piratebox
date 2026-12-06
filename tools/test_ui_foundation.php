@@ -94,6 +94,107 @@ $sj = (string) file_get_contents("$WEB/public/assets/scripts.js");
 ui_ok('in-page tile links open their topic (hashchange)', str_contains($sj, "window.addEventListener('hashchange', openHashedEntry)"));
 ui_ok('destructive actions confirm via data-confirm', str_contains($sj, 'dataset.confirm') && str_contains($sj, 'window.confirm(msg)'));
 
+// ================================================================ correction pass (2026-12-06 b)
+// The first pass passed every check above while Live Display was blank and
+// Mesh was broken. These test the contracts that actually failed.
+
+// ---- 1. No global [hidden] override (it blanked Live Display).
+$topLevel = [];
+{
+    $depth = 0; $buf = '';
+    foreach (str_split($cssNoComments) as $ch) {
+        if ($ch === '{') { if ($depth === 0) $topLevel[] = trim($buf); $depth++; $buf = ''; }
+        elseif ($ch === '}') { $depth--; $buf = ''; }
+        elseif ($depth === 0) $buf .= $ch;
+    }
+}
+ui_ok('no unscoped top-level [hidden] rule in styles.css', !array_filter($topLevel, static fn($sel) => preg_match('/(^|,)\s*\[hidden\]\s*(,|$)/', $sel)));
+
+// ---- 2. Live Display layout contract: the stage must own the 1fr row whatever
+//         its siblings do. Children are matched from index.php; rows/areas from display.css.
+$ldCss = (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents("$WEB/public/display/display.css"));
+$ldHtml = (string) file_get_contents("$WEB/public/display/index.php");
+preg_match('/\.ld-app\s*\{([^}]*)\}/', $ldCss, $m);
+$appRule = $m[1] ?? '';
+preg_match('/grid-template-rows:\s*([^;]+);/', $appRule, $rm);
+preg_match('/grid-template-areas:\s*([^;]+);/', $appRule, $am);
+$rows = preg_split('/\s+/', trim($rm[1] ?? ''));
+preg_match_all('/"([^"]+)"/', $am[1] ?? '', $areas);
+$areas = $areas[1];
+ui_ok('Live Display grid declares named areas, one per row', $areas && count($areas) === count($rows));
+$stageRow = array_search('stage', $areas, true);
+ui_ok('Live Display stage area is the 1fr row', $stageRow !== false && ($rows[$stageRow] ?? '') === '1fr');
+// direct children of .ld-app (lines indented exactly 8 spaces inside the app container)
+preg_match('/<div[^>]*class="ld-app"[^>]*>(.*)<\/div>\s*<script/s', $ldHtml, $appM);
+preg_match_all('/^ {8}<(header|div|main|nav|section|footer)\b[^>]*class="([^"]+)"([^>]*)>/m', $appM[1] ?? '', $kids, PREG_SET_ORDER);
+ui_ok('found the Live Display app children', count($kids) >= 4);
+foreach ($kids as $k) {
+    $cls = explode(' ', $k[2])[0];
+    $fixed = (bool) preg_match('/\.' . preg_quote($cls, '/') . '\s*\{[^}]*position:\s*(fixed|absolute)/', $ldCss);
+    if ($fixed) continue;   // out of flow: does not take a grid row
+    $hasArea = (bool) preg_match('/\.' . preg_quote($cls, '/') . '\s*\{[^}]*grid-area:\s*([a-z]+)/', $ldCss, $ga);
+    ui_ok("Live Display child .$cls has a named grid-area", $hasArea && in_array($ga[1] ?? '', $areas, true));
+    if (str_contains($k[3], 'hidden')) ui_ok("hidden-by-default child .$cls cannot shift other rows", $hasArea);
+}
+ui_ok('stage children are absolutely positioned (so the stage row must have height)', (bool) preg_match('/\.ld-screen\s*\{[^}]*position:\s*absolute;\s*inset:\s*0/s', $ldCss));
+ui_ok('stage is the positioning context', (bool) preg_match('/\.ld-stage\s*\{[^}]*position:\s*relative/', $ldCss));
+$ldJs = (string) file_get_contents("$WEB/public/display/display.js");
+ui_ok('screens are mounted into #ld-stage', str_contains($ldJs, "var stage = \$('ld-stage');") && str_contains($ldHtml, 'id="ld-stage"'));
+foreach (['ld-enter', 'ld-leave'] as $c) ui_ok("transition class .$c is used by JS and styled by CSS", str_contains($ldJs, "'$c'") && str_contains($ldCss, ".ld-screen.$c"));
+ui_ok('a leaving screen is hidden only while leaving', (bool) preg_match('/\.ld-screen\.ld-leave\s*\{[^}]*opacity:\s*0/', $ldCss) && !preg_match('/\.ld-screen\s*\{[^}]*(visibility:\s*hidden|display:\s*none|opacity:\s*0)/', $ldCss));
+preg_match_all('/\bR\.([a-z]+)\s*=\s*function/', $ldJs, $scr);
+$screens = array_unique($scr[1]);
+ui_ok('Live Display defines all 13 screens', count($screens) >= 13);
+foreach ($screens as $sn) {
+    preg_match('/\bR\.' . $sn . '\s*=\s*function\s*\([^)]*\)\s*\{(.*?)\n    \};/s', $ldJs, $body);
+    ui_ok("Live Display screen '$sn' builds on screenShell and returns it", isset($body[1]) && str_contains($body[1], 'screenShell(') && preg_match('/return\s+[a-z]+;\s*$/', trim($body[1])) === 1);
+}
+ui_ok('Live Display controls are not restyled by the site input rules', str_contains($css, ':where(body:not(.ld)) select'));
+
+// ---- 3. DOM-builder contract (the Mesh layout bug). add(parent, ...) returns
+//         the PARENT; put(parent, child) returns the CHILD. Assigning add() with
+//         an existing container as first argument keeps a handle to the wrong node,
+//         and everything "inside the card" lands beside it.
+foreach (['public/assets/mesh.js', 'public/assets/mesh-map.js', 'public/display/display.js'] as $f) {
+    $src = (string) file_get_contents("$WEB/$f");
+    preg_match_all('/=\s*add\(\s*([A-Za-z_$][\w$]*)\s*([(,])/', $src, $mm, PREG_SET_ORDER);
+    $bad = [];
+    foreach ($mm as $x) {
+        // a call that creates a NEW node is fine (el(, link(, add(, svgEl(, screenShell(, card(); a bare variable or clear() is not
+        if ($x[2] === ',' || $x[1] === 'clear') $bad[] = $x[0];
+    }
+    ui_ok("$f never keeps add()'s parent as if it were the new child", !$bad);
+    if ($bad) echo "  offending in $f: " . implode(' | ', array_slice($bad, 0, 5)) . "\n";
+}
+$mjs = (string) file_get_contents("$WEB/public/assets/mesh.js");
+ui_ok('mesh.js defines put() returning the child', str_contains($mjs, 'function put(p, c) { p.appendChild(c); return c; }'));
+ui_ok('overview content goes INTO its cards and rows', str_contains($mjs, "var hero = put(top, card(") && str_contains($mjs, "var mx = put(s, el('div', 'mesh-metrics'))") && str_contains($mjs, "var conv = put(low, card("));
+ui_ok('mesh tabs never show a vertical scrollbar', str_contains($css, '.mesh-tabs { overflow-y: hidden; }'));
+ui_ok('visitor map init failure is reported, not blank', str_contains($mjs, 'The map could not be drawn on this device'));
+ui_ok('admin map init failure is reported, not blank', str_contains($mapAdmin, "} catch (e) {") && str_contains($mapAdmin, 'The map could not be drawn'));
+// Every class the overview creates has a CSS rule (catches renamed/missing styles).
+preg_match('/RENDER\.overview = function \(\) \{(.*?)\n    \};/s', $mjs, $ov);
+preg_match_all("/el\\('[a-z]+', '([a-z0-9 -]+)'/", $ov[1] ?? '', $ovc);
+foreach (array_unique(array_merge(...array_map(static fn($c) => explode(' ', $c), $ovc[1] ?: [[]]))) as $c) {
+    if ($c === '') continue;
+    ui_ok("overview class .$c is styled", str_contains($css, ".$c"));
+}
+$appPhp = (string) file_get_contents("$WEB/includes/mesh_app.php");
+ui_ok('visitor page and admin preview share one renderer', str_contains((string) file_get_contents("$WEB/public/mesh/index.php"), 'piratebox_mesh_app_render(') && str_contains((string) file_get_contents("$WEB/public/admin/mesh-preview.php"), 'piratebox_mesh_app_render(') && substr_count($appPhp, 'src="/assets/mesh.js"') === 1);
+
+// ---- 4. Page corrections.
+ui_ok('local quick contacts: urgency per number, not per card', !str_contains($css, '.li-tier-1 .li-dial-num') && str_contains($css, '.li-dial-btn.li-phone-emergency .li-dial-num'));
+$li = ui_render("$WEB/public/utility/local/index.php");
+if (preg_match('/NW Natural.*?<\/li>/s', $li, $nw)) {
+    ui_ok('NW Natural customer service is not styled as an emergency number', substr_count($nw[0], 'li-phone-emergency') === 1 && str_contains($nw[0], 'li-phone-info'));
+}
+ui_ok('quick-contact cards do not stretch to the tallest neighbour', (bool) preg_match('/\.li-dial-grid \{[^}]*align-items: start;/', $css));
+ui_ok('category chips wrap (no desktop scrollbar)', str_contains($css, '.li-toolbar #liChips { flex-wrap: wrap;') && !preg_match('/#liChips \{[^}]*overflow-x: auto/', $css));
+ui_ok('category tile names can shrink and wrap so counts stay inside', str_contains($css, 'grid-template-columns: auto minmax(0, 1fr) auto;') && str_contains($css, '.li-cat-name { font-weight: 600; line-height: 1.2; overflow-wrap: anywhere;'));
+ui_ok('static directory is not described as current by the FieldSync status', str_contains($li, 'nothing here can tell you whether a place or service is open'));
+ui_ok('emergency local lines are separate chips with number and purpose', str_contains($em = ui_render("$WEB/public/utility/emergency/index.php"), '<ul class="em-now-local"') && substr_count($em, 'class="em-num"') >= 1 && substr_count($em, 'class="em-num"') === substr_count($em, 'class="em-what"'));
+ui_ok('Situation Room cards size to content', (bool) preg_match('/\.sit-grid \{ align-items: start; \}/', $css));
+
 if ($fail) {
     foreach ($fail as $f) echo "FAIL: $f\n";
     echo count($fail) . " failed, $pass passed\n";

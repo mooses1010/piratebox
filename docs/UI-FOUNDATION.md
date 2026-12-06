@@ -24,7 +24,7 @@ verified; the operator reviews screenshots after deployment.
 | Snow and petals over text, charts and maps | Christmas, Sakura and Night Sakura painted `body::after` at `z-index: 50`. | Moved to `z-index: -1`, so they fall behind content surfaces. Content surfaces are opaque. The Wired CRT scanlines remain a deliberate faint overlay. |
 | Scenery covering the end of pages | Fixed bottom scenery with only per-page padding hacks. | Each theme declares `--scenery-h`; `body` pads by it. The per-page hacks are removed. Live Display (`body.ld`) and the fixed-height chat page opt out. |
 | Default-theme mesh cards look like loose text | `.mesh-card` had no border outside the specialty themes. | Border and radius in every theme. |
-| Mesh overview metrics "stacked" | Not reproducible from the CSS alone. The grid rules were correct. The likely explanation is the HTTPS preview running without `mesh.js` (see the map row above). | The overview is now three self-contained rows: a status + channels row, an auto-fit metric strip, and a conversation + activity row. A missing metric no longer leaves holes or stretches a card. |
+| Mesh overview metrics "stacked" | **Wrong first-pass diagnosis**; see §6. The real cause was in the JS DOM builder, not CSS. | The overview is now three self-contained rows: a status + channels row, an auto-fit metric strip, and a conversation + activity row. A missing metric no longer leaves holes or stretches a card. |
 | Chat bullets | The admin's `.mesh-msgs` / `.mesh-outbox` lists relied on scattered rules. | `list-style:none` for every app list. |
 | Local Information sticky bar covering results | The sticky toolbar held search plus two rows of wrapping chips. | Chips sit on one scrolling line. `scroll-margin-top` is set on entries. The bar is not sticky on phones. A back-to-top link was added. |
 | Local Information cramped on desktop | It shared the 900 px reading width. | 1200 px app width for `.li-page`. |
@@ -106,3 +106,45 @@ All of these are structural. The operator's screenshot checklist is in CHECKPOIN
 
 - A map-based coordinate picker in the Local Information editor.
 - A higher-detail shared offline basemap. LOCAL-INFO-DESIGN §10 assesses the options; no download was made.
+
+## 6. Correction pass (2026-12-06 b): root causes the first pass missed
+
+**Live Display blank (all 13 panels).**
+- `.ld-app` is a grid (`auto auto 1fr auto`) whose second child is the alert ribbon, which carries `hidden` when there is nothing to say.
+- Before, `.ld-ribbon { display: grid }` overrode the browser's built-in `[hidden]`, so the empty ribbon kept row 2.
+- The first pass's global `[hidden] { display: none !important }` removed it from the grid. Every later child moved up a row, and the stage (`#ld-stage`) landed in an `auto` row.
+- All panels are `position: absolute; inset: 0` inside the stage, so the stage had zero height and every panel was invisible.
+- **Fix:**
+  - the global rule is replaced by a list of components that need it;
+  - `.ld-app` has named grid areas (top/ribbon/stage/progress), so no sibling can move the stage out of the `1fr` row;
+  - the ribbon now hides for real;
+  - the site input styling skips `body.ld`.
+
+**Mesh layout broken (all tabs, visitor page and preview).**
+- `mesh.js` and `mesh-map.js` build the DOM with `add(parent, ...children)`, which returns the **parent**. Code such as `var hero = add(top, card(...)); add(hero, status...)` therefore put the status beside the card, not inside it.
+- Result: the card stayed an empty bordered box (the "empty container under the tabs"), headings sat alone in boxes, and their content and charts sat outside them on the page background (scenery showing through).
+- The metrics were appended straight to the tab rather than to the metric grid, which is why they stacked full-width and touched.
+- The bug predated the first pass (the old grid had the same `add` assignments), so rebuilding the grid could not help.
+- The map had the same issue: its SVG landed outside the sized `.mesh-map` box.
+- **Fix:** a `put(parent, child)` helper that returns the child. Every container assignment is converted: 36 in `mesh.js`, 17 in `mesh-map.js`. `display.js` was already correct.
+- Separately: `.mesh-tabs` had a vertical overflow from the active tab's -1px margin, hence the small scrollbar.
+
+**Other corrections:**
+- Quick-contact urgency is now per phone number (the gas company's customer-service line is no longer red).
+- Quick-contact cards no longer stretch.
+- Category chips wrap instead of scrolling.
+- Category tiles let long names wrap, so counts stay inside.
+- Local Information says plainly that the FieldSync status is about downloaded data only, not the static directory.
+- Emergency local lines are separate number + purpose chips.
+- Situation Room cards size to their content.
+- Both maps report an initialisation failure instead of a blank box.
+
+**Why tests missed it, and what now catches it** (`tools/test_ui_foundation.php`, 113 checks; 24 fail against `c18e727`):
+- no top-level `[hidden]` rule;
+- Live Display: grid areas match the rows, the stage owns `1fr`, every in-flow child has an area, panels are absolute in a relative stage, transition classes exist in JS and CSS, and all 13 screens build on `screenShell` and return it;
+- a lint that rejects `x = add(existingContainer, ...)` in all DOM-building scripts;
+- every class the Mesh overview creates is styled;
+- the visitor page and preview share one renderer;
+- the page corrections above.
+
+**Still structural:** with no JavaScript engine or browser on PirateBox, rendering is not executed.

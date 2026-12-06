@@ -140,7 +140,9 @@ function ref_source_line(array $sources, ?string $sourceId, ?string $secondaryId
                 <li><strong>Follow official instructions.</strong> Evacuation orders and instructions from emergency responders come first; this page helps you act quickly, it does not replace them.</li>
             </ul>
             <?php if ($emLocal): ?>
-                <p class="em-now-local"><?php foreach ($emLocal as $i => $c): ?><?= $i ? ' &middot; ' : '' ?><a href="<?= htmlspecialchars(piratebox_local_tel($c['n'])) ?>"><strong><?= htmlspecialchars($c['n']) ?></strong> <?= htmlspecialchars($c['what']) ?></a><?php endforeach; ?></p>
+                <ul class="em-now-local" aria-label="Local crisis and emergency lines">
+                    <?php foreach ($emLocal as $c): ?><li><a href="<?= htmlspecialchars(piratebox_local_tel($c['n'])) ?>"><span class="em-num"><?= htmlspecialchars($c['n']) ?></span><span class="em-what"><?= htmlspecialchars($c['what']) ?></span></a></li><?php endforeach; ?>
+                </ul>
             <?php endif; ?>
             <p class="em-now-links">
                 <a class="button-link" href="/utility/local/#li-dial-h">Local emergency &amp; help numbers</a>

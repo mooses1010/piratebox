@@ -2216,3 +2216,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 6. `/admin/local-info.php`: filters and pages; edit an entry and check the phone rows (cancel without saving if you prefer). Collapsed add and import sections.
 7. `/admin/fieldsync.php` and `/situation/` footer: "full syncs" vs "routine checks" (shows the new per-connection split after the FieldSync install).
 8. Any page in Christmas Harbor: scroll to the bottom; the last content clears the harbour.
+
+## 2026-12-06 - UI correction pass (see UI-FOUNDATION.md §6)
+- **Live Display blank:** the global `[hidden]` rule removed the hidden ribbon from the `.ld-app` grid, and the stage fell into a zero-height row. Fixed with a scoped `[hidden]` and named grid areas.
+- **Mesh layout:** `add()` returns the parent, but it was used as if it returned the child (bug predates the first pass). Fixed with `put()`, converting 53 call sites.
+- Page fixes: Local Information urgency per number, chips, tiles and freshness wording; Emergency contact chips; Situation Room card height; map error states.
+- `tools/test_ui_foundation.php`: 113 checks, 24 of which fail on `c18e727`.
