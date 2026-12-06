@@ -31,6 +31,11 @@
         return e;
     }
     function add(p) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) p.appendChild(arguments[i]); return p; }
+    // add() returns the PARENT (for building: add(el('div'), a, b)). put() returns
+    // the CHILD (for "create inside this container and keep a handle to it").
+    // Using add() for the second case appended everything beside the card
+    // instead of inside it (2026-12-06 Mesh layout regression).
+    function put(p, c) { p.appendChild(c); return c; }
     function clear(e) { while (e.firstChild) e.removeChild(e.firstChild); return e; }
     function svg(tag, attrs) {
         var e = document.createElementNS(SVGNS, tag);
@@ -51,32 +56,32 @@
     function mount(container, opts) {
         var nodes = [], view = null, sel = null, showTracks = !!opts.tracks, bm = null, kx = 1;
         var freshS = opts.freshS || 86400;
-        var wrap = add(clear(container), el('div', 'mesh-map-wrap'));
-        var mapBox = add(wrap, el('div', 'mesh-map'));
+        var wrap = put(clear(container), el('div', 'mesh-map-wrap'));
+        var mapBox = put(wrap, el('div', 'mesh-map'));
         var root = svg('svg', { role: 'application', 'aria-label': 'Offline map of mesh node positions. Drag to pan, scroll or use the buttons to zoom.' });
         var gBase = svg('g', {}), gTrack = svg('g', {}), gMark = svg('g', {});
         add(root, gBase, gTrack, gMark);
         add(mapBox, root);
-        var ctl = add(mapBox, el('div', 'mesh-map-ctl'));
-        var scaleEl = add(mapBox, el('div', 'mesh-map-scale'));
-        var status = add(mapBox, el('div', 'mesh-map-status', 'Loading the offline map…'));
-        var side = add(wrap, el('div', 'mesh-map-side'));
-        var info = add(side, el('div', 'mesh-map-info'));
+        var ctl = put(mapBox, el('div', 'mesh-map-ctl'));
+        var scaleEl = put(mapBox, el('div', 'mesh-map-scale'));
+        var status = put(mapBox, el('div', 'mesh-map-status', 'Loading the offline map…'));
+        var side = put(wrap, el('div', 'mesh-map-side'));
+        var info = put(side, el('div', 'mesh-map-info'));
         // search + freshness filter (2026-12-06): narrows markers and the list
-        var filt = add(side, el('div', 'mesh-map-filter'));
-        var fq = add(filt, el('input')); fq.type = 'search'; fq.placeholder = 'Find a node (name or ID)'; fq.setAttribute('aria-label', 'Find a node by name or ID');
-        var fk = add(filt, el('select')); fk.setAttribute('aria-label', 'Which positions to show');
+        var filt = put(side, el('div', 'mesh-map-filter'));
+        var fq = put(filt, el('input')); fq.type = 'search'; fq.placeholder = 'Find a node (name or ID)'; fq.setAttribute('aria-label', 'Find a node by name or ID');
+        var fk = put(filt, el('select')); fk.setAttribute('aria-label', 'Which positions to show');
         [['all', 'All positions'], ['fresh', 'Recent positions only'], ['heard', 'Heard by PirateBox'], ['stored', 'Radio\'s stored list only']].forEach(function (o) {
-            var op = add(fk, el('option', null, o[1])); op.value = o[0];
+            var op = put(fk, el('option', null, o[1])); op.value = o[0];
         });
         var query = '', kind = 'all';
         fq.addEventListener('input', function () { query = fq.value.trim().toLowerCase(); draw(); drawList(); });
         fk.addEventListener('change', function () { kind = fk.value; draw(); drawList(); });
-        var listBox = add(side, el('details', 'mesh-map-listbox'));
+        var listBox = put(side, el('details', 'mesh-map-listbox'));
         listBox.open = window.matchMedia ? window.matchMedia('(min-width: 900px)').matches : true;
-        var listSum = add(listBox, el('summary', null, 'Nodes on the map'));
-        var list = add(listBox, el('ol', 'mesh-map-list'));
-        var legend = add(side, el('div', 'mesh-map-legend'));
+        var listSum = put(listBox, el('summary', null, 'Nodes on the map'));
+        var list = put(listBox, el('ol', 'mesh-map-list'));
+        var legend = put(side, el('div', 'mesh-map-legend'));
 
         function button(txt, label, fn) {
             var b = el('button', null, txt);
@@ -237,7 +242,7 @@
             }
             var n = sel, now = opts.now(), fresh = n.pos_at && now - n.pos_at < freshS;
             add(info, add(el('h3'), el('span', null, n.name || n.short || 'Node'), n.short && n.name ? el('span', 'mesh-short', n.short) : null));
-            var dl = add(info, el('dl', 'mesh-dl'));
+            var dl = put(info, el('dl', 'mesh-dl'));
             fact(dl, 'Node ID', n.node_id);
             if (n.position) {
                 var p = n.position;
@@ -273,7 +278,7 @@
         }
         function drawLegend() {
             clear(legend);
-            var ul = add(legend, el('ul', 'mesh-legend'));
+            var ul = put(legend, el('ul', 'mesh-legend'));
             add(ul, add(el('li'), el('span', 'mesh-map-swatch is-fresh'), el('span', null, 'Position heard in the last ' + Math.round(freshS / 3600) + ' h')));
             add(ul, add(el('li'), el('span', 'mesh-map-swatch is-old'), el('span', null, 'Older position heard by PirateBox')));
             add(ul, add(el('li'), el('span', 'mesh-map-swatch is-stored'), el('span', null, 'From the radio\'s stored node list (when it was heard is unknown)')));

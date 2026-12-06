@@ -111,10 +111,11 @@ $catIcons = ['emergency' => '&#128680;', 'medical' => '&#127973;', 'shelter' => 
         </section>
 
         <section class="li-live" aria-label="Live information">
-            <p><strong>Live / last-synchronised information:</strong>
+            <p><strong>Weather, alerts and news (downloaded by FieldSync):</strong>
                 <?= $h($fsSummary['text'] ?? 'Situation Room') ?><?= !empty($fsSummary['detail']) ? ' - ' . $h($fsSummary['detail']) : '' ?>.
                 <?php if (!empty($fsAlerts['any_data'])): ?><?= count($fsAlerts['active']) ?> official alert<?= count($fsAlerts['active']) === 1 ? '' : 's' ?> in effect at last sync.<?php endif; ?>
-                <a href="/situation/">Open the Situation Room</a> for weather, alerts and news downloaded by FieldSync. This page itself never changes on its own.</p>
+                <a href="/situation/">Open the Situation Room</a>.</p>
+            <p class="muted sit-small">That status is about the downloaded weather, alerts and news only. The directory on this page is static: each entry shows its own source and the date it was checked, and nothing here can tell you whether a place or service is open or operating right now.</p>
         </section>
 
         <nav class="li-cats" aria-label="Categories">

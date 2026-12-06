@@ -105,7 +105,13 @@ $withPos = count(array_filter($nodes, static fn($n) => $n['position'] !== null))
                     document.getElementById('mesh-admin-map').textContent = 'The map component could not be loaded (/assets/mesh-map.js). Reload the page; if it persists, check that the latest PirateBox deploy completed.';
                     return;
                 }
-                var api = window.PBMeshMap.mount(document.getElementById('mesh-admin-map'), { nodes: b.nodes, home: b.home, exact: true, tracks: true, now: now, ago: ago, fmt: fmt });
+                var api;
+                try {
+                    api = window.PBMeshMap.mount(document.getElementById('mesh-admin-map'), { nodes: b.nodes, home: b.home, exact: true, tracks: true, now: now, ago: ago, fmt: fmt });
+                } catch (e) {
+                    document.getElementById('mesh-admin-map').textContent = 'The map could not be drawn (' + (e && e.message ? e.message : 'error') + '). Reload the page; the node list on the Mesh admin page still works.';
+                    return;
+                }
                 setInterval(function () {
                     if (document.hidden) return;
                     fetch('?fetch=nodes', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; })

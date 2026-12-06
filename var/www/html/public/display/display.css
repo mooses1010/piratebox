@@ -25,6 +25,11 @@ body.ld:not(.ld-awake) { cursor: none; }
     z-index: 1;
     display: grid;
     grid-template-rows: auto auto 1fr auto;
+    /* Named areas (2026-12-06): each child keeps its row even when an earlier
+       sibling (the ribbon, which is [hidden] when there is nothing to say)
+       leaves the grid. Without them the stage fell into an auto row and every
+       panel - absolutely positioned inside it - had zero height. */
+    grid-template-areas: "top" "ribbon" "stage" "progress";
     height: 100vh;
     height: 100dvh;
     padding: max(1.2vh, env(safe-area-inset-top)) max(1.6vw, env(safe-area-inset-right)) max(1vh, env(safe-area-inset-bottom)) max(1.6vw, env(safe-area-inset-left));
@@ -82,7 +87,11 @@ body[data-screen="clock"] .ld-chip-clock { display: none; }
 .ld-rib-detail { color: var(--text-primary); opacity: .85; }
 
 /* Stage + screens -------------------------------------------------- */
-.ld-stage { position: relative; min-height: 0; overflow: hidden; margin-top: .9vh; }
+.ld-top { grid-area: top; }
+.ld-ribbon { grid-area: ribbon; }
+.ld-ribbon[hidden] { display: none; }
+.ld-stage { grid-area: stage; position: relative; min-height: 0; overflow: hidden; margin-top: .9vh; }
+.ld-progress { grid-area: progress; }
 .ld-screen {
     position: absolute; inset: 0;
     display: flex; flex-direction: column; gap: 1.6vh;
