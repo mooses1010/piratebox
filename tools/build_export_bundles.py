@@ -245,16 +245,41 @@ def build_maps():
     return write_page("maps/index.html", "PirateBox Maps & Location Reference (Offline Copy)", body, depth=1), reference
 
 
+LOCAL_DEFAULT_PACK = "us-or-portland-metro"
+
+
 def build_local():
-    info = load("local", "info.json") or {}
+    """Static offline copy of Local Information from the shipped default pack
+    (docs/LOCAL-INFO-DESIGN.md). Operator edits live only on the device; the
+    live page's own "Take this with you" exports include them."""
+    pack = load("local", os.path.join("packs", LOCAL_DEFAULT_PACK + ".json")) or {}
     body = '<h1>Local Information</h1><p class="utility-breadcrumb"><a href="../index.html">&larr; Offline Utility Library</a></p>'
-    if info.get("region_label"):
-        body += f'<p>Currently set for: <strong>{esc(info["region_label"])}</strong></p>'
-    body += '<section class="help-section"><h2>Emergency Numbers</h2><div class="table-wrapper"><table><thead><tr><th>What</th><th>Number</th><th>Notes</th></tr></thead><tbody>'
-    for n in info.get("emergency_numbers", []):
-        body += f'<tr><td>{esc(n.get("label"))}</td><td>{esc(n.get("number"))}</td><td>{esc(n.get("notes"))}</td></tr>'
-    body += "</tbody></table></div></section></div>"
-    return write_page("local/index.html", "PirateBox Local Information (Offline Copy)", body, depth=1), info
+    if not pack.get("entries"):
+        body += '<p class="empty-state">No regional information pack was available when this copy was made.</p></div>'
+        return write_page("local/index.html", "PirateBox Local Information (Offline Copy)", body, depth=1), pack
+    body += f'<p>Region: <strong>{esc(pack.get("region_label"))}</strong>. Static directory information researched {esc(pack.get("verified"))}; it cannot tell you whether a place is open. <strong>In an emergency call 911.</strong></p>'
+    cats = pack.get("categories", [])
+    body += search_ui("Search local information...", [(c["id"], c["title"]) for c in cats])
+    for c in cats:
+        items = [e for e in pack["entries"] if e.get("category") == c["id"]]
+        if not items:
+            continue
+        body += f'<section class="radio-group" data-group-section="{esc(c["id"])}"><h2 class="radio-group-heading">{esc(c["title"])}</h2>'
+        for e in items:
+            r = e.get("radio") or {}
+            freq = f'{r["listen_mhz"]:.4f} MHz' if r.get("listen_mhz") else None
+            if freq and r.get("offset"):
+                freq += f' ({r["offset"]}' + (f', tone {r["tone"]}' if r.get("tone") else "") + ")"
+            phones = [f'{p.get("label")}: {p.get("number")}' + (" (emergency)" if p.get("type") == "emergency" else "") for p in e.get("phones", [])]
+            more = " ".join(x for x in [e.get("address") and "Address: " + e["address"], e.get("area") and "Serves: " + e["area"],
+                                       e.get("details")] if x)
+            src = f'Source: {esc(e.get("source", ""))} (verified {esc(e.get("verified", ""))})'
+            body += render_entry(e.get("id", ""), e.get("title", ""), freq, e.get("status", "static"), None, phones or None,
+                                 more or e.get("summary"), src, c["id"],
+                                 blob(e.get("title"), e.get("summary"), e.get("tags"), phones, freq, e.get("area"), c["id"]))
+        body += "</section>"
+    body += "</div>"
+    return write_page("local/index.html", "PirateBox Local Information (Offline Copy)", body, depth=1), pack
 
 
 def build_library():

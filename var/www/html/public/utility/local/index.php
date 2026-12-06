@@ -2,101 +2,48 @@
 declare(strict_types=1);
 session_start();
 
-// Local Information (Stage 6). A SINGLE editable reference sheet for
-// wherever this PirateBox currently is - not a searchable multi-topic
-// dataset like Radio/Emergency/First Aid/Maps, so this page intentionally
-// does not use the shared radio-entry/search/chip UI those pages share.
+// Local Information (rebuilt 2026-12-06, docs/LOCAL-INFO-DESIGN.md).
 //
-// To relocate this PirateBox: edit data/utility/local/info.json only.
-// No PHP/HTML change is ever required to update local information.
+// Renders the ACTIVE regional pack (includes/local_info.php): shipped packs
+// live in data/utility/local/packs/, operator edits/imports in
+// data/utility/local/state/ (admin: /admin/local-info.php). Everything is
+// rendered server-side so the page works with JavaScript off; the small
+// script only adds search, filters, copy buttons and the locator map.
 //
-// Deliberately does NOT read piratebox_get_mode() - identical in Normal and
-// Emergency Mode by design.
-//
-// Post-Stage-32 (Travel Mode): when active, this page suppresses every
-// region-specific field (region label, emergency management/NWS
-// contacts, hospitals, shelters, amateur repeaters, map references,
-// other resources) without deleting any of it - see
-// includes/travel_mode.php and docs/TRAVEL-MODE-DESIGN.md. The
-// universal emergency_numbers table (911, Poison Control - explicitly
-// documented as not region-specific) is the one thing that keeps
-// showing either way.
+// Identical in Normal and Emergency Mode. Travel Mode shows only entries
+// marked "universal" (911, 988, Poison Control...) - see TRAVEL-MODE-DESIGN.md.
 
-require_once __DIR__ . '/../../../includes/travel_mode.php';
+require_once __DIR__ . '/../../../includes/local_info.php';
+require_once __DIR__ . '/../../../includes/fieldsync.php';
+
 $travelMode = piratebox_get_travel_mode();
+$pack = piratebox_local_load(null, null, $travelMode);
+$h = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
 
-$DATA_DIR = __DIR__ . '/../../../data/utility/local';
-
-function ref_load_json(string $path): array
-{
-    $raw = @file_get_contents($path);
-    if ($raw === false) return [];
-    $decoded = json_decode($raw, true);
-    return is_array($decoded) ? $decoded : [];
-}
-
-$info = ref_load_json($DATA_DIR . '/info.json');
-
-function li_empty(string $msg): void
-{
-    echo '<p class="empty-state">' . htmlspecialchars($msg) . '</p>';
-}
-
-/**
- * Stage 17: optional per-entry provenance (source/verified/confidence),
- * documented in data/utility/local/README.md. Renders nothing if none of
- * the three fields are present - purely additive, never required.
- */
-function li_provenance(array $entry): string
-{
-    $bits = [];
-    if (!empty($entry['source'])) $bits[] = 'Source: ' . htmlspecialchars((string) $entry['source']);
-    if (!empty($entry['verified'])) $bits[] = 'verified ' . htmlspecialchars((string) $entry['verified']);
-    if (!empty($entry['confidence'])) {
-        $c = htmlspecialchars((string) $entry['confidence']);
-        $bits[] = 'confidence: <span class="radio-confidence confidence-' . $c . '">' . $c . '</span>';
+$groups = $pack ? piratebox_local_grouped($pack) : [];
+$essential = $pack ? piratebox_local_select($pack, 'essential') : [];
+// Quick-dial strip: one button per distinct number among essential entries' emergency/24h/first numbers.
+$dial = [];
+foreach ($essential as $e) {
+    foreach ($e['phones'] ?? [] as $i => $p) {
+        if ($i > 0 && !in_array($p['type'], ['emergency', '24h'], true)) continue;
+        $k = preg_replace('/\D/', '', $p['number']);
+        if (isset($dial[$k]) || count($dial) >= 14) continue;
+        $dial[$k] = ['n' => $p['number'], 'what' => $e['title'], 'label' => $p['label'], 'type' => $p['type'], 'id' => $e['id']];
     }
-    return $bits ? '<br><span class="muted">' . implode(' &middot; ', $bits) . '</span>' : '';
 }
-
-function li_field_row(string $label, ?string $value): void
-{
-    if (empty($value)) return;
-    echo '<p><strong>' . htmlspecialchars($label) . ':</strong> ' . htmlspecialchars($value) . '</p>';
+$mapPoints = [];
+foreach ($pack['entries'] ?? [] as $e) {
+    if (!isset($e['lat'], $e['lon'])) continue;
+    $mapPoints[] = ['id' => $e['id'], 't' => $e['title'], 'c' => $e['category'], 'lat' => $e['lat'], 'lon' => $e['lon'], 'a' => $e['address'] ?? ($e['radio']['transmitter'] ?? '')];
 }
-
-/**
- * The one section of this page that stays visible under Travel Mode -
- * emergency_numbers (911, Poison Control) is explicitly documented as
- * universal, not region-specific, so showing it never reveals where
- * this PirateBox normally lives.
- */
-function li_render_emergency_numbers(array $info): void
-{
-    ?>
-    <section class="help-section">
-        <h2>Emergency Numbers</h2>
-        <?php if (empty($info['emergency_numbers'])): ?>
-            <?php li_empty('None added yet for this location.'); ?>
-        <?php else: ?>
-            <div class="table-wrapper">
-                <table>
-                    <thead><tr><th>What</th><th>Number</th><th>Notes</th></tr></thead>
-                    <tbody>
-                        <?php foreach ($info['emergency_numbers'] as $n): ?>
-                            <tr>
-                                <td><?= htmlspecialchars($n['label'] ?? '') ?></td>
-                                <td><?= htmlspecialchars($n['number'] ?? '') ?></td>
-                                <td><?= htmlspecialchars($n['notes'] ?? '') ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        <?php endif; ?>
-    </section>
-    <?php
-}
+$verifiedDates = array_filter(array_column($pack['entries'] ?? [], 'verified'));
+$conf = array_count_values(array_column($pack['entries'] ?? [], 'confidence'));
+$fs = piratebox_fs_load();
+$fsSummary = piratebox_fs_summary($fs);
+$fsAlerts = piratebox_fs_alerts($fs);
+$catIcons = ['emergency' => '&#128680;', 'medical' => '&#127973;', 'shelter' => '&#127968;', 'utilities' => '&#128161;', 'weather' => '&#9928;',
+    'radio' => '&#128251;', 'transport' => '&#128652;', 'community' => '&#127963;', 'preparedness' => '&#127890;'];
 ?>
 <!doctype html>
 <html lang="en"<?php require_once __DIR__ . '/../../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
@@ -107,180 +54,151 @@ function li_render_emergency_numbers(array $info): void
     <title>PirateBox - Local Information</title>
     <link rel="stylesheet" href="/assets/styles.css">
     <script src="/assets/scripts.js"></script>
+    <script src="/assets/local-info.js" defer></script>
 </head>
 
 <body>
     <?php require_once __DIR__ . '/../../../includes/navbar.php'; ?>
 
-    <div class="radio-page">
+    <div class="radio-page li-page">
+        <p class="utility-breadcrumb"><a href="/utility/">&larr; Offline Utility Library</a></p>
         <h1>Local Information</h1>
-        <p class="utility-breadcrumb"><a href="/utility/">&larr; Utility Library</a></p>
 
-        <?php if ($travelMode): ?>
-            <div class="help-note">
-                <p><strong>Travel Mode is active.</strong> This PirateBox's region-specific local information (region, emergency management/NWS contacts, hospitals, shelters, amateur repeaters, local map references, and other local resources) is hidden while this device is away from its usual area. Nothing has been deleted - it will show again once Travel Mode is turned off. The universal emergency numbers below still apply anywhere.</p>
-            </div>
-            <?php li_render_emergency_numbers($info); ?>
+        <?php if (!$pack): ?>
+            <p class="empty-state">No regional information pack is installed or the active pack could not be read. An administrator can select or import one at <a href="/admin/local-info.php">Admin &rsaquo; Local Information</a>.</p>
         <?php else: ?>
-            <p>
-                One editable reference sheet for wherever this PirateBox currently is.
-                <?php if (!empty($info['region_label'])): ?>
-                    Currently set for: <strong><?= htmlspecialchars($info['region_label']) ?></strong>.
-                <?php else: ?>
-                    <strong>No region has been set yet</strong> - this box hasn't been configured for a specific location.
-                <?php endif; ?>
-            </p>
-            <?php if (!empty($info['last_updated'])): ?>
-                <p class="muted">Last updated: <?= htmlspecialchars($info['last_updated']) ?></p>
-            <?php endif; ?>
+        <p class="li-region"><strong><?= $h($pack['region_label']) ?></strong></p>
+        <p class="li-intro">An offline directory of emergency contacts, hospitals, utilities, radio frequencies and preparedness guidance for this region. It is <strong>static reference information</strong> (researched <?= $h($pack['verified']) ?>, each entry shows its own source and date): it cannot tell you whether a place is open or operating right now. <strong>In an emergency, call 911.</strong></p>
+        <?php if ($travelMode): ?>
+            <p class="sit-warning">Travel Mode is on: regional information is hidden on this PirateBox. Only nationwide numbers are shown.</p>
+        <?php endif; ?>
 
-            <section class="help-section">
-                <h2>Emergency Management &amp; NWS Office</h2>
-                <?php if (empty($info['emergency_management']['name']) && empty($info['nws_office']['name'])): ?>
-                    <?php li_empty('Not yet added for this location.'); ?>
-                <?php else: ?>
-                    <?php if (!empty($info['emergency_management']['name'])): ?>
-                        <h3>Local Emergency Management</h3>
-                        <?php li_field_row('Name', $info['emergency_management']['name']); ?>
-                        <?php li_field_row('Phone', $info['emergency_management']['phone'] ?? null); ?>
-                        <?php li_field_row('Website', $info['emergency_management']['website'] ?? null); ?>
-                        <?php li_field_row('Notes', $info['emergency_management']['notes'] ?? null); ?>
-                    <?php endif; ?>
-                    <?php if (!empty($info['nws_office']['name'])): ?>
-                        <h3>NOAA / National Weather Service Office</h3>
-                        <?php li_field_row('Name', $info['nws_office']['name']); ?>
-                        <?php li_field_row('Phone', $info['nws_office']['phone'] ?? null); ?>
-                        <?php li_field_row('Website', $info['nws_office']['website'] ?? null); ?>
-                        <?php li_field_row('Notes', $info['nws_office']['notes'] ?? null); ?>
-                    <?php endif; ?>
+        <section class="li-dial" aria-labelledby="li-dial-h">
+            <h2 id="li-dial-h">Call quickly</h2>
+            <ul class="li-dial-grid">
+                <?php foreach ($dial as $d): ?>
+                    <li><a class="li-dial-btn li-phone-<?= $h($d['type']) ?>" href="<?= $h(piratebox_local_tel($d['n'])) ?>">
+                        <span class="li-dial-num"><?= $h($d['n']) ?></span>
+                        <span class="li-dial-what"><?= $h($d['what']) ?></span>
+                    </a></li>
+                <?php endforeach; ?>
+            </ul>
+            <p class="muted sit-small">Red = emergency lines. Numbers shown here are also listed with full details below.</p>
+        </section>
+
+        <section class="li-live" aria-label="Live information">
+            <p><strong>Live / last-synchronised information:</strong>
+                <?= $h($fsSummary['text'] ?? 'Situation Room') ?><?= !empty($fsSummary['detail']) ? ' - ' . $h($fsSummary['detail']) : '' ?>.
+                <?php if (!empty($fsAlerts['any_data'])): ?><?= count($fsAlerts['active']) ?> official alert<?= count($fsAlerts['active']) === 1 ? '' : 's' ?> in effect at last sync.<?php endif; ?>
+                <a href="/situation/">Open the Situation Room</a> for weather, alerts and news downloaded by FieldSync. This page itself never changes on its own.</p>
+        </section>
+
+        <nav class="li-cats" aria-label="Categories">
+            <?php foreach ($pack['categories'] as $c): if (empty($groups[$c['id']])) continue; ?>
+                <a class="li-cat-tile" href="#cat-<?= $h($c['id']) ?>"><span class="li-cat-icon" aria-hidden="true"><?= $catIcons[$c['id']] ?? '&#128205;' ?></span>
+                    <span class="li-cat-name"><?= $h($c['title']) ?></span><span class="li-cat-count"><?= count($groups[$c['id']]) ?></span></a>
+            <?php endforeach; ?>
+            <?php if ($mapPoints): ?><a class="li-cat-tile" href="#map"><span class="li-cat-icon" aria-hidden="true">&#128506;</span><span class="li-cat-name">Map</span><span class="li-cat-count"><?= count($mapPoints) ?></span></a><?php endif; ?>
+            <a class="li-cat-tile" href="#take"><span class="li-cat-icon" aria-hidden="true">&#128229;</span><span class="li-cat-name">Take it with you</span><span class="li-cat-count">&darr;</span></a>
+        </nav>
+
+        <div class="radio-search-bar li-toolbar" hidden>
+            <input type="search" id="liSearch" placeholder="Search local information (name, number, frequency, town...)" aria-label="Search local information">
+            <div class="radio-chip-row" id="liChips" role="group" aria-label="Filter by category">
+                <button type="button" class="radio-chip active" data-cat="all">All</button>
+                <button type="button" class="radio-chip" data-cat="essential">Essential</button>
+                <?php foreach ($pack['categories'] as $c): if (empty($groups[$c['id']])) continue; ?>
+                    <button type="button" class="radio-chip" data-cat="<?= $h($c['id']) ?>"><?= $h($c['title']) ?></button>
+                <?php endforeach; ?>
+            </div>
+            <p class="muted sit-small" id="liCount" aria-live="polite"></p>
+        </div>
+        <p class="radio-no-results" id="liNoResults" hidden>Nothing matches. Try a town, an agency, a number or a frequency.</p>
+
+        <?php foreach ($pack['categories'] as $c):
+            $list = $groups[$c['id']] ?? [];
+            if (!$list) continue;
+            $cards = array_values(array_filter($list, static fn($e) => ($e['kind'] ?? '') !== 'repeater'));
+            $reps = array_values(array_filter($list, static fn($e) => ($e['kind'] ?? '') === 'repeater'));
+            usort($reps, static fn($a, $b) => ($a['radio']['listen_mhz'] ?? 0) <=> ($b['radio']['listen_mhz'] ?? 0));
+        ?>
+            <section class="li-section" id="cat-<?= $h($c['id']) ?>" data-cat="<?= $h($c['id']) ?>">
+                <h2><span aria-hidden="true"><?= $catIcons[$c['id']] ?? '' ?></span> <?= $h($c['title']) ?></h2>
+                <?php if ($c['summary'] !== ''): ?><p class="muted"><?= $h($c['summary']) ?></p><?php endif; ?>
+                <?php if ($c['id'] === 'radio'): ?>
+                    <p class="li-note">Anyone may <strong>listen</strong> to every frequency here. <strong>Transmitting</strong> on amateur and GMRS frequencies needs an FCC licence; weather radio is receive-only. Band plans and FRS/GMRS/MURS/CB/marine channel tables are in the <a href="/utility/radio/">Radio reference</a>.</p>
+                <?php elseif ($c['id'] === 'medical'): ?>
+                    <p class="li-note">Hospital listings are a directory, not current status. For a life-threatening emergency call 911 rather than driving to a hospital yourself.</p>
+                <?php elseif ($c['id'] === 'preparedness'): ?>
+                    <p class="li-note">See also the offline <a href="/utility/firstaid/">First Aid</a> and <a href="/utility/emergency/">Emergency / Outage</a> references.</p>
+                <?php endif; ?>
+                <div class="li-grid">
+                    <?php foreach ($cards as $e) echo piratebox_local_entry_html($e, ['map' => true]); ?>
+                </div>
+                <?php if ($reps): ?>
+                    <h3 class="li-subhead">Coordinated amateur repeaters (<?= count($reps) ?>)</h3>
+                    <p class="muted sit-small">From the Oregon Region Relay Council's published coordinations. A coordination assigns a frequency pair; it does not prove the repeater is on the air, its coverage or its current tone. Listen before transmitting. Licence required to transmit.</p>
+                    <div class="li-table-wrap">
+                        <table class="li-table">
+                            <thead><tr><th scope="col">Listen (MHz)</th><th scope="col">Offset</th><th scope="col">Tone</th><th scope="col">Callsign</th><th scope="col">Near</th><th scope="col">Code</th></tr></thead>
+                            <tbody>
+                            <?php foreach ($reps as $e): $r = $e['radio']; ?>
+                                <tr class="li-row" id="e-<?= $h($e['id']) ?>" data-cat="radio" data-search="<?= $h(piratebox_local_search_blob($e)) ?>">
+                                    <td><span class="li-freq" data-copy="<?= $h(piratebox_local_freq((float) $r['listen_mhz'])) ?>"><?= $h(number_format((float) $r['listen_mhz'], 4)) ?></span></td>
+                                    <td><?= $h($r['offset'] ?? '') ?></td>
+                                    <td><?= $h($r['tone'] ?? '-') ?></td>
+                                    <td><?= $h($r['callsign'] ?? '') ?><?= !empty($e['local_edit']) ? ' <span class="li-badge li-badge-edit">edited</span>' : '' ?></td>
+                                    <td><?= $h($r['nearest_city'] ?? '') ?></td>
+                                    <td class="muted"><?= $h($r['arrl_code'] ?? '') ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="muted sit-small">Source: <a href="https://www.orrc.org/Coordinations/Published" rel="noopener noreferrer">ORRC Published Coordinations</a>, retrieved <?= $h($reps[0]['verified'] ?? '') ?>. Mode is assumed FM unless marked (D-STAR etc.).</p>
                 <?php endif; ?>
             </section>
+        <?php endforeach; ?>
 
-            <?php li_render_emergency_numbers($info); ?>
-
-        <section class="help-section">
-            <h2>Hospitals</h2>
-            <?php if (empty($info['hospitals'])): ?>
-                <?php li_empty('None added yet for this location.'); ?>
-            <?php else: ?>
-                <div class="table-wrapper">
-                    <table>
-                        <thead><tr><th>Name</th><th>Address</th><th>Phone</th><th>Notes</th></tr></thead>
-                        <tbody>
-                            <?php foreach ($info['hospitals'] as $h): ?>
-                                <tr>
-                                    <td><?= htmlspecialchars($h['name'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($h['address'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($h['phone'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($h['notes'] ?? '') ?><?= li_provenance($h) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-        </section>
-
-        <section class="help-section">
-            <h2>Shelters</h2>
-            <?php if (empty($info['shelters'])): ?>
-                <?php li_empty('None added yet for this location.'); ?>
-            <?php else: ?>
-                <div class="table-wrapper">
-                    <table>
-                        <thead><tr><th>Name</th><th>Address</th><th>Phone</th><th>Notes</th></tr></thead>
-                        <tbody>
-                            <?php foreach ($info['shelters'] as $s): ?>
-                                <tr>
-                                    <td><?= htmlspecialchars($s['name'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($s['address'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($s['phone'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($s['notes'] ?? '') ?><?= li_provenance($s) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-        </section>
-
-        <section class="help-section">
-            <h2>Local Amateur Radio Repeaters</h2>
-            <?php if (empty($info['amateur_repeaters'])): ?>
-                <?php li_empty('None added yet for this location.'); ?>
-            <?php else: ?>
-                <div class="table-wrapper">
-                    <table>
-                        <thead><tr><th>Callsign</th><th>Frequency</th><th>Offset</th><th>Tone</th><th>Location</th><th>Notes</th></tr></thead>
-                        <tbody>
-                            <?php foreach ($info['amateur_repeaters'] as $r): ?>
-                                <tr>
-                                    <td><?= htmlspecialchars($r['callsign'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($r['frequency'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($r['offset'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($r['tone'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($r['location'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($r['notes'] ?? '') ?><?= li_provenance($r) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-            <?php if (!empty($info['radio_notes'])): ?>
-                <p><strong>Region-specific radio notes:</strong> <?= htmlspecialchars($info['radio_notes']) ?></p>
-            <?php endif; ?>
-            <p class="muted">See the <a href="/utility/radio/">Radio Reference</a> for general band/frequency information that applies everywhere.</p>
-        </section>
-
-        <section class="help-section">
-            <h2>Local Map References</h2>
-            <?php if (empty($info['map_references'])): ?>
-                <?php li_empty('None added yet for this location.'); ?>
-            <?php else: ?>
-                <ul class="ref-quick-actions">
-                    <?php foreach ($info['map_references'] as $m): ?>
-                        <li><strong><?= htmlspecialchars($m['title'] ?? '') ?></strong><?= !empty($m['note']) ? ' - ' . htmlspecialchars($m['note']) : '' ?></li>
-                    <?php endforeach; ?>
-                </ul>
-            <?php endif; ?>
-            <p class="muted">See the full <a href="/utility/maps/">Maps &amp; Location Reference</a> catalog.</p>
-        </section>
-
-        <section class="help-section">
-            <h2>Other Local Resources</h2>
-            <?php if (empty($info['other_resources'])): ?>
-                <?php li_empty('None added yet for this location.'); ?>
-            <?php else: ?>
-                <div class="table-wrapper">
-                    <table>
-                        <thead><tr><th>Name</th><th>Contact</th><th>Notes</th></tr></thead>
-                        <tbody>
-                            <?php foreach ($info['other_resources'] as $r): ?>
-                                <tr>
-                                    <td><?= htmlspecialchars($r['name'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($r['contact'] ?? '') ?></td>
-                                    <td><?= htmlspecialchars($r['notes'] ?? '') ?><?= li_provenance($r) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
+        <?php if ($mapPoints): ?>
+        <section class="li-section li-map-section" id="map">
+            <h2><span aria-hidden="true">&#128506;</span> Map</h2>
+            <p class="li-note">A locator map of places in this directory that have a verified position. It shows coastlines, rivers, state lines and towns from PirateBox's own offline map data - <strong>not streets</strong>, and it cannot show road closures or safe routes. For turn-by-turn directions use a phone map app with offline maps downloaded in advance ("open in a map app" links pass the position to it).</p>
+            <div class="li-map" id="liMap" data-points="<?= $h(json_encode($mapPoints, JSON_UNESCAPED_UNICODE)) ?>"
+                 data-center="<?= $h(json_encode($pack['map']['center'] ?? null)) ?>" data-span="<?= $h((string) ($pack['map']['span_deg'] ?? 1.5)) ?>">
+                <noscript><p>The interactive map needs JavaScript. Each entry's details list its address and an "open in a map app" link.</p></noscript>
+            </div>
+            <p class="muted sit-small">Positions: OpenStreetMap Nominatim address matches (approximate; &copy; OpenStreetMap contributors, ODbL) and NOAA weather-radio transmitter coordinates. Basemap: Natural Earth (public domain).</p>
+            <p>Printed-style maps in the offline Atlas: <a href="/utility/maps/library/view.php?id=pcl-oregon-ref-2001">Oregon reference map</a> &middot; <a href="/utility/maps/library/view.php?id=pcl-washington-ref-2001">Washington reference map</a> &middot; <a href="/utility/maps/library/view.php?id=pcl-oregon-2003">Oregon federal lands</a> &middot; <a href="/utility/maps/">all maps</a></p>
         </section>
         <?php endif; ?>
 
-        <div class="help-note">
-            <p><strong>Keeping this current:</strong> everything on this page comes from one file, <code>data/utility/local/info.json</code>. Edit that file when this PirateBox moves or local details change - no PHP/HTML editing required.</p>
-        </div>
+        <section class="li-section" id="take">
+            <h2><span aria-hidden="true">&#128229;</span> Take this with you</h2>
+            <p>Save these to your phone or print them before you leave PirateBox's Wi-Fi. The HTML files are single, self-contained pages: they open in any browser with no internet, no PirateBox and no extra files.</p>
+            <ul class="li-downloads">
+                <li><a href="/utility/local/export.php?sheet=essential&amp;format=html">Essential contacts sheet</a> <span class="muted">(HTML, printable)</span></li>
+                <li><a href="/utility/local/export.php?sheet=radio&amp;format=html">Regional radio reference sheet</a> <span class="muted">(HTML, printable)</span> &middot; <a href="/utility/local/export.php?sheet=radio&amp;format=csv">CSV for radio programming</a></li>
+                <li><a href="/utility/local/export.php?sheet=all&amp;format=html">Complete Local Information</a> <span class="muted">(single HTML page with search)</span></li>
+                <li>One category:
+                    <?php $links = []; foreach ($pack['categories'] as $c) { if (!empty($groups[$c['id']])) $links[] = '<a href="/utility/local/export.php?sheet=category&amp;cat=' . $h($c['id']) . '&amp;format=html">' . $h($c['title']) . '</a>'; } echo implode(' &middot; ', $links); ?></li>
+                <li>Data: <a href="/utility/local/export.php?sheet=all&amp;format=json">JSON (regional pack)</a> &middot; <a href="/utility/local/export.php?sheet=all&amp;format=csv">CSV (all entries)</a></li>
+                <li>Every entry has its own "Save this entry" link under <em>Details</em>.</li>
+            </ul>
+            <p class="muted sit-small">The <a href="/utility/download/">Offline Utility downloads</a> also include Local Information in the complete library bundle.</p>
+        </section>
 
-        <div class="hero-actions">
-            <a href="/utility/">Utility Library</a>
-            <a href="/utility/emergency/">Emergency</a>
-            <a href="/utility/maps/">Maps</a>
-            <a href="/utility/search/">Search</a>
-            <a href="/utility/download/">Take This With You</a>
-        </div>
+        <section class="li-section li-about" id="sources">
+            <h2>About this information</h2>
+            <p><?= $h($pack['notes']) ?></p>
+            <p><strong>Pack:</strong> <?= $h($pack['name']) ?> (<?= $h($pack['id']) ?>, <?= $h($pack['origin'] ?? '') ?>).
+                <strong>Entries:</strong> <?= count($pack['entries']) ?>.
+                <?php if ($verifiedDates): ?><strong>Verified:</strong> <?= $h(min($verifiedDates)) ?><?= min($verifiedDates) !== max($verifiedDates) ? ' to ' . $h(max($verifiedDates)) : '' ?>.<?php endif; ?>
+                <strong>Confidence:</strong> <?= (int) ($conf['high'] ?? 0) ?> high, <?= (int) ($conf['medium'] ?? 0) ?> medium, <?= (int) ($conf['low'] ?? 0) ?> low (low = unconfirmed, verify before relying on it).</p>
+            <?php if (!empty($pack['coverage'])): ?><p><strong>Covers:</strong> <?= $h(implode(' · ', $pack['coverage'])) ?></p><?php endif; ?>
+            <p class="muted sit-small"><?= $h($pack['licence']) ?> Phone numbers and services change: if you find an error, tell the PirateBox operator.</p>
+        </section>
+        <?php endif; ?>
     </div>
 
     <?php require_once __DIR__ . '/../../../includes/footer.php'; ?>

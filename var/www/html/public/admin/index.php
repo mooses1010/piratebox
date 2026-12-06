@@ -366,6 +366,7 @@ $connStats = piratebox_get_connection_stats();
         <ul class="navbar-menu">
             <li><a href="/admin/fieldsync.php">FieldSync</a></li>
             <li><a href="/admin/mesh.php">Mesh</a></li>
+            <li><a href="/admin/local-info.php">Local Information</a> <span class="muted">(regional pack, edits, import/export)</span></li>
             <li><a href="/admin/uplink.php">Wi-Fi uplink</a> <span class="muted">(optional)</span></li>
             <li><a href="/">Back to PirateBox</a></li>
         </ul>

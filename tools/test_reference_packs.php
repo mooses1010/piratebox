@@ -81,7 +81,9 @@ foreach ($packs as $p) { $byId[$p['id']] = $p; }
 
 rp_assert_eq('navigation-universal is INSTALLED (real, sourced content exists)', $byId['navigation-universal']['state'] ?? null, 'INSTALLED');
 rp_assert_eq('navigation-universal scope is universal', $byId['navigation-universal']['scope'] ?? null, 'universal');
-rp_assert_eq('local-reference is NOT_CONFIGURED by design (Stage 6)', $byId['local-reference']['state'] ?? null, 'NOT_CONFIGURED');
+rp_assert_eq('local-reference is INSTALLED (regional pack shipped 2026-12-06)', $byId['local-reference']['state'] ?? null, 'INSTALLED');
+rp_write($tmpDir, 'local-pack.json', json_encode(['schema' => 'piratebox-local-pack', 'entries' => [['id' => 'a', 'universal' => true], ['id' => 'b'], ['id' => 'c']]]));
+rp_assert_eq('local-reference: pack format counts non-universal entries', rp_count_in_sandbox($tmpDir, 'local-reference', 'local-pack.json'), 2);
 // world-reference-map shipped 2026-09-02 (static SVG built from public-
 // domain Natural Earth data, sourced from Claude Code's own development
 // environment rather than the Pi's own WAN-less connection - see

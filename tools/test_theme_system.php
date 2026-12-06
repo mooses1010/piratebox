@@ -311,6 +311,8 @@ $missing = [];
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__ . '/../var/www/html/public')) as $f) {
     if ($f->isFile() && str_ends_with($f->getFilename(), '.php')) {
         $c = (string) file_get_contents($f->getPathname());
+        // Standalone "take it with you" exports are self-contained files with their own CSS, deliberately unthemed.
+        if (str_ends_with($f->getPathname(), '/utility/local/export.php')) continue;
         if (preg_match('/<html[\s>]/', $c) && !str_contains($c, 'piratebox_season_html_attr()')) {
             $missing[] = $f->getPathname();
         }

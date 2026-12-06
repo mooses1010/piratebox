@@ -2434,7 +2434,7 @@
     "section": "maps",
     "section_label": "Maps & Location Reference",
     "url": "/utility/maps/library/",
-    "snippet": "416 offline map images of 168 places - browse, zoom and download.",
+    "snippet": "678 offline map images of 247 places - browse, zoom and download.",
     "keywords": [
       "map library",
       "atlas",
@@ -2442,6 +2442,21 @@
       "world map",
       "country maps",
       "download maps"
+    ]
+  },
+  {
+    "title": "Maps of Africa",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=Africa",
+    "snippet": "8 maps (physical/relief, political) in the Map Library - Africa.",
+    "keywords": [
+      "africa",
+      "africa",
+      "map",
+      "maps",
+      "physical/relief",
+      "political"
     ]
   },
   {
@@ -2470,6 +2485,20 @@
       "map",
       "maps",
       "political"
+    ]
+  },
+  {
+    "title": "Maps of Benin",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=Benin",
+    "snippet": "1 map (reference) in the Map Library - Africa.",
+    "keywords": [
+      "benin",
+      "africa",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -2527,6 +2556,20 @@
       "map",
       "maps",
       "political"
+    ]
+  },
+  {
+    "title": "Maps of Cape Verde",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=Cape+Verde",
+    "snippet": "1 map (reference) in the Map Library - Africa.",
+    "keywords": [
+      "cape verde",
+      "africa",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -2911,6 +2954,20 @@
     ]
   },
   {
+    "title": "Maps of Niger",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=Niger",
+    "snippet": "1 map (reference) in the Map Library - Africa.",
+    "keywords": [
+      "niger",
+      "africa",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Nigeria",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -2922,6 +2979,20 @@
       "map",
       "maps",
       "political"
+    ]
+  },
+  {
+    "title": "Maps of Rwanda",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=Rwanda",
+    "snippet": "1 map (city) in the Map Library - Africa.",
+    "keywords": [
+      "rwanda",
+      "africa",
+      "map",
+      "maps",
+      "city"
     ]
   },
   {
@@ -2968,6 +3039,20 @@
     ]
   },
   {
+    "title": "Maps of Sierra Leone",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=Sierra+Leone",
+    "snippet": "1 map (reference) in the Map Library - Africa.",
+    "keywords": [
+      "sierra leone",
+      "africa",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Somalia",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -2983,6 +3068,20 @@
     ]
   },
   {
+    "title": "Maps of South Africa",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=South+Africa",
+    "snippet": "1 map (reference) in the Map Library - Africa.",
+    "keywords": [
+      "south africa",
+      "africa",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of South Sudan",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -2994,6 +3093,20 @@
       "map",
       "maps",
       "political"
+    ]
+  },
+  {
+    "title": "Maps of Sudan",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=Sudan",
+    "snippet": "1 map (reference) in the Map Library - Africa.",
+    "keywords": [
+      "sudan",
+      "africa",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -3022,6 +3135,20 @@
       "map",
       "maps",
       "political"
+    ]
+  },
+  {
+    "title": "Maps of Togo",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=Togo",
+    "snippet": "1 map (reference) in the Map Library - Africa.",
+    "keywords": [
+      "togo",
+      "africa",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -3082,6 +3209,20 @@
     ]
   },
   {
+    "title": "Maps of Zimbabwe",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Africa&place=Zimbabwe",
+    "snippet": "1 map (reference) in the Map Library - Africa.",
+    "keywords": [
+      "zimbabwe",
+      "africa",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Afghanistan",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -3117,7 +3258,7 @@
     "section": "maps",
     "section_label": "Maps & Location Reference",
     "url": "/utility/maps/library/?group=Asia&place=Asia",
-    "snippet": "2 maps (political) in the Map Library - Asia.",
+    "snippet": "14 maps (political) in the Map Library - Asia.",
     "keywords": [
       "asia",
       "asia",
@@ -3337,7 +3478,7 @@
     "section": "maps",
     "section_label": "Maps & Location Reference",
     "url": "/utility/maps/library/?group=Asia&place=Korea",
-    "snippet": "4 maps (administrative, physical/relief, political) in the Map Library - Asia.",
+    "snippet": "7 maps (administrative, physical/relief, political, reference) in the Map Library - Asia.",
     "keywords": [
       "korea",
       "asia",
@@ -3345,7 +3486,8 @@
       "maps",
       "administrative",
       "physical/relief",
-      "political"
+      "political",
+      "reference"
     ]
   },
   {
@@ -3448,6 +3590,20 @@
       "maps",
       "administrative",
       "political"
+    ]
+  },
+  {
+    "title": "Maps of Singapore",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Asia&place=Singapore",
+    "snippet": "1 map (reference) in the Map Library - Asia.",
+    "keywords": [
+      "singapore",
+      "asia",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -3696,6 +3852,20 @@
     ]
   },
   {
+    "title": "Maps of Guatemala",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Central+America+%26+Caribbean&place=Guatemala",
+    "snippet": "1 map (reference) in the Map Library - Central America & Caribbean.",
+    "keywords": [
+      "guatemala",
+      "central america & caribbean",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Haiti",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -3722,6 +3892,20 @@
       "map",
       "maps",
       "physical/relief"
+    ]
+  },
+  {
+    "title": "Maps of Jamaica",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Central+America+%26+Caribbean&place=Jamaica",
+    "snippet": "1 map (reference) in the Map Library - Central America & Caribbean.",
+    "keywords": [
+      "jamaica",
+      "central america & caribbean",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -3797,6 +3981,20 @@
     ]
   },
   {
+    "title": "Maps of Austria",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Europe&place=Austria",
+    "snippet": "1 map (reference) in the Map Library - Europe.",
+    "keywords": [
+      "austria",
+      "europe",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Belarus",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -3855,6 +4053,20 @@
     ]
   },
   {
+    "title": "Maps of Canary Islands",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Europe&place=Canary+Islands",
+    "snippet": "1 map (reference) in the Map Library - Europe.",
+    "keywords": [
+      "canary islands",
+      "europe",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Chechnya (Chechen Republic)",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -3866,6 +4078,20 @@
       "map",
       "maps",
       "physical/relief"
+    ]
+  },
+  {
+    "title": "Maps of Croatia",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Europe&place=Croatia",
+    "snippet": "1 map (reference) in the Map Library - Europe.",
+    "keywords": [
+      "croatia",
+      "europe",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -3938,6 +4164,21 @@
       "map",
       "maps",
       "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Europe",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Europe&place=Europe",
+    "snippet": "17 maps (physical/relief, political) in the Map Library - Europe.",
+    "keywords": [
+      "europe",
+      "europe",
+      "map",
+      "maps",
+      "physical/relief",
       "political"
     ]
   },
@@ -4114,6 +4355,20 @@
     ]
   },
   {
+    "title": "Maps of Madeira",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Europe&place=Madeira",
+    "snippet": "1 map (reference) in the Map Library - Europe.",
+    "keywords": [
+      "madeira",
+      "europe",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Moldova",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -4171,6 +4426,20 @@
     ]
   },
   {
+    "title": "Maps of Poland",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Europe&place=Poland",
+    "snippet": "1 map (reference) in the Map Library - Europe.",
+    "keywords": [
+      "poland",
+      "europe",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Portugal",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -4217,6 +4486,20 @@
     ]
   },
   {
+    "title": "Maps of Serbia",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Europe&place=Serbia",
+    "snippet": "1 map (reference) in the Map Library - Europe.",
+    "keywords": [
+      "serbia",
+      "europe",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Slovakia",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -4228,6 +4511,20 @@
       "map",
       "maps",
       "political"
+    ]
+  },
+  {
+    "title": "Maps of Slovenia",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Europe&place=Slovenia",
+    "snippet": "1 map (reference) in the Map Library - Europe.",
+    "keywords": [
+      "slovenia",
+      "europe",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -4378,6 +4675,20 @@
     ]
   },
   {
+    "title": "Maps of Kuwait",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Middle+East&place=Kuwait",
+    "snippet": "1 map (reference) in the Map Library - Middle East.",
+    "keywords": [
+      "kuwait",
+      "middle east",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Lebanon",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -4390,6 +4701,21 @@
       "maps",
       "administrative",
       "physical/relief"
+    ]
+  },
+  {
+    "title": "Maps of Middle East",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Middle+East&place=Middle+East",
+    "snippet": "7 maps (physical/relief, political) in the Map Library - Middle East.",
+    "keywords": [
+      "middle east",
+      "middle east",
+      "map",
+      "maps",
+      "physical/relief",
+      "political"
     ]
   },
   {
@@ -4418,6 +4744,20 @@
       "map",
       "maps",
       "physical/relief"
+    ]
+  },
+  {
+    "title": "Maps of Saudi Arabia",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Middle+East&place=Saudi+Arabia",
+    "snippet": "1 map (reference) in the Map Library - Middle East.",
+    "keywords": [
+      "saudi arabia",
+      "middle east",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -4500,12 +4840,13 @@
     "section": "maps",
     "section_label": "Maps & Location Reference",
     "url": "/utility/maps/library/?group=North+America&place=The+Americas",
-    "snippet": "1 map (political) in the Map Library - North America.",
+    "snippet": "27 maps (physical/relief, political) in the Map Library - North America.",
     "keywords": [
       "the americas",
       "north america",
       "map",
       "maps",
+      "physical/relief",
       "political"
     ]
   },
@@ -4522,6 +4863,21 @@
       "maps",
       "administrative",
       "physical/relief"
+    ]
+  },
+  {
+    "title": "Maps of Australia and the Pacific",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Oceania&place=Australia+and+the+Pacific",
+    "snippet": "8 maps (physical/relief, political) in the Map Library - Oceania.",
+    "keywords": [
+      "australia and the pacific",
+      "oceania",
+      "map",
+      "maps",
+      "physical/relief",
+      "political"
     ]
   },
   {
@@ -4597,6 +4953,20 @@
       "administrative",
       "physical/relief",
       "political"
+    ]
+  },
+  {
+    "title": "Maps of New Zealand",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=Oceania&place=New+Zealand",
+    "snippet": "1 map (reference) in the Map Library - Oceania.",
+    "keywords": [
+      "new zealand",
+      "oceania",
+      "map",
+      "maps",
+      "reference"
     ]
   },
   {
@@ -4750,6 +5120,20 @@
     ]
   },
   {
+    "title": "Maps of Colombia",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=South+America&place=Colombia",
+    "snippet": "1 map (reference) in the Map Library - South America.",
+    "keywords": [
+      "colombia",
+      "south america",
+      "map",
+      "maps",
+      "reference"
+    ]
+  },
+  {
     "title": "Maps of Ecuador",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -4849,6 +5233,671 @@
     ]
   },
   {
+    "title": "Maps of Alabama",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Alabama",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "alabama",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Alaska",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Alaska",
+    "snippet": "4 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "alaska",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Arizona",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Arizona",
+    "snippet": "4 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "arizona",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Arkansas",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Arkansas",
+    "snippet": "3 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "arkansas",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of California",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=California",
+    "snippet": "4 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "california",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Colorado",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Colorado",
+    "snippet": "3 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "colorado",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Connecticut",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Connecticut",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "connecticut",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Delaware",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Delaware",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "delaware",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Florida",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Florida",
+    "snippet": "3 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "florida",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Georgia",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Georgia",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "georgia",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Idaho",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Idaho",
+    "snippet": "3 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "idaho",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Illinois",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Illinois",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "illinois",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Indiana",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Indiana",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "indiana",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Iowa",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Iowa",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "iowa",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Kansas",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Kansas",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "kansas",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Kentucky",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Kentucky",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "kentucky",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Louisiana",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Louisiana",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "louisiana",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Maine",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Maine",
+    "snippet": "3 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "maine",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Maryland",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Maryland",
+    "snippet": "2 maps (administrative, physical/relief) in the Map Library - United States.",
+    "keywords": [
+      "maryland",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief"
+    ]
+  },
+  {
+    "title": "Maps of Massachusetts",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Massachusetts",
+    "snippet": "1 map (administrative) in the Map Library - United States.",
+    "keywords": [
+      "massachusetts",
+      "united states",
+      "map",
+      "maps",
+      "administrative"
+    ]
+  },
+  {
+    "title": "Maps of Michigan",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Michigan",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "michigan",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Minnesota",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Minnesota",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "minnesota",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Mississippi",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Mississippi",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "mississippi",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Missouri",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Missouri",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "missouri",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Montana",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Montana",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "montana",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Nebraska",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Nebraska",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "nebraska",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Nevada",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Nevada",
+    "snippet": "3 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "nevada",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of New Hampshire",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=New+Hampshire",
+    "snippet": "1 map (administrative) in the Map Library - United States.",
+    "keywords": [
+      "new hampshire",
+      "united states",
+      "map",
+      "maps",
+      "administrative"
+    ]
+  },
+  {
+    "title": "Maps of New Jersey",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=New+Jersey",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "new jersey",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of New Mexico",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=New+Mexico",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "new mexico",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of New York",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=New+York",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "new york",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of North Carolina",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=North+Carolina",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "north carolina",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of North Dakota",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=North+Dakota",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "north dakota",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Ohio",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Ohio",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "ohio",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Oil and Gas",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Oil+and+Gas",
+    "snippet": "6 maps (administrative) in the Map Library - United States.",
+    "keywords": [
+      "oil and gas",
+      "united states",
+      "map",
+      "maps",
+      "administrative"
+    ]
+  },
+  {
+    "title": "Maps of Oklahoma",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Oklahoma",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "oklahoma",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Oregon",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Oregon",
+    "snippet": "3 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "oregon",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Pennsylvania",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Pennsylvania",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "pennsylvania",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Rhode Island",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Rhode+Island",
+    "snippet": "1 map (administrative) in the Map Library - United States.",
+    "keywords": [
+      "rhode island",
+      "united states",
+      "map",
+      "maps",
+      "administrative"
+    ]
+  },
+  {
+    "title": "Maps of South Carolina",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=South+Carolina",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "south carolina",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of South Dakota",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=South+Dakota",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "south dakota",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Tennessee",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Tennessee",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "tennessee",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of The National Atlas of the United States of America- Perry-Castañeda Map Collection",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=The+National+Atlas+of+the+United+States+of+America-+Perry-Casta%C3%B1eda+Map+Collection",
+    "snippet": "27 maps (administrative, physical/relief, time zone) in the Map Library - United States.",
+    "keywords": [
+      "the national atlas of the united states of america- perry-castañeda map collection",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "time zone"
+    ]
+  },
+  {
+    "title": "Maps of U.S. Pacific Territory",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=U.S.+Pacific+Territory",
+    "snippet": "6 maps (political) in the Map Library - United States.",
+    "keywords": [
+      "u.s. pacific territory",
+      "united states",
+      "map",
+      "maps",
+      "political"
+    ]
+  },
+  {
     "title": "Maps of United States",
     "section": "maps",
     "section_label": "Maps & Location Reference",
@@ -4865,11 +5914,131 @@
     ]
   },
   {
+    "title": "Maps of United States Historical",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=United+States+Historical",
+    "snippet": "5 maps (administrative) in the Map Library - United States.",
+    "keywords": [
+      "united states historical",
+      "united states",
+      "map",
+      "maps",
+      "administrative"
+    ]
+  },
+  {
+    "title": "Maps of Utah",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Utah",
+    "snippet": "4 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "utah",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Vermont",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Vermont",
+    "snippet": "1 map (administrative) in the Map Library - United States.",
+    "keywords": [
+      "vermont",
+      "united states",
+      "map",
+      "maps",
+      "administrative"
+    ]
+  },
+  {
+    "title": "Maps of Virginia",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Virginia",
+    "snippet": "4 maps (administrative, physical/relief, political) in the Map Library - United States.",
+    "keywords": [
+      "virginia",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "physical/relief",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Washington",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Washington",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "washington",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of West Virginia",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=West+Virginia",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "west virginia",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Wisconsin",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Wisconsin",
+    "snippet": "3 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "wisconsin",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
+    "title": "Maps of Wyoming",
+    "section": "maps",
+    "section_label": "Maps & Location Reference",
+    "url": "/utility/maps/library/?group=United+States&place=Wyoming",
+    "snippet": "2 maps (administrative, political) in the Map Library - United States.",
+    "keywords": [
+      "wyoming",
+      "united states",
+      "map",
+      "maps",
+      "administrative",
+      "political"
+    ]
+  },
+  {
     "title": "Maps of World",
     "section": "maps",
     "section_label": "Maps & Location Reference",
     "url": "/utility/maps/library/?group=World&place=World",
-    "snippet": "8 maps (administrative, ocean, physical/relief, political, time zone) in the Map Library - World.",
+    "snippet": "12 maps (administrative, ocean, physical/relief, political, reference, time zone) in the Map Library - World.",
     "keywords": [
       "world",
       "world",
@@ -4879,44 +6048,3036 @@
       "ocean",
       "physical/relief",
       "political",
+      "reference",
       "time zone"
     ]
   },
   {
-    "title": "Local Information",
+    "title": "Emergency: 911",
     "section": "local",
     "section_label": "Local Information",
-    "url": "/utility/local/",
-    "snippet": "Emergency management, NWS office, hospitals, shelters, amateur repeaters, and other resources for this PirateBox's current location.",
+    "url": "/utility/local/#e-em-911",
+    "snippet": "Police, fire or medical emergency anywhere in the region (Oregon and Washington).",
     "keywords": [
-      "local",
-      "hospital",
+      "911",
+      "police",
+      "fire",
+      "ambulance",
+      "911",
+      "All of Oregon and Washington"
+    ],
+    "universal": true
+  },
+  {
+    "title": "Police non-emergency (all of Multnomah County)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-nonemergency",
+    "snippet": "For crimes not in progress, noise, abandoned vehicles and similar reports in Portland, Gresham and the rest of Multnomah County.",
+    "keywords": [
+      "police",
+      "non-emergency",
+      "BOEC",
+      "503-823-3333",
+      "Multnomah County (incl. Gresham, Troutdale, Fairview, Wood Village)"
+    ]
+  },
+  {
+    "title": "Gresham Police Department",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-gresham-police",
+    "snippet": "City police for Gresham.",
+    "keywords": [
+      "police",
+      "Gresham",
+      "503-618-2318",
+      "503-823-3333",
+      "City of Gresham"
+    ]
+  },
+  {
+    "title": "Gresham Fire & Emergency Services",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-gresham-fire",
+    "snippet": "Fire and emergency medical response for Gresham (administration line - not for emergencies).",
+    "keywords": [
+      "fire",
+      "EMS",
+      "Gresham",
+      "503-618-2355",
+      "City of Gresham and neighbouring east Multnomah County communities served under agreements (check the city's fire pages for exact coverage)"
+    ]
+  },
+  {
+    "title": "Portland Fire & Rescue",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-portland-fire",
+    "snippet": "Fire and emergency medical response for the City of Portland (non-emergency line).",
+    "keywords": [
+      "fire",
+      "Portland",
+      "503-823-3700",
+      "City of Portland"
+    ]
+  },
+  {
+    "title": "Multnomah County Sheriff's Office",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-mcso",
+    "snippet": "County law enforcement for unincorporated Multnomah County and some smaller cities by contract; also runs county search and rescue.",
+    "keywords": [
+      "sheriff",
+      "police",
+      "county",
+      "503-823-3333",
+      "503-988-0560",
+      "503-988-7300",
+      "Multnomah County"
+    ]
+  },
+  {
+    "title": "Search and rescue (Multnomah County)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-sar",
+    "snippet": "Lost or injured people in the outdoors: call 911. The Sheriff's Office coordinates searches with its volunteer program MCSOSAR.",
+    "keywords": [
+      "SAR",
+      "lost hiker",
+      "mountain",
+      "911",
+      "Multnomah County, including the Columbia River Gorge and west side of Mount Hood within the county"
+    ]
+  },
+  {
+    "title": "Multnomah County Emergency Management",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-mc-em",
+    "snippet": "Coordinates the county's disaster planning, emergency operations and severe-weather shelter decisions.",
+    "keywords": [
+      "emergency management",
+      "county",
+      "EOC",
+      "503-823-4000",
+      "Multnomah County"
+    ]
+  },
+  {
+    "title": "Portland Bureau of Emergency Management (PBEM)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-pbem",
+    "snippet": "City of Portland emergency management; runs the NET volunteer program and BEECN sites.",
+    "keywords": [
+      "emergency management",
+      "Portland",
+      "503-823-4375",
+      "503-823-4000",
+      "City of Portland"
+    ]
+  },
+  {
+    "title": "Oregon Department of Emergency Management (OEM)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-oem",
+    "snippet": "State emergency management agency; coordinates statewide disaster response and runs the Be 2 Weeks Ready program.",
+    "keywords": [
+      "state",
+      "OEM",
+      "2 weeks ready",
+      "503-378-2911",
+      "State of Oregon"
+    ]
+  },
+  {
+    "title": "Clackamas County Disaster Management",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-clackamas",
+    "snippet": "Emergency management for Clackamas County (Happy Valley, Damascus, Sandy, Oregon City, Mount Hood corridor).",
+    "keywords": [
+      "emergency management",
+      "Clackamas",
+      "503-655-8378",
+      "Clackamas County"
+    ]
+  },
+  {
+    "title": "CRESA - Clark Regional Emergency Services Agency (WA)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-cresa",
+    "snippet": "911 dispatch and emergency management for Clark County, Washington (Vancouver, Camas, Washougal, Battle Ground).",
+    "keywords": [
+      "Washington",
+      "Vancouver",
+      "emergency management",
+      "911",
+      "360-737-1911",
+      "Clark County, Washington"
+    ]
+  },
+  {
+    "title": "PublicAlerts - Portland-area emergency alerts",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-publicalerts",
+    "snippet": "Opt-in voice, text and email alerts from Portland-area counties and cities. Sign up (or update your address) when you have internet access.",
+    "keywords": [
+      "alerts",
+      "WEA",
+      "ShakeAlert",
+      "sign up",
+      "Portland metro (Oregon) and Clark County (WA)"
+    ]
+  },
+  {
+    "title": "American Red Cross - Cascades Region (Portland)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-redcross",
+    "snippet": "Disaster relief (home fires, sheltering after disasters), blood donation, preparedness classes.",
+    "keywords": [
+      "Red Cross",
+      "disaster relief",
       "shelter",
+      "503-284-1234",
+      "Oregon and SW Washington"
+    ]
+  },
+  {
+    "title": "FEMA disaster assistance",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-fema",
+    "snippet": "After a federally declared disaster, apply for individual assistance online or by phone.",
+    "keywords": [
+      "FEMA",
+      "disaster assistance",
+      "recovery",
+      "1-800-621-3362",
+      "United States"
+    ],
+    "universal": true
+  },
+  {
+    "title": "Portland Neighborhood Emergency Teams (NET)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-net",
+    "snippet": "Portland residents trained by PBEM and Portland Fire & Rescue to help their own neighbourhoods after a disaster.",
+    "keywords": [
+      "NET",
+      "CERT",
+      "volunteer",
+      "City of Portland"
+    ]
+  },
+  {
+    "title": "BEECN - Basic Earthquake Emergency Communication Nodes",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-beecn",
+    "snippet": "After a major earthquake, if phones do not work, go to your nearest Portland BEECN site to report emergencies or damage; trained volunteers relay by radio.",
+    "keywords": [
+      "earthquake",
+      "radio",
+      "Portland",
+      "City of Portland"
+    ]
+  },
+  {
+    "title": "Multnomah County Animal Services",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-animal-services",
+    "snippet": "Lost and found pets, animal welfare, stray and dangerous animals.",
+    "keywords": [
+      "animals",
+      "pets",
+      "lost pet",
+      "503-988-7387",
+      "Multnomah County"
+    ]
+  },
+  {
+    "title": "DoveLewis Emergency Animal Hospital (24/7)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-em-dovelewis",
+    "snippet": "Nonprofit 24-hour emergency and critical care for animals.",
+    "keywords": [
+      "animals",
+      "veterinary",
+      "emergency vet",
+      "503-228-7281",
+      "Portland metro"
+    ]
+  },
+  {
+    "title": "Legacy Mount Hood Medical Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-mount-hood",
+    "snippet": "Hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "Gresham",
+      "503-674-1122",
+      "Gresham / east Multnomah County"
+    ]
+  },
+  {
+    "title": "Adventist Health Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-adventist",
+    "snippet": "Hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "503-257-2500",
+      "East Portland"
+    ]
+  },
+  {
+    "title": "OHSU Hospital",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-ohsu",
+    "snippet": "Academic hospital; Level I trauma center.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "trauma center",
+      "children",
+      "503-494-8311",
+      "Portland (Marquam Hill)"
+    ]
+  },
+  {
+    "title": "Legacy Emanuel Medical Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-emanuel",
+    "snippet": "Hospital; Level I trauma center; Randall Children's Hospital on campus.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "trauma center",
+      "children",
+      "503-413-2200",
+      "North / Northeast Portland"
+    ]
+  },
+  {
+    "title": "Legacy Good Samaritan Medical Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-goodsam",
+    "snippet": "Hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "503-413-7711",
+      "Northwest Portland"
+    ]
+  },
+  {
+    "title": "Providence Portland Medical Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-providence-portland",
+    "snippet": "Hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "503-215-1111",
+      "Northeast Portland"
+    ]
+  },
+  {
+    "title": "Providence St. Vincent Medical Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-st-vincent",
+    "snippet": "Hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "503-216-1234",
+      "West Portland / Beaverton"
+    ]
+  },
+  {
+    "title": "Providence Milwaukie Hospital",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-milwaukie",
+    "snippet": "Hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "503-513-8300",
+      "Milwaukie / north Clackamas County"
+    ]
+  },
+  {
+    "title": "Kaiser Permanente Sunnyside Medical Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-sunnyside",
+    "snippet": "Hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "503-652-2880",
+      "Clackamas / Happy Valley"
+    ]
+  },
+  {
+    "title": "PeaceHealth Southwest Medical Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-peacehealth-sw",
+    "snippet": "Hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "Washington",
+      "360-514-2000",
+      "Vancouver, WA"
+    ]
+  },
+  {
+    "title": "Legacy Salmon Creek Medical Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-salmon-creek",
+    "snippet": "Hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "Washington",
+      "360-487-1000",
+      "North Vancouver / Clark County, WA"
+    ]
+  },
+  {
+    "title": "VA Portland Health Care System - Portland VA Medical Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-va",
+    "snippet": "Veterans hospital with an emergency department.",
+    "keywords": [
+      "hospital",
+      "emergency department",
+      "veterans",
+      "503-721-7803",
+      "Portland (Marquam Hill)"
+    ]
+  },
+  {
+    "title": "988 Suicide & Crisis Lifeline",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-988",
+    "snippet": "Call or text 988 for a mental-health, suicide or substance-use crisis. Free, confidential, 24/7.",
+    "keywords": [
+      "crisis",
+      "mental health",
+      "suicide",
+      "988",
+      "United States"
+    ],
+    "universal": true
+  },
+  {
+    "title": "Multnomah County Behavioral Health Call Center (24/7)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-mc-crisis",
+    "snippet": "Mental-health crisis line; can send the Project Respond mobile crisis team.",
+    "keywords": [
+      "crisis",
+      "mental health",
+      "503-988-4888",
+      "Multnomah County"
+    ]
+  },
+  {
+    "title": "County crisis lines (Clackamas, Washington, Clark)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-county-crisis",
+    "snippet": "Crisis lines for neighbouring counties.",
+    "keywords": [
+      "crisis",
+      "mental health",
+      "503-655-8585",
+      "503-291-9111",
+      "360-696-9560",
+      "1-800-626-8137",
+      "Clackamas, Washington (OR) and Clark (WA) counties"
+    ]
+  },
+  {
+    "title": "Cascadia Health - Mental Health Urgent Walk-in Clinic",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-walkin",
+    "snippet": "In-person behavioural-health crisis care at no cost.",
+    "keywords": [
+      "crisis",
+      "walk-in",
+      "Portland metro"
+    ]
+  },
+  {
+    "title": "Oregon Poison Center",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-poison",
+    "snippet": "Poisoning, overdose, chemical or carbon-monoxide exposure questions. Free, confidential, 24/7.",
+    "keywords": [
+      "poison",
+      "overdose",
+      "carbon monoxide",
+      "1-800-222-1222",
+      "United States (routes to the regional center)"
+    ],
+    "universal": true
+  },
+  {
+    "title": "Multnomah County Health Department",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-med-mc-health",
+    "snippet": "Public health: disease outbreaks, immunizations, environmental health and community health clinics.",
+    "keywords": [
+      "public health",
+      "503-988-3674",
+      "Multnomah County"
+    ]
+  },
+  {
+    "title": "211info - find shelter, food and help",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-sh-211",
+    "snippet": "Dial 211 to find shelters, warming and cooling spaces, food, rent and utility help, and other services in Oregon and SW Washington.",
+    "keywords": [
+      "211",
+      "shelter",
+      "food",
+      "help",
+      "211",
+      "866-698-6155",
+      "Oregon and SW Washington"
+    ]
+  },
+  {
+    "title": "Multnomah County severe-weather shelters (activated only in severe cold)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-sh-severe-weather",
+    "snippet": "Extra warming shelters open only when the county and City of Portland activate them for dangerous winter weather.",
+    "keywords": [
+      "warming",
+      "shelter",
+      "cold",
+      "211",
+      "Multnomah County"
+    ]
+  },
+  {
+    "title": "Cooling centers (activated during heat)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-sh-cooling",
+    "snippet": "Cooling centers open during heat events. Locations change each time.",
+    "keywords": [
+      "heat",
+      "cooling",
+      "211",
+      "Gresham / Multnomah County"
+    ]
+  },
+  {
+    "title": "Oregon Food Bank",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-sh-food-bank",
+    "snippet": "Regional food bank supplying pantries and free food markets. Find a pantry with the Food Finder or by calling 211.",
+    "keywords": [
+      "food",
+      "pantry",
+      "503-282-0555",
+      "Oregon and Clark County, WA"
+    ]
+  },
+  {
+    "title": "SNAP and food benefits (Oregon)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-sh-snap",
+    "snippet": "Oregon's food benefits (SNAP) and emergency food resources are run by the Oregon Department of Human Services.",
+    "keywords": [
+      "food",
+      "SNAP",
+      "benefits",
+      "Oregon"
+    ]
+  },
+  {
+    "title": "Gresham sandbag station (seasonal)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-sh-sandbags",
+    "snippet": "Sandbags for Gresham residents and homeowners during the rainy season, typically November to April.",
+    "keywords": [
+      "flood",
+      "sandbags",
+      "City of Gresham"
+    ]
+  },
+  {
+    "title": "Portland General Electric (PGE) - power outages",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-pge",
+    "snippet": "Electric utility for Gresham and much of the Portland metro area.",
+    "keywords": [
+      "power",
+      "outage",
+      "electric",
+      "503-464-7777",
+      "800-544-1795",
+      "1-800-542-8818",
+      "503-228-6322",
+      "Gresham, most of Portland and much of the metro area"
+    ]
+  },
+  {
+    "title": "Pacific Power - outages",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-pacific",
+    "snippet": "Electric utility for parts of the Portland area and much of Oregon outside PGE territory.",
+    "keywords": [
+      "power",
+      "outage",
+      "1-877-508-5088",
+      "Pacific Power service areas"
+    ]
+  },
+  {
+    "title": "Clark Public Utilities (WA) - outages",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-clark-pud",
+    "snippet": "Electric utility for Clark County, Washington.",
+    "keywords": [
+      "power",
+      "outage",
+      "Washington",
+      "360-992-8000",
+      "360-992-3000",
+      "Clark County, WA"
+    ]
+  },
+  {
+    "title": "NW Natural - gas leak / smell of gas",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-nwnatural",
+    "snippet": "If you smell gas: leave immediately, then call 911 and NW Natural's 24-hour emergency line from outside.",
+    "keywords": [
+      "gas",
+      "leak",
+      "natural gas",
+      "800-882-3377",
+      "800-422-4012",
+      "NW Natural service area (most of the Portland metro and NW Oregon, SW Washington)"
+    ]
+  },
+  {
+    "title": "City of Gresham Water Operations",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-gresham-water",
+    "snippet": "Water main breaks, hydrant leaks, flooding in the street, trees blocking city roads.",
+    "keywords": [
+      "water",
+      "main break",
+      "Gresham",
+      "503-618-2626",
+      "503-661-3906",
+      "City of Gresham water service area"
+    ]
+  },
+  {
+    "title": "Rockwood Water PUD",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-rockwood",
+    "snippet": "Water provider for parts of west Gresham, Fairview and Wood Village.",
+    "keywords": [
+      "water",
+      "503-665-4179",
+      "Rockwood Water PUD service area"
+    ]
+  },
+  {
+    "title": "Portland Water Bureau",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-portland-water",
+    "snippet": "Water main breaks, sudden loss of water, water in the street (24-hour line).",
+    "keywords": [
+      "water",
+      "main break",
+      "Portland",
+      "503-823-4874",
+      "503-823-7770",
+      "503-823-7525",
+      "City of Portland and wholesale customers"
+    ]
+  },
+  {
+    "title": "Boil-water and drinking-water advisories",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-boil-water",
+    "snippet": "Advisories come from your water provider; Oregon Health Authority Drinking Water Services publishes current advisories.",
+    "keywords": [
+      "boil water",
+      "drinking water",
+      "Oregon"
+    ]
+  },
+  {
+    "title": "Gresham garbage haulers",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-gresham-garbage",
+    "snippet": "During storms, collection may be delayed; missed pickups are collected the following week at no extra cost.",
+    "keywords": [
+      "garbage",
+      "recycling",
+      "503-257-1331",
+      "503-665-2424",
+      "503-668-8300",
+      "503-666-3488",
+      "1-800-808-5901",
+      "City of Gresham"
+    ]
+  },
+  {
+    "title": "Call 811 before you dig",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-811",
+    "snippet": "Free utility locate service before digging (fences, posts, trenches).",
+    "keywords": [
+      "811",
+      "digging",
+      "811",
+      "United States"
+    ],
+    "universal": true
+  },
+  {
+    "title": "Phone and internet outages",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-ut-telecom",
+    "snippet": "When networks are congested, text instead of calling, keep calls short, and keep 911 lines free for emergencies.",
+    "keywords": [
+      "phone",
+      "internet",
+      "outage",
+      "All"
+    ],
+    "universal": true
+  },
+  {
+    "title": "TriMet (buses, MAX light rail)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-tr-trimet",
+    "snippet": "Public transit for the Portland metro area; MAX Blue Line serves Gresham.",
+    "keywords": [
+      "transit",
+      "bus",
+      "MAX",
+      "503-238-7433",
+      "Portland metro (Oregon)"
+    ]
+  },
+  {
+    "title": "C-TRAN (Clark County, WA)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-tr-ctran",
+    "snippet": "Public transit for Vancouver and Clark County, Washington.",
+    "keywords": [
+      "transit",
+      "Vancouver",
+      "360-695-0123",
+      "Clark County, WA"
+    ]
+  },
+  {
+    "title": "ODOT TripCheck - Oregon road conditions",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-tr-tripcheck",
+    "snippet": "Road closures, chain requirements, mountain passes, cameras.",
+    "keywords": [
+      "roads",
+      "closures",
+      "511",
+      "511",
+      "800-977-6368",
+      "Oregon"
+    ]
+  },
+  {
+    "title": "WSDOT - Washington road conditions",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-tr-wsdot",
+    "snippet": "Washington State traveller information, including I-5, I-205 and SR-14.",
+    "keywords": [
+      "roads",
+      "Washington",
+      "511",
+      "511",
+      "Washington"
+    ]
+  },
+  {
+    "title": "Gresham winter road priorities",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-tr-gresham-roads",
+    "snippet": "Gresham treats and plows streets in priority order during snow and ice.",
+    "keywords": [
+      "snow",
+      "ice",
+      "plow",
+      "City of Gresham"
+    ]
+  },
+  {
+    "title": "Portland International Airport (PDX)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-tr-pdx",
+    "snippet": "Flight delays and cancellations: check with your airline.",
+    "keywords": [
+      "airport",
+      "flights",
+      "Portland"
+    ]
+  },
+  {
+    "title": "National Weather Service - Portland forecast office",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-wx-nws-pqr",
+    "snippet": "Issues forecasts, watches and warnings for NW Oregon and SW Washington.",
+    "keywords": [
+      "weather",
+      "NWS",
+      "forecast",
+      "(503) 261-9246",
+      "NW Oregon and SW Washington"
+    ]
+  },
+  {
+    "title": "USGS Cascades Volcano Observatory",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-wx-cvo",
+    "snippet": "Monitors Mount Hood, Mount St. Helens and other Cascade volcanoes; issues volcano alerts.",
+    "keywords": [
+      "volcano",
+      "Mount Hood",
+      "Mount St. Helens",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Hazard maps to check while online",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-wx-hazard-maps",
+    "snippet": "Look up flood, landslide, earthquake and wildfire risk for an address before you need it.",
+    "keywords": [
+      "hazard map",
+      "flood",
+      "landslide",
+      "Oregon / Washington"
+    ]
+  },
+  {
+    "title": "City of Gresham - City Hall",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-gresham",
+    "snippet": "City services, permits, utilities billing, parks and reporting issues (potholes, graffiti, streetlights).",
+    "keywords": [
+      "city hall",
+      "Gresham",
+      "government",
+      "503-618-3000",
+      "City of Gresham"
+    ]
+  },
+  {
+    "title": "Multnomah County / City of Portland information line (311)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-multco",
+    "snippet": "General information for county and City of Portland services.",
+    "keywords": [
+      "311",
+      "county",
+      "Portland",
+      "503-823-4000",
+      "711",
+      "Multnomah County / Portland"
+    ]
+  },
+  {
+    "title": "City of Troutdale",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-troutdale",
+    "snippet": "City hall for Troutdale.",
+    "keywords": [
+      "Troutdale",
+      "government",
+      "503-665-5175",
+      "Troutdale"
+    ]
+  },
+  {
+    "title": "City of Fairview",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-fairview",
+    "snippet": "City hall for Fairview.",
+    "keywords": [
+      "Fairview",
+      "government",
+      "503-665-7929",
+      "Fairview"
+    ]
+  },
+  {
+    "title": "East County Library",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-lib-eastcounty",
+    "snippet": "Multnomah County Library branch: books, computers, Wi-Fi, printing, community programs.",
+    "keywords": [
+      "library",
+      "Wi-Fi",
+      "computers",
+      "Gresham"
+    ]
+  },
+  {
+    "title": "Rockwood Library",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-lib-rockwood",
+    "snippet": "Multnomah County Library branch: books, computers, Wi-Fi, printing, community programs.",
+    "keywords": [
+      "library",
+      "Wi-Fi",
+      "computers",
+      "Rockwood / west Gresham"
+    ]
+  },
+  {
+    "title": "Troutdale Library",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-lib-troutdale",
+    "snippet": "Multnomah County Library branch: books, computers, Wi-Fi, printing, community programs.",
+    "keywords": [
+      "library",
+      "Wi-Fi",
+      "computers",
+      "Troutdale"
+    ]
+  },
+  {
+    "title": "Fairview-Columbia Library",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-lib-fairview",
+    "snippet": "Multnomah County Library branch: books, computers, Wi-Fi, printing, community programs.",
+    "keywords": [
+      "library",
+      "Wi-Fi",
+      "computers",
+      "Fairview"
+    ]
+  },
+  {
+    "title": "Midland Library",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-lib-midland",
+    "snippet": "Multnomah County Library branch: books, computers, Wi-Fi, printing, community programs.",
+    "keywords": [
+      "library",
+      "Wi-Fi",
+      "computers",
+      "East Portland"
+    ]
+  },
+  {
+    "title": "Central Library",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-lib-central",
+    "snippet": "Multnomah County Library branch: books, computers, Wi-Fi, printing, community programs.",
+    "keywords": [
+      "library",
+      "Wi-Fi",
+      "computers",
+      "Downtown Portland"
+    ]
+  },
+  {
+    "title": "Regional geography at a glance",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-co-geography",
+    "snippet": "Gresham sits on the east side of the Portland metro area, between the Columbia River to the north and the Cascade foothills to the east.",
+    "keywords": [
+      "geography",
+      "Columbia River",
+      "Willamette",
+      "Mount Hood",
+      "Portland metro"
+    ]
+  },
+  {
+    "title": "Earthquakes and the Cascadia Subduction Zone",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-earthquake",
+    "snippet": "The Pacific Northwest faces a future magnitude 9 Cascadia earthquake as well as smaller local quakes. Shaking can last minutes and services may be out for weeks.",
+    "keywords": [
+      "earthquake",
+      "Cascadia",
+      "ShakeAlert",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Wildfire and evacuation levels",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-wildfire",
+    "snippet": "Wildfire can threaten the Gorge, Mount Hood foothills and urban edges. Oregon uses three evacuation levels.",
+    "keywords": [
+      "wildfire",
+      "evacuation",
+      "Level 3",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Wildfire smoke",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-smoke",
+    "snippet": "Smoke can travel hundreds of miles; fine particles harm lungs and hearts, especially for children, older adults and people with heart or lung disease.",
+    "keywords": [
+      "smoke",
+      "air quality",
+      "AQI",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Flooding and landslides",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-flood",
+    "snippet": "Heavy autumn and winter rain can flood streams and streets and trigger landslides on steep slopes.",
+    "keywords": [
+      "flood",
+      "landslide",
+      "rain",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Winter storms, snow and ice",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-winter",
+    "snippet": "East winds from the Columbia River Gorge bring the region's worst ice storms; even a little ice can close roads and bring down trees and power lines.",
+    "keywords": [
+      "snow",
+      "ice",
+      "cold",
+      "freezing",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Extreme heat",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-heat",
+    "snippet": "Heat is the deadliest weather hazard. It can be dangerous even below 90 F, especially after several hot days and warm nights - many local homes have no air conditioning.",
+    "keywords": [
+      "heat",
+      "cooling",
+      "heat stroke",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Extended power outages",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-power",
+    "snippet": "Storms can cut power for days. Plan for light, heat, refrigeration, medical devices and communications.",
+    "keywords": [
+      "power outage",
+      "generator",
+      "carbon monoxide",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Severe wind storms",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-wind",
+    "snippet": "Autumn and winter wind storms bring down trees and power lines across the region.",
+    "keywords": [
+      "wind",
+      "trees",
+      "power lines",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Volcanic hazards (Mount Hood, Mount St. Helens)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-volcano",
+    "snippet": "The Portland area is within sight of active Cascade volcanoes. The most likely local effect of an eruption is ashfall; lahars (volcanic mudflows) mainly threaten river valleys draining the volcanoes.",
+    "keywords": [
+      "volcano",
+      "ash",
+      "lahar",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Water supply interruptions and storage",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-water",
+    "snippet": "After an earthquake or major main break, tap water may be unavailable or unsafe for days to weeks.",
+    "keywords": [
+      "water",
+      "storage",
+      "bleach",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Emergency toilet (twin bucket)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-toilet",
+    "snippet": "If sewers fail after an earthquake, you need a safe way to deal with human waste. In much of the Portland area (high water table) the Twin Bucket system is recommended.",
+    "keywords": [
+      "toilet",
+      "sanitation",
+      "earthquake",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Family communications plan",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-comms-plan",
+    "snippet": "Phones may be overloaded or down after a disaster. Agree a plan before you need it.",
+    "keywords": [
+      "family plan",
+      "communications",
+      "meeting place",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "Plan for pets and animals",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-pr-animals",
+    "snippet": "Include animals in every plan - many shelters only accept service animals, so plan alternatives.",
+    "keywords": [
+      "pets",
+      "animals",
+      "Pacific Northwest"
+    ]
+  },
+  {
+    "title": "NOAA Weather Radio WWF94 - Neahkahnie (162.425 MHz)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-nwr-wwf94",
+    "snippet": "Continuous NWS weather broadcasts and alerts from Neahkahnie Mtn.. Covers: Clatsop OR, Tillamook OR.",
+    "keywords": [
+      "NOAA",
+      "weather radio",
+      "NWR",
+      "SAME",
+      "WWF94",
+      "Clatsop OR, Tillamook OR"
+    ],
+    "freq": "162.425 MHz"
+  },
+  {
+    "title": "NOAA Weather Radio WXL96 - Salem (162.475 MHz)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-nwr-wxl96",
+    "snippet": "Continuous NWS weather broadcasts and alerts from Prospect Hill. Covers: Benton OR, Clackamas OR, Linn OR, Marion OR, Polk OR, Yamhill OR.",
+    "keywords": [
+      "NOAA",
+      "weather radio",
+      "NWR",
+      "SAME",
+      "WXL96",
+      "Benton OR, Clackamas OR, Linn OR, Marion OR, Polk OR, Yamhill OR"
+    ],
+    "freq": "162.475 MHz"
+  },
+  {
+    "title": "NOAA Weather Radio WWF95 - Tillamook (162.475 MHz)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-nwr-wwf95",
+    "snippet": "Continuous NWS weather broadcasts and alerts from Cape Mears. Covers: Tillamook OR.",
+    "keywords": [
+      "NOAA",
+      "weather radio",
+      "NWR",
+      "SAME",
+      "WWF95",
+      "Tillamook OR"
+    ],
+    "freq": "162.475 MHz"
+  },
+  {
+    "title": "NOAA Weather Radio WNG697 - Mt Hebo (162.525 MHz)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-nwr-wng697",
+    "snippet": "Continuous NWS weather broadcasts and alerts from Tillamook Hospital. Covers: Lincoln OR, Tillamook OR.",
+    "keywords": [
+      "NOAA",
+      "weather radio",
+      "NWR",
+      "SAME",
+      "WNG697",
+      "Lincoln OR, Tillamook OR"
+    ],
+    "freq": "162.525 MHz"
+  },
+  {
+    "title": "NOAA Weather Radio WNG604 - Davis Peak (162.525 MHz)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-nwr-wng604",
+    "snippet": "Continuous NWS weather broadcasts and alerts from Longview. Covers: Clark WA, Columbia OR, Cowlitz WA.",
+    "keywords": [
+      "NOAA",
+      "weather radio",
+      "NWR",
+      "SAME",
+      "WNG604",
+      "Clark WA, Columbia OR, Cowlitz WA"
+    ],
+    "freq": "162.525 MHz"
+  },
+  {
+    "title": "NOAA Weather Radio KEC91 - Astoria (162.400 MHz)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-nwr-kec91",
+    "snippet": "Continuous NWS weather broadcasts and alerts from Naselle Ridge. Covers: Clatsop OR, Columbia OR, Grays Harbor WA, Pacific WA, Wahkiakum WA.",
+    "keywords": [
+      "NOAA",
+      "weather radio",
+      "NWR",
+      "SAME",
+      "KEC91",
+      "Clatsop OR, Columbia OR, Grays Harbor WA, Pacific WA, Wahkiakum WA"
+    ],
+    "freq": "162.4 MHz"
+  },
+  {
+    "title": "NOAA Weather Radio WXM34 - The Dalles (162.400 MHz)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-nwr-wxm34",
+    "snippet": "Continuous NWS weather broadcasts and alerts from Columbia Gorge. Covers: Hood River OR, Klickitat WA, Sherman OR, Skamania WA, Wasco OR.",
+    "keywords": [
+      "NOAA",
+      "weather radio",
+      "NWR",
+      "SAME",
+      "WXM34",
+      "Hood River OR, Klickitat WA, Sherman OR, Skamania WA, Wasco OR"
+    ],
+    "freq": "162.4 MHz"
+  },
+  {
+    "title": "NOAA Weather Radio KIG98 - Portland (162.550 MHz)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-nwr-kig98",
+    "snippet": "Continuous NWS weather broadcasts and alerts from Goat Mtn.. Covers: Clackamas OR, Clark WA, Columbia OR, Cowlitz WA, Multnomah OR, Skamania WA, Washington OR.",
+    "keywords": [
+      "NOAA",
+      "weather radio",
+      "NWR",
+      "SAME",
+      "KIG98",
+      "Clackamas OR, Clark WA, Columbia OR, Cowlitz WA, Multnomah OR, Skamania WA, Washington OR"
+    ],
+    "freq": "162.55 MHz"
+  },
+  {
+    "title": "National simplex calling frequencies (amateur)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rad-calling",
+    "snippet": "Common places to call for contact without a repeater: 146.520 MHz FM (2 m) and 446.000 MHz FM (70 cm).",
+    "keywords": [
+      "simplex",
+      "146.52",
+      "446.000",
+      "calling",
+      "United States"
+    ],
+    "freq": "146.52 MHz",
+    "universal": true
+  },
+  {
+    "title": "Portland NET radio nets (weekly)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rad-net-nets",
+    "snippet": "NET amateur operators meet every Sunday: chat net 7:00 pm on K7LJ 443.300 MHz (+5 MHz, 100.0 Hz PL); training net 8:10 pm on the ARRG repeater 147.040 MHz (+600 kHz, 100.0 Hz PL).",
+    "keywords": [
+      "NET",
+      "net",
+      "147.040",
+      "ARES",
+      "Portland metro"
+    ],
+    "freq": "147.04 MHz"
+  },
+  {
+    "title": "Multnomah County ARES net (unconfirmed schedule)",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rad-ares-mc",
+    "snippet": "Reported Wednesday 7:00 pm net on 146.84 MHz (no tone), from a 2022 ARES newsletter.",
+    "keywords": [
+      "ARES",
+      "RACES",
+      "net",
+      "146.84",
+      "Multnomah County"
+    ],
+    "freq": "146.84 MHz"
+  },
+  {
+    "title": "Clark County Amateur Radio Club (W7AIA) - EYEWARN net",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rad-ccarc",
+    "snippet": "Weekly EYEWARN net reported Thursday 7:00 pm on the W7AIA 147.240 MHz repeater (2019 source).",
+    "keywords": [
+      "Clark County",
+      "EYEWARN",
+      "ARES",
+      "W7AIA",
+      "Clark County, WA"
+    ],
+    "freq": "147.24 MHz"
+  },
+  {
+    "title": "FRS, GMRS, MURS and CB - licence-free and licensed personal radio",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rad-personal",
+    "snippet": "FRS (22 channels), MURS (5 VHF channels) and CB need no licence; GMRS needs an FCC licence (no exam) and allows repeaters.",
+    "keywords": [
+      "FRS",
+      "GMRS",
+      "MURS",
+      "CB",
+      "walkie-talkie",
+      "United States"
+    ],
+    "universal": true
+  },
+  {
+    "title": "Marine VHF on the Columbia and Willamette rivers",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rad-marine",
+    "snippet": "Boaters: VHF channel 16 (156.800 MHz) is for distress, safety and calling; the U.S. Coast Guard monitors it.",
+    "keywords": [
+      "marine",
+      "channel 16",
+      "Coast Guard",
+      "boat",
+      "Columbia River, Willamette River"
+    ],
+    "freq": "156.8 MHz",
+    "universal": true
+  },
+  {
+    "title": "Meshtastic and MeshCore in the region",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rad-mesh",
+    "snippet": "LoRa mesh texting on the US 902-928 MHz band without a licence. Listed local groups: PDXMesh (Portland & SW Washington) and MeshOregon.",
+    "keywords": [
+      "Meshtastic",
+      "MeshCore",
+      "LoRa",
+      "mesh",
+      "PDXMesh",
+      "Portland & SW Washington"
+    ]
+  },
+  {
+    "title": "Who may transmit where",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rad-rules",
+    "snippet": "Listening is legal on all of these frequencies; transmitting is not.",
+    "keywords": [
+      "licence",
+      "FCC",
+      "legal",
+      "United States"
+    ],
+    "universal": true
+  },
+  {
+    "title": "KB7PSM 145.1100 MHz - Scholls",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kb7psm-1451100-1",
+    "snippet": "Coordinated amateur repeater near Scholls. Listen 145.1100 MHz, transmit 144.5100 MHz (-0.6 MHz), tone not listed.",
+    "keywords": [
       "repeater",
-      "emergency contact"
-    ]
+      "amateur",
+      "ham",
+      "KB7PSM",
+      "145.110",
+      "Scholls (North Willamette Valley)"
+    ],
+    "freq": "145.11 MHz"
   },
   {
-    "title": "Emergency (police/fire/medical)",
+    "title": "WA7ABU 145.1900 MHz - Mill City",
     "section": "local",
     "section_label": "Local Information",
-    "url": "/utility/local/",
-    "snippet": "911 - Universal in the US - not region-specific.",
+    "url": "/utility/local/#e-rpt-wa7abu-1451900-2",
+    "snippet": "Coordinated amateur repeater near Mill City. Listen 145.1900 MHz, transmit 144.5900 MHz (-0.6 MHz), tone 100.0 Hz.",
     "keywords": [
-      "Emergency (police/fire/medical)",
-      "911"
-    ]
+      "repeater",
+      "amateur",
+      "ham",
+      "WA7ABU",
+      "145.190",
+      "Mill City (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "145.19 MHz"
   },
   {
-    "title": "Poison Control",
+    "title": "K7LJ 145.2300 MHz - Portland",
     "section": "local",
     "section_label": "Local Information",
-    "url": "/utility/local/",
-    "snippet": "1-800-222-1222 - National Poison Control Center - free, 24/7, works from anywhere in the US. Same number cited in the First Aid section.",
+    "url": "/utility/local/#e-rpt-k7lj-1452300-3",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 145.2300 MHz, transmit 144.6300 MHz (-0.6 MHz), tone not listed.",
     "keywords": [
-      "Poison Control",
-      "1-800-222-1222"
-    ]
+      "repeater",
+      "amateur",
+      "ham",
+      "K7LJ",
+      "145.230",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "145.23 MHz"
+  },
+  {
+    "title": "KJ7IY 145.2700 MHz - Timber",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-1452700-4",
+    "snippet": "Coordinated amateur repeater near Timber. Listen 145.2700 MHz, transmit 144.6700 MHz (-0.6 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "145.270",
+      "Timber (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "145.27 MHz"
+  },
+  {
+    "title": "AB7BS 145.3100 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ab7bs-1453100-5",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 145.3100 MHz, transmit 144.7100 MHz (-0.6 MHz), tone 123.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "AB7BS",
+      "145.310",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "145.31 MHz"
+  },
+  {
+    "title": "AB7F 145.3700 MHz - Vancouver WA",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ab7f-1453700-6",
+    "snippet": "Coordinated amateur repeater near Vancouver WA. Listen 145.3700 MHz, transmit 144.7700 MHz (-0.6 MHz), tone 123.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "AB7F",
+      "145.370",
+      "Vancouver WA (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "145.37 MHz"
+  },
+  {
+    "title": "K7LJ 145.3900 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7lj-1453900-7",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 145.3900 MHz, transmit 144.7900 MHz (-0.6 MHz), tone 100.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7LJ",
+      "145.390",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "145.39 MHz"
+  },
+  {
+    "title": "N7LF 145.4100 MHz - Corbett",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7lf-1454100-8",
+    "snippet": "Coordinated amateur repeater near Corbett. Listen 145.4100 MHz, transmit 144.8100 MHz (-0.6 MHz), tone 100.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7LF",
+      "145.410",
+      "Corbett (Select One)"
+    ],
+    "freq": "145.41 MHz"
+  },
+  {
+    "title": "KJ7IY 145.4300 MHz - Colton",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-1454300-9",
+    "snippet": "Coordinated amateur repeater near Colton. Listen 145.4300 MHz, transmit 144.8300 MHz (-0.6 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "145.430",
+      "Colton (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "145.43 MHz"
+  },
+  {
+    "title": "KR7IS 145.4700 MHz - Newberg",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kr7is-1454700-10",
+    "snippet": "Coordinated amateur repeater near Newberg. Listen 145.4700 MHz, transmit 144.8700 MHz (-0.6 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KR7IS",
+      "145.470",
+      "Newberg (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "145.47 MHz"
+  },
+  {
+    "title": "WB7DZG 146.6200 MHz - Gaston",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb7dzg-1466200-11",
+    "snippet": "Coordinated amateur repeater near Gaston. Listen 146.6200 MHz, transmit 146.0200 MHz (-0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB7DZG",
+      "146.620",
+      "Gaston (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "146.62 MHz"
+  },
+  {
+    "title": "KE7AWR 146.7000 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ke7awr-1467000-12",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 146.7000 MHz, transmit 146.1000 MHz (-0.6 MHz), tone 100.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KE7AWR",
+      "146.700",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "146.7 MHz"
+  },
+  {
+    "title": "KJ7IY 146.8000 MHz - Sandy",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-1468000-13",
+    "snippet": "Coordinated amateur repeater near Sandy. Listen 146.8000 MHz, transmit 146.2000 MHz (-0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "146.800",
+      "Sandy (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "146.8 MHz"
+  },
+  {
+    "title": "KJ7IY 146.8000 MHz - Welches",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-1468000-14",
+    "snippet": "Coordinated amateur repeater near Welches. Listen 146.8000 MHz, transmit 146.2000 MHz (-0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "146.800",
+      "Welches (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "146.8 MHz"
+  },
+  {
+    "title": "KJ7IY 146.8000 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-1468000-15",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 146.8000 MHz, transmit 146.2000 MHz (-0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "146.800",
+      "Portland (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "146.8 MHz"
+  },
+  {
+    "title": "KJ7IY 146.8000 MHz - West Linn",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-1468000-16",
+    "snippet": "Coordinated amateur repeater near West Linn. Listen 146.8000 MHz, transmit 146.2000 MHz (-0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "146.800",
+      "West Linn (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "146.8 MHz"
+  },
+  {
+    "title": "W7LT 146.8400 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7lt-1468400-17",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 146.8400 MHz, transmit 146.2400 MHz (-0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7LT",
+      "146.840",
+      "Portland (Portland)"
+    ],
+    "freq": "146.84 MHz"
+  },
+  {
+    "title": "AH6LE 146.9200 MHz - Newberg",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ah6le-1469200-18",
+    "snippet": "Coordinated amateur repeater near Newberg. Listen 146.9200 MHz, transmit 146.3200 MHz (-0.6 MHz), tone 100.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "AH6LE",
+      "146.920",
+      "Newberg (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "146.92 MHz"
+  },
+  {
+    "title": "W7LT 146.9400 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7lt-1469400-19",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 146.9400 MHz, transmit 146.3400 MHz (-0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7LT",
+      "146.940",
+      "Portland (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "146.94 MHz"
+  },
+  {
+    "title": "AB7BS 146.9800 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ab7bs-1469800-20",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 146.9800 MHz, transmit 146.3800 MHz (-0.6 MHz), tone DCS 023.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "AB7BS",
+      "146.980",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "146.98 MHz"
+  },
+  {
+    "title": "K7RPT 147.0400 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7rpt-1470400-21",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 147.0400 MHz, transmit 147.6400 MHz (+0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7RPT",
+      "147.040",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "147.04 MHz"
+  },
+  {
+    "title": "K7RPT 147.1200 MHz - Timberline",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7rpt-1471200-22",
+    "snippet": "Coordinated amateur repeater near Timberline. Listen 147.1200 MHz, transmit 147.7200 MHz (+0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7RPT",
+      "147.120",
+      "Timberline (Portland Metro)"
+    ],
+    "freq": "147.12 MHz"
+  },
+  {
+    "title": "W7AC 147.1400 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7ac-1471400-23",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 147.1400 MHz, transmit 147.7400 MHz (+0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7AC",
+      "147.140",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "147.14 MHz"
+  },
+  {
+    "title": "W7LT 147.1800 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7lt-1471800-24",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 147.1800 MHz, transmit 147.7800 MHz (+0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7LT",
+      "147.180",
+      "Portland (Portland)"
+    ],
+    "freq": "147.18 MHz"
+  },
+  {
+    "title": "W7AIA 147.2400 MHz - Vancouver WA",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7aia-1472400-25",
+    "snippet": "Coordinated amateur repeater near Vancouver WA. Listen 147.2400 MHz, transmit 147.8400 MHz (+0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7AIA",
+      "147.240",
+      "Vancouver WA (Sw Washington)"
+    ],
+    "freq": "147.24 MHz"
+  },
+  {
+    "title": "WB7QIW 147.2800 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb7qiw-1472800-26",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 147.2800 MHz, transmit 147.8800 MHz (+0.6 MHz), tone 167.9 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB7QIW",
+      "147.280",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "147.28 MHz"
+  },
+  {
+    "title": "K7RPT 147.3800 MHz - Midway",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7rpt-1473800-27",
+    "snippet": "Coordinated amateur repeater near Midway. Listen 147.3800 MHz, transmit 147.9800 MHz (+0.6 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7RPT",
+      "147.380",
+      "Midway (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "147.38 MHz"
+  },
+  {
+    "title": "K7ICY 440.1000 MHz - Tigard",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7icy-4401000-28",
+    "snippet": "Coordinated amateur repeater near Tigard. Listen 440.1000 MHz, transmit 445.1000 MHz (+5 MHz), tone 162.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7ICY",
+      "440.100",
+      "Tigard (Portland Metro)"
+    ],
+    "freq": "440.1 MHz"
+  },
+  {
+    "title": "KD7ZDO 440.1250 MHz - Welches",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kd7zdo-4401250-29",
+    "snippet": "Coordinated amateur repeater near Welches. Listen 440.1250 MHz, transmit 445.1250 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KD7ZDO",
+      "440.125",
+      "Welches (Nw Orego)"
+    ],
+    "freq": "440.125 MHz"
+  },
+  {
+    "title": "W7OZM 440.3000 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7ozm-4403000-30",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 440.3000 MHz, transmit 445.3000 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7OZM",
+      "440.300",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "440.3 MHz"
+  },
+  {
+    "title": "W7RAT 440.4000 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7rat-4404000-31",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 440.4000 MHz, transmit 445.4000 MHz (+5 MHz), tone 123.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7RAT",
+      "440.400",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "440.4 MHz"
+  },
+  {
+    "title": "N7PIR 440.4500 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7pir-4404500-32",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 440.4500 MHz, transmit 445.4500 MHz (+5 MHz), tone 103.5 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7PIR",
+      "440.450",
+      "Portland (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "440.45 MHz"
+  },
+  {
+    "title": "K0HSU 440.4750 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k0hsu-4404750-33",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 440.4750 MHz, transmit 445.4750 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K0HSU",
+      "440.475",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "440.475 MHz"
+  },
+  {
+    "title": "AB7BS 440.5000 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ab7bs-4405000-34",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 440.5000 MHz, transmit 445.5000 MHz (+5 MHz), tone DCS 125.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "AB7BS",
+      "440.500",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "440.5 MHz"
+  },
+  {
+    "title": "K7RPT 440.5125 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7rpt-4405125-35",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 440.5125 MHz, transmit 445.5125 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7RPT",
+      "440.512",
+      "Portland (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "440.512 MHz"
+  },
+  {
+    "title": "WB2QHS 440.6750 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb2qhs-4406750-36",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 440.6750 MHz, transmit 445.6750 MHz (+5 MHz), tone 136.5 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB2QHS",
+      "440.675",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "440.675 MHz"
+  },
+  {
+    "title": "K7AWR 440.7500 MHz - Vancouver",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7awr-4407500-37",
+    "snippet": "Coordinated amateur repeater near Vancouver. Listen 440.7500 MHz, transmit 445.7500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7AWR",
+      "440.750",
+      "Vancouver (Sw Washington)"
+    ],
+    "freq": "440.75 MHz"
+  },
+  {
+    "title": "NA7A 440.7500 MHz - Tualatin",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-na7a-4407500-38",
+    "snippet": "Coordinated amateur repeater near Tualatin. Listen 440.7500 MHz, transmit 445.7500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "NA7A",
+      "440.750",
+      "Tualatin (Portland)"
+    ],
+    "freq": "440.75 MHz"
+  },
+  {
+    "title": "KE7AWR 441.2250 MHz - Hillsboro",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ke7awr-4412250-39",
+    "snippet": "Coordinated amateur repeater near Hillsboro. Listen 441.2250 MHz, transmit 446.2250 MHz (+5 MHz), tone 100.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KE7AWR",
+      "441.225",
+      "Hillsboro (Portland Metro)"
+    ],
+    "freq": "441.225 MHz"
+  },
+  {
+    "title": "KA7AGH 441.3250 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ka7agh-4413250-40",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 441.3250 MHz, transmit 446.3250 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KA7AGH",
+      "441.325",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "441.325 MHz"
+  },
+  {
+    "title": "AB7BS 441.3500 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ab7bs-4413500-41",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 441.3500 MHz, transmit 446.3500 MHz (+5 MHz), tone DCS 023.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "AB7BS",
+      "441.350",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "441.35 MHz"
+  },
+  {
+    "title": "WB6EGS 441.4000 MHz - Colton",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb6egs-4414000-42",
+    "snippet": "Coordinated amateur repeater near Colton. Listen 441.4000 MHz, transmit 446.4000 MHz (+5 MHz), tone 88.5 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB6EGS",
+      "441.400",
+      "Colton (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "441.4 MHz"
+  },
+  {
+    "title": "KE7AWR 441.6250 MHz - Gresham",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ke7awr-4416250-43",
+    "snippet": "Coordinated amateur repeater near Gresham. Listen 441.6250 MHz, transmit 446.6250 MHz (+5 MHz), tone 146.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KE7AWR",
+      "441.625",
+      "Gresham (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "441.625 MHz"
+  },
+  {
+    "title": "WA7DRO 441.6500 MHz - West Linn",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wa7dro-4416500-44",
+    "snippet": "Coordinated amateur repeater near West Linn. Listen 441.6500 MHz, transmit 446.6500 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WA7DRO",
+      "441.650",
+      "West Linn (Portland Metro)"
+    ],
+    "freq": "441.65 MHz"
+  },
+  {
+    "title": "KJ7IY 441.8250 MHz - Timber",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-4418250-45",
+    "snippet": "Coordinated amateur repeater near Timber. Listen 441.8250 MHz, transmit 446.8250 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "441.825",
+      "Timber (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "441.825 MHz"
+  },
+  {
+    "title": "AH6LE 441.8750 MHz - Sherwood",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ah6le-4418750-46",
+    "snippet": "Coordinated amateur repeater near Sherwood. Listen 441.8750 MHz, transmit 446.8750 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "AH6LE",
+      "441.875",
+      "Sherwood (Null)"
+    ],
+    "freq": "441.875 MHz"
+  },
+  {
+    "title": "N7EI 441.9250 MHz - Deer Island",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7ei-4419250-47",
+    "snippet": "Coordinated amateur repeater near Deer Island. Listen 441.9250 MHz, transmit 446.9250 MHz (+5 MHz), tone 114.8 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7EI",
+      "441.925",
+      "Deer Island (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "441.925 MHz"
+  },
+  {
+    "title": "KE7AWR 441.9500 MHz - Boring Oregon",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ke7awr-4419500-48",
+    "snippet": "Coordinated amateur repeater near Boring Oregon. Listen 441.9500 MHz, transmit 446.9500 MHz (+5 MHz), tone 100.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KE7AWR",
+      "441.950",
+      "Boring Oregon (Portland Metro)"
+    ],
+    "freq": "441.95 MHz"
+  },
+  {
+    "title": "W7PMH 442.0250 MHz - Milwaukie",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7pmh-4420250-49",
+    "snippet": "Coordinated amateur repeater near Milwaukie. Listen 442.0250 MHz, transmit 447.0250 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7PMH",
+      "442.025",
+      "Milwaukie ()"
+    ],
+    "freq": "442.025 MHz"
+  },
+  {
+    "title": "KD7ZDO 442.0750 MHz - Oregon City",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kd7zdo-4420750-50",
+    "snippet": "Coordinated amateur repeater near Oregon City. Listen 442.0750 MHz, transmit 447.0750 MHz (+5 MHz), tone 103.5 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KD7ZDO",
+      "442.075",
+      "Oregon City (Portland Metro)"
+    ],
+    "freq": "442.075 MHz"
+  },
+  {
+    "title": "NA7A 442.1000 MHz - Tualatin",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-na7a-4421000-51",
+    "snippet": "Coordinated amateur repeater near Tualatin. Listen 442.1000 MHz, transmit 447.1000 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "NA7A",
+      "442.100",
+      "Tualatin (Portland)"
+    ],
+    "freq": "442.1 MHz"
+  },
+  {
+    "title": "KB7PSM 442.1500 MHz - Scholls",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kb7psm-4421500-52",
+    "snippet": "Coordinated amateur repeater near Scholls. Listen 442.1500 MHz, transmit 447.1500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KB7PSM",
+      "442.150",
+      "Scholls (Portland Metro)"
+    ],
+    "freq": "442.15 MHz"
+  },
+  {
+    "title": "K7RPT 442.2250 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7rpt-4422250-53",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 442.2250 MHz, transmit 447.2250 MHz (+5 MHz), tone 103.5 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7RPT",
+      "442.225",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "442.225 MHz"
+  },
+  {
+    "title": "WB1ARB 442.2500 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb1arb-4422500-54",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 442.2500 MHz, transmit 447.2500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB1ARB",
+      "442.250",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "442.25 MHz"
+  },
+  {
+    "title": "KJ7IY 442.2750 MHz - Sherwood",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-4422750-55",
+    "snippet": "Coordinated amateur repeater near Sherwood. Listen 442.2750 MHz, transmit 447.2750 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "442.275",
+      "Sherwood (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "442.275 MHz"
+  },
+  {
+    "title": "AB7F 442.3750 MHz - Vancouver WA",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ab7f-4423750-56",
+    "snippet": "Coordinated amateur repeater near Vancouver WA. Listen 442.3750 MHz, transmit 447.3750 MHz (+5 MHz), tone 123.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "AB7F",
+      "442.375",
+      "Vancouver WA (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "442.375 MHz"
+  },
+  {
+    "title": "KE7AWR 442.4250 MHz - Sandy",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ke7awr-4424250-57",
+    "snippet": "Coordinated amateur repeater near Sandy. Listen 442.4250 MHz, transmit 447.4250 MHz (+5 MHz), tone 100.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KE7AWR",
+      "442.425",
+      "Sandy (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "442.425 MHz"
+  },
+  {
+    "title": "KA7OSM 442.5250 MHz - Aloha",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ka7osm-4425250-58",
+    "snippet": "Coordinated amateur repeater near Aloha. Listen 442.5250 MHz, transmit 447.5250 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KA7OSM",
+      "442.525",
+      "Aloha (Portland)"
+    ],
+    "freq": "442.525 MHz"
+  },
+  {
+    "title": "WB7SKD 442.6250 MHz - Gresham",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb7skd-4426250-59",
+    "snippet": "Coordinated amateur repeater near Gresham. Listen 442.6250 MHz, transmit 447.6250 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB7SKD",
+      "442.625",
+      "Gresham (Select One)"
+    ],
+    "freq": "442.625 MHz"
+  },
+  {
+    "title": "AH6LE 442.6750 MHz - Sherwood",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ah6le-4426750-60",
+    "snippet": "Coordinated amateur repeater near Sherwood. Listen 442.6750 MHz, transmit 447.6750 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "AH6LE",
+      "442.675",
+      "Sherwood (Select One)"
+    ],
+    "freq": "442.675 MHz"
+  },
+  {
+    "title": "WA7NE 442.7750 MHz - Camas",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wa7ne-4427750-61",
+    "snippet": "Coordinated amateur repeater near Camas. Listen 442.7750 MHz, transmit 447.7750 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WA7NE",
+      "442.775",
+      "Camas (Portland Metro)"
+    ],
+    "freq": "442.775 MHz"
+  },
+  {
+    "title": "KJ7IY 442.8750 MHz - Colton",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-4428750-62",
+    "snippet": "Coordinated amateur repeater near Colton. Listen 442.8750 MHz, transmit 447.8750 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "442.875",
+      "Colton (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "442.875 MHz"
+  },
+  {
+    "title": "WB7DZG 442.9250 MHz - Colton",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb7dzg-4429250-63",
+    "snippet": "Coordinated amateur repeater near Colton. Listen 442.9250 MHz, transmit 447.9250 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB7DZG",
+      "442.925",
+      "Colton (Select One)"
+    ],
+    "freq": "442.925 MHz"
+  },
+  {
+    "title": "WA7BND 443.0500 MHz - West Linn",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wa7bnd-4430500-64",
+    "snippet": "Coordinated amateur repeater near West Linn. Listen 443.0500 MHz, transmit 448.0500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WA7BND",
+      "443.050",
+      "West Linn (Portland Metro)"
+    ],
+    "freq": "443.05 MHz"
+  },
+  {
+    "title": "WA7BND 443.0500 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wa7bnd-4430500-65",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 443.0500 MHz, transmit 448.0500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WA7BND",
+      "443.050",
+      "Portland (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "443.05 MHz"
+  },
+  {
+    "title": "N7LF 443.0750 MHz - Gresham",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7lf-4430750-66",
+    "snippet": "Coordinated amateur repeater near Gresham. Listen 443.0750 MHz, transmit 448.0750 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7LF",
+      "443.075",
+      "Gresham (Portland Metro)"
+    ],
+    "freq": "443.075 MHz"
+  },
+  {
+    "title": "N7LF 443.1000 MHz - Corbett",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7lf-4431000-67",
+    "snippet": "Coordinated amateur repeater near Corbett. Listen 443.1000 MHz, transmit 448.1000 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7LF",
+      "443.100",
+      "Corbett (Select One)"
+    ],
+    "freq": "443.1 MHz"
+  },
+  {
+    "title": "W7AIA 443.1250 MHz - Yacolt",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7aia-4431250-68",
+    "snippet": "Coordinated amateur repeater near Yacolt. Listen 443.1250 MHz, transmit 448.1250 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7AIA",
+      "443.125",
+      "Yacolt (Sw Washington)"
+    ],
+    "freq": "443.125 MHz"
+  },
+  {
+    "title": "KJ7IY 443.1500 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7iy-4431500-69",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 443.1500 MHz, transmit 448.1500 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7IY",
+      "443.150",
+      "Portland (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "443.15 MHz"
+  },
+  {
+    "title": "W7PMC 443.2250 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7pmc-4432250-70",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 443.2250 MHz, transmit 448.2250 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7PMC",
+      "443.225",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "443.225 MHz"
+  },
+  {
+    "title": "N7KOJ 443.2500 MHz - Gresham",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7koj-4432500-71",
+    "snippet": "Coordinated amateur repeater near Gresham. Listen 443.2500 MHz, transmit 448.2500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7KOJ",
+      "443.250",
+      "Gresham (Portland Metro)"
+    ],
+    "freq": "443.25 MHz"
+  },
+  {
+    "title": "KA7AGH 443.2750 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ka7agh-4432750-72",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 443.2750 MHz, transmit 448.2750 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KA7AGH",
+      "443.275",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "443.275 MHz"
+  },
+  {
+    "title": "NM7B 443.3500 MHz - Beaverton",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-nm7b-4433500-73",
+    "snippet": "Coordinated amateur repeater near Beaverton. Listen 443.3500 MHz, transmit 448.3500 MHz (+5 MHz), tone 156.7 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "NM7B",
+      "443.350",
+      "Beaverton (Portland Metro)"
+    ],
+    "freq": "443.35 MHz"
+  },
+  {
+    "title": "KR7IS 443.4250 MHz - Newberg",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kr7is-4434250-74",
+    "snippet": "Coordinated amateur repeater near Newberg. Listen 443.4250 MHz, transmit 448.4250 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KR7IS",
+      "443.425",
+      "Newberg (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "443.425 MHz"
+  },
+  {
+    "title": "WB7QIW 443.4750 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb7qiw-4434750-75",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 443.4750 MHz, transmit 448.4750 MHz (+5 MHz), tone 167.9 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB7QIW",
+      "443.475",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "443.475 MHz"
+  },
+  {
+    "title": "K7MCE 443.5500 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7mce-4435500-76",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 443.5500 MHz, transmit 448.5500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7MCE",
+      "443.550",
+      "Portland (Portland)"
+    ],
+    "freq": "443.55 MHz"
+  },
+  {
+    "title": "KE7FUW 443.6750 MHz - Vancouver WA",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ke7fuw-4436750-77",
+    "snippet": "Coordinated amateur repeater near Vancouver WA. Listen 443.6750 MHz, transmit 448.6750 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KE7FUW",
+      "443.675",
+      "Vancouver WA (Portland Metro)"
+    ],
+    "freq": "443.675 MHz"
+  },
+  {
+    "title": "N7PIR 443.7000 MHz - Colton",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7pir-4437000-78",
+    "snippet": "Coordinated amateur repeater near Colton. Listen 443.7000 MHz, transmit 448.7000 MHz (+5 MHz), tone 103.5 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7PIR",
+      "443.700",
+      "Colton (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "443.7 MHz"
+  },
+  {
+    "title": "K7RPT 443.7500 MHz - Midway",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7rpt-4437500-79",
+    "snippet": "Coordinated amateur repeater near Midway. Listen 443.7500 MHz, transmit 448.7500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7RPT",
+      "443.750",
+      "Midway (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "443.75 MHz"
+  },
+  {
+    "title": "W7LT 443.7750 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7lt-4437750-80",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 443.7750 MHz, transmit 448.7750 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7LT",
+      "443.775",
+      "Portland ()"
+    ],
+    "freq": "443.775 MHz"
+  },
+  {
+    "title": "W7AIA 443.8250 MHz - Vancouver",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7aia-4438250-81",
+    "snippet": "Coordinated amateur repeater near Vancouver. Listen 443.8250 MHz, transmit 448.8250 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7AIA",
+      "443.825",
+      "Vancouver (Sw Washington)"
+    ],
+    "freq": "443.825 MHz"
+  },
+  {
+    "title": "WB7DZG 443.8500 MHz - Estacada",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb7dzg-4438500-82",
+    "snippet": "Coordinated amateur repeater near Estacada. Listen 443.8500 MHz, transmit 448.8500 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB7DZG",
+      "443.850",
+      "Estacada (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "443.85 MHz"
+  },
+  {
+    "title": "N7PIR 443.8750 MHz - Government Camp",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7pir-4438750-83",
+    "snippet": "Coordinated amateur repeater near Government Camp. Listen 443.8750 MHz, transmit 448.8750 MHz (+5 MHz), tone 103.5 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7PIR",
+      "443.875",
+      "Government Camp (North Central Oregon)"
+    ],
+    "freq": "443.875 MHz"
+  },
+  {
+    "title": "W7AIA 443.9250 MHz - Vancouver WA",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7aia-4439250-84",
+    "snippet": "Coordinated amateur repeater near Vancouver WA. Listen 443.9250 MHz, transmit 448.9250 MHz (+5 MHz), tone 94.8 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7AIA",
+      "443.925",
+      "Vancouver WA (Sw Washington)"
+    ],
+    "freq": "443.925 MHz"
+  },
+  {
+    "title": "K7PN 444.1500 MHz - Government Camp",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7pn-4441500-85",
+    "snippet": "Coordinated amateur repeater near Government Camp. Listen 444.1500 MHz, transmit 449.1500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7PN",
+      "444.150",
+      "Government Camp (Central East Oregon)"
+    ],
+    "freq": "444.15 MHz"
+  },
+  {
+    "title": "WA7BND 444.1750 MHz - West Linn",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wa7bnd-4441750-86",
+    "snippet": "Coordinated amateur repeater near West Linn. Listen 444.1750 MHz, transmit 449.1750 MHz (+5 MHz), tone 123.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WA7BND",
+      "444.175",
+      "West Linn (Portland Metro)"
+    ],
+    "freq": "444.175 MHz"
+  },
+  {
+    "title": "K7RPT 444.2250 MHz - Timberline",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7rpt-4442250-87",
+    "snippet": "Coordinated amateur repeater near Timberline. Listen 444.2250 MHz, transmit 449.2250 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7RPT",
+      "444.225",
+      "Timberline (Portland Metro)"
+    ],
+    "freq": "444.225 MHz"
+  },
+  {
+    "title": "WB7DZG 444.3125 MHz - Gaston",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wb7dzg-4443125-88",
+    "snippet": "Coordinated amateur repeater near Gaston. Listen 444.3125 MHz, transmit 449.3125 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WB7DZG",
+      "444.312",
+      "Gaston (Nw Oregon & Sw Washington)"
+    ],
+    "freq": "444.312 MHz"
+  },
+  {
+    "title": "K7KL 444.3750 MHz - Gresham",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7kl-4443750-89",
+    "snippet": "Coordinated amateur repeater near Gresham. Listen 444.3750 MHz, transmit 449.3750 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7KL",
+      "444.375",
+      "Gresham (Portland Metro)"
+    ],
+    "freq": "444.375 MHz"
+  },
+  {
+    "title": "KE7AWR 444.5250 MHz - Camas",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-ke7awr-4445250-90",
+    "snippet": "Coordinated amateur repeater near Camas. Listen 444.5250 MHz, transmit 449.5250 MHz (+5 MHz), tone 103.5 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KE7AWR",
+      "444.525",
+      "Camas (Portland Metro)"
+    ],
+    "freq": "444.525 MHz"
+  },
+  {
+    "title": "KJ7ECQ 444.5250 MHz - Tualatin",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-kj7ecq-4445250-91",
+    "snippet": "Coordinated amateur repeater near Tualatin. Listen 444.5250 MHz, transmit 449.5250 MHz (+5 MHz), tone 136.5 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "KJ7ECQ",
+      "444.525",
+      "Tualatin (Portland Metro)"
+    ],
+    "freq": "444.525 MHz"
+  },
+  {
+    "title": "N7XMT 444.5500 MHz - Vancouver WA",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7xmt-4445500-92",
+    "snippet": "Coordinated amateur repeater near Vancouver WA. Listen 444.5500 MHz, transmit 449.5500 MHz (+5 MHz), tone 131.8 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7XMT",
+      "444.550",
+      "Vancouver WA (Sw Washington)"
+    ],
+    "freq": "444.55 MHz"
+  },
+  {
+    "title": "W7PGE 444.6750 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7pge-4446750-93",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 444.6750 MHz, transmit 449.6750 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7PGE",
+      "444.675",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "444.675 MHz"
+  },
+  {
+    "title": "W7BVT 444.7500 MHz - Beaverton",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7bvt-4447500-94",
+    "snippet": "Coordinated amateur repeater near Beaverton. Listen 444.7500 MHz, transmit 449.7500 MHz (+5 MHz), tone 123.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7BVT",
+      "444.750",
+      "Beaverton (Portland Metro)"
+    ],
+    "freq": "444.75 MHz"
+  },
+  {
+    "title": "N7PRM 444.8000 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-n7prm-4448000-95",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 444.8000 MHz, transmit 449.8000 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "N7PRM",
+      "444.800",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "444.8 MHz"
+  },
+  {
+    "title": "WA7HAA 444.8375 MHz - Portland",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wa7haa-4448375-96",
+    "snippet": "Coordinated amateur repeater near Portland. Listen 444.8375 MHz, transmit 449.8375 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WA7HAA",
+      "444.837",
+      "Portland (Portland Metro)"
+    ],
+    "freq": "444.837 MHz"
+  },
+  {
+    "title": "W7PSV 444.8500 MHz - Beaverton",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-w7psv-4448500-97",
+    "snippet": "Coordinated amateur repeater near Beaverton. Listen 444.8500 MHz, transmit 449.8500 MHz (+5 MHz), tone 123.0 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "W7PSV",
+      "444.850",
+      "Beaverton (Portland Metro)"
+    ],
+    "freq": "444.85 MHz"
+  },
+  {
+    "title": "WA7ABU 444.9500 MHz - Newberg",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-wa7abu-4449500-98",
+    "snippet": "Coordinated amateur repeater near Newberg. Listen 444.9500 MHz, transmit 449.9500 MHz (+5 MHz), tone not listed.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "WA7ABU",
+      "444.950",
+      "Newberg (Central Willamette Valley)"
+    ],
+    "freq": "444.95 MHz"
+  },
+  {
+    "title": "K7CPU 444.9750 MHz - Hillsboro",
+    "section": "local",
+    "section_label": "Local Information",
+    "url": "/utility/local/#e-rpt-k7cpu-4449750-99",
+    "snippet": "Coordinated amateur repeater near Hillsboro. Listen 444.9750 MHz, transmit 449.9750 MHz (+5 MHz), tone 107.2 Hz.",
+    "keywords": [
+      "repeater",
+      "amateur",
+      "ham",
+      "K7CPU",
+      "444.975",
+      "Hillsboro (Select One)"
+    ],
+    "freq": "444.975 MHz"
   },
   {
     "title": "Map Reading and Land Navigation (FM 3-25.26 / FM 21-26)",

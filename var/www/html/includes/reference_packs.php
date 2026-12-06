@@ -42,6 +42,12 @@ if (!function_exists('piratebox_reference_pack_entry_count')) {
             // Control) ship by design and don't count as "configured" -
             // see data/utility/local/info.json's own header note.
             if (!is_array($decoded)) return 0;
+            // Regional pack format (2026-12-06, docs/LOCAL-INFO-DESIGN.md):
+            // count entries that are not universal (911/988/Poison Control).
+            if (($decoded['schema'] ?? '') === 'piratebox-local-pack') {
+                return count(array_filter(is_array($decoded['entries'] ?? null) ? $decoded['entries'] : [],
+                    static fn($e) => is_array($e) && empty($e['universal'])));
+            }
             $count = 0;
             if (!empty($decoded['region_label'])) $count++;
             foreach (['hospitals', 'shelters', 'amateur_repeaters', 'other_resources', 'map_references'] as $key) {

@@ -16,6 +16,8 @@ var/www/html/data/travel-mode-quarantine/
 # state (2026-12-04 PM) - live data, never deployed over.
 var/www/html/data/fieldsync/
 var/www/html/data/mesh/
+# Local Information operator edits, imports and region selection (2026-12-06) - live, never deployed over.
+var/www/html/data/utility/local/state/
 var/www/html/public/uploads/*
 var/www/html/includes/VERSION
 
