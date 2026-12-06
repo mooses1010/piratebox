@@ -472,6 +472,7 @@ class Mesh:
         self.set_conn("connecting", None, self._devinfo(dev, how))
         self.last_hb = self.now()
         self.hs_at, self.hs_tries = self.now(), 1
+        self.session = getattr(self, "session", 0) + 1
         self.state["stats"]["connections"] = self.state["stats"].get("connections", 0) + 1
         self.backoff = 5
 
@@ -647,6 +648,12 @@ class Mesh:
         elif t == "channel":
             self.channels[str(ev["index"])] = {"index": ev["index"], "name": ev["name"], "role": ev["role"],
                                                "key": ev.get("key")}
+            meta = self._chan_meta(ev["index"]) or {}
+            for m in self.state["messages"]:
+                if m.get("unclassified") == getattr(self, "session", 0) and m.get("channel") == ev["index"]:
+                    m["ckey"], m["std"], m["channel_name"] = meta.get("ckey"), bool(meta.get("standard")), meta.get("name")
+                    m.pop("unclassified", None)
+                    self.msg_dirty = True
         elif t == "channels_known" and isinstance(self.adapter, proto.MeshCore):
             for frame in self.adapter.channel_requests():
                 self.transport.write(frame)
@@ -733,6 +740,11 @@ class Mesh:
         if key == "messages":
             if isinstance(ch, int) and str(ch) not in self.channels:
                 self.channels[str(ch)] = {"index": ch, "name": f"Channel {ch}", "role": "observed", "key": None}
+            if isinstance(ch, int) and self.channels[str(ch)].get("role") == "observed":
+                # Arrived before this session's channel list: stored as private
+                # now, re-classified if the list for this index arrives in the
+                # SAME session (never from a later, possibly reconfigured one).
+                m["unclassified"] = getattr(self, "session", 0)
             meta = self._chan_meta(ch) or {}
             # Classification is fixed AT RECEIPT and travels with the message,
             # so history stays correct after the radio, its channels or the

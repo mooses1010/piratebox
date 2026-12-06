@@ -681,6 +681,25 @@ class Discovery(unittest.TestCase):
         p3 = self.m.status(pol.clean_policy({"show_node_ids_public": True}))[0]
         self.assertEqual(p3["messages"][0]["from"]["node_id"], "!0badc0de")
 
+    def test_message_before_channel_list_is_classified_in_same_session_only(self):
+        r = self._connected()
+        chan0 = {"type": "channel", "index": 0, "name": "", "role": "primary", "key": "default"}
+        # A slow reconnect: traffic arrives before this session's channel list.
+        self.m.session += 1
+        self.m.channels = {}
+        r.inject_text("early public", 0)
+        self.ticks(2)
+        self.assertEqual(self.m.status(pol.clean_policy({}))[0]["messages"], [])   # fail closed meanwhile
+        self.m.handle(chan0)
+        self.assertEqual([m["text"] for m in self.m.status(pol.clean_policy({}))[0]["messages"]], ["early public"])
+        # ...but a channel list from a LATER session never re-labels it.
+        self.m.channels = {}
+        r.inject_text("orphan", 0)
+        self.ticks(2)
+        self.m.session += 1
+        self.m.handle(chan0)
+        self.assertNotIn("orphan", json.dumps(self.m.status(pol.clean_policy({}))[0]))
+
     def test_non_standard_channels_need_approval_bound_to_this_radio(self):
         r = self._connected()
         r.inject_text("family news", 1)

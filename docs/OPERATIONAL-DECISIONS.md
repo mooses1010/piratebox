@@ -6,6 +6,24 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Mesh radios are plug-and-play; standard public channel shown by default (2026-12-05)
+
+- Automatic mode is the default: PirateBox asks USB devices on known
+  mesh-radio chips two read-only questions (Meshtastic config request,
+  then MeshCore device query) and connects to whichever answers. The
+  probes carry no line endings, so a text console never runs them.
+  Unidentified devices are left alone until replugged; the supervisor is
+  never opened. Manual and Off modes remain.
+- At the operator's request, the protocol's **standard** public channel
+  (Meshtastic default key + default name; MeshCore published Public key)
+  is visible to visitors by default, with an admin switch. Any other
+  channel needs per-radio approval. Sender names in that conversation
+  are a separate switch from the node list and positions.
+- Public/private is decided when a message is received and stored with
+  it; web readers require an explicit `public: true` flag (fail closed).
+- Website transmission remains OFF; radio settings untouched.
+- Details: docs/MESH-DESIGN.md §13–§15.
+
 ## No blind SSH window; no sudo for the web server (2026-12-05)
 
 - The field firewall's 10-minute post-boot SSH window (rate-limited, open

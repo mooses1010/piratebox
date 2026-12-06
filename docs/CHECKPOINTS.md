@@ -2143,3 +2143,12 @@ NetworkManager or SSH was changed on the box.
 - **UPS:** I2C failed 17:32 -> recovered by itself between 18:54 and 18:59 (after cables were moved); 3.95 V charging, auto-shutdown armed, no undervoltage since. Mechanical remount planned by the operator; no battery tests until then.
 - Health 19:31: all services active, no failed units, mem avail 294 MB, swap 152 MB, CPU 48 C, throttled=0x50000 (historic only), history 916 KB, root 12 % used, clock synced. RSS: fieldsync 35 MB, mesh 21 MB, oled 30 MB.
 - Tests: full suite 0 failed (fieldsync 51, oled 8, mesh 34, mesh web 57, display 100, theme 434, fieldsync web 50).
+
+## 2026-12-05 20:15 — Mesh communications app + plug-and-play radios (`mesh-comms`)
+
+- **Merged/deployed:** `c54d655` (web side deployed 20:05:59; daemon installed by operator 20:07). Follow-up: early-message reclassification (daemon; needs `sudo ./setup_piratebox_mesh.sh`).
+- **Hardware-validated:** Automatic mode identified the Meshnology Meshtastic radio (CP2102) in 1 s, connected in 4 s; unplug detected; replug identified in 1 s and completed configuration on the 4th request (~65 s; board rebooted after answering). ESP32 supervisor never opened. LongFast auto-classified as the standard public channel from the radio's own config.
+- **Not yet seen on hardware:** a real public LongFast message on `/mesh/` (no public traffic since 20:07; one non-public text was heard and correctly not shown). MeshCore: fixtures only.
+- **Rollback:** `~/piratebox-backups/pre-mesh-comms-pre-20261205-200558`; revert `c54d655`; set admin mode to Off.
+- Health 20:13: all services active, 0 failed units, mem avail 242 MB, swap 169 MB, CPU 47 C, throttled=0x50000 (historic), mesh RSS 23 MB. UPS 3.99 V charging, auto-shutdown armed. FieldSync home profile: 19 automatic sessions this connection, 273 KB, no retries pending.
+- Tests: full suite 0 failed (mesh 48, mesh web 65, display 101, theme 434).
