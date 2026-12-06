@@ -126,10 +126,13 @@ put("$root/run/public.json", $common + ['identity' => [], 'channels' => [['index
                    'last_packet_at' => $now - 20, 'history' => array_map(fn($i) => [$now - (23 - $i) * 3600, $i * 2, 0, $i % 5, 3.5, null], range(0, 23))],
     'nodes' => [], 'tx' => []]);
 put("$root/run/private.json", $common + ['identity' => ['name' => 'Op Radio', 'node_id' => '!1a2b3c4d'], 'channels' => [['index' => 0, 'name' => 'LongFast', 'standard' => true, 'key' => 'default', 'ckey' => 'meshtastic:!1a2b3c4d:0:LongFast'], ['index' => 1, 'name' => 'Family', 'standard' => false, 'key' => 'custom', 'ckey' => 'meshtastic:!1a2b3c4d:1:Family']],
-    'messages' => [], 'direct' => [['from' => '!0badc0de', 'text' => 'SECRET DM', 'rx_time' => $now]], 'nodes' => [['node_id' => '!0badc0de', 'name' => 'Hilltop', 'position' => ['lat' => 45.5, 'lon' => -122.4]]],
+    'messages' => [], 'direct' => [['from' => '!0badc0de', 'text' => 'SECRET DM', 'rx_time' => $now]], 'nodes' => [['node_id' => '!0badc0de', 'name' => 'Hilltop', 'position' => ['lat' => 45.51234, 'lon' => -122.40567], 'pos_at' => $now - 60, 'heard_live' => $now - 60,
+                   'track' => [[$now - 7200, 45.5, -122.41], [$now - 60, 45.51234, -122.40567]]]],
     'devices' => [['id' => 'usb-1a86_USB_Single_Serial_5CBB028993-if00', 'reserved' => true, 'reserved_reason' => 'ESP32-S3 hardware supervisor - never used for mesh'],
                   ['id' => 'usb-Silicon_Labs_CP2102-if00-port0', 'reserved' => false, 'probe_ok' => true, 'vid' => '10c4', 'pid' => 'ea60',
-                   'probe' => ['state' => 'unidentified', 'detail' => 'no reply at all']]],
+                   'probe' => ['state' => 'unidentified', 'detail' => 'no reply at all']],
+                  ['id' => 'usb-1a86_USB_Serial-if00-port0', 'reserved' => false, 'probe_ok' => true, 'vid' => '1a86', 'pid' => '7523', 'fp' => '1a86:7523:generic@1-1.3',
+                   'probe' => ['state' => 'awaiting_approval', 'detail' => 'new device - not opened']]],
     'discovery' => ['mode' => 'auto', 'ignored' => [], 'probing' => null], 'conn_log' => [[$now - 60, 'connected', null, 'x', 'meshtastic']],
     'storage' => ['state.json' => 2048, 'messages.json' => 4096], 'tx' => []]);
 $render = static function (string $page, string $addr, string $query = '') use ($root) {
@@ -168,6 +171,32 @@ t('feed builder: unknown types dropped, strings bounded', (function () {
                               'nodes' => [['name' => 'x', 'position' => ['lat' => 'nope']]]]);
     return mb_strlen($f['messages'][0]['text']) === 500 && mb_strlen($f['messages'][0]['from']['name']) === 40 && $f['messages'][0]['route'] === null && $f['nodes'][0]['position'] === null;
 })());
+
+// ------------------------------------------------ 2026-12-05 UI pass
+t('feed: no all-channel message count, link and tx_channels present', is_array($feed) && !array_key_exists('messages_24h', $feed['activity'])
+    && array_key_exists('link', $feed) && $feed['tx_channels'] === []);
+t('feed: tx_channels only while website sending is on', piratebox_mesh_feed(['web_tx_enabled' => false, 'policy' => ['tx_channels' => [0]]])['tx_channels'] === []
+    && piratebox_mesh_feed(['web_tx_enabled' => true, 'policy' => ['tx_channels' => [0, 'x']]])['tx_channels'] === [0]);
+t('feed: missing history hours stay null, not zero', piratebox_mesh_feed(['activity' => ['history' => [[1, null, null, null, null, null, 0]]]])['activity']['history'][0][1] === null);
+t('admin: new device offers Identify, outside the select form', str_contains($admLan, 'form="mesh-identify" name="fp" value="1a86:7523:generic@1-1.3"') && str_contains($admLan, 'id="mesh-identify"'));
+t('admin: links to private map and preview', str_contains($admLan, '/admin/mesh-map.php') && str_contains($admLan, '/admin/mesh-preview.php'));
+$mapLan = $render('admin/mesh-map.php', '192.168.1.14');
+t('private map renders exact positions for the operator', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $mapLan) && str_contains($mapLan, '45.51234') && str_contains($mapLan, '-122.40567'));
+$mapWifi = $render('admin/mesh-map.php', '10.0.0.70');
+t('private map refuses the open visitor Wi-Fi', !str_contains($mapWifi, '45.51') && !str_contains($mapWifi, 'mesh-admin-boot') && str_contains($mapWifi, 'not encrypted'));
+$mapJson = json_decode($render('admin/mesh-map.php', '192.168.1.14', 'fetch=nodes'), true);
+t('private map JSON carries the node track', is_array($mapJson) && count($mapJson['nodes'][0]['track']) === 2 && $mapJson['nodes'][0]['position']['precision'] === 'exact');
+t('private map JSON refused over Wi-Fi', json_decode($render('admin/mesh-map.php', '10.0.0.70', 'fetch=nodes'), true) === null);
+t('public feed and page never carry exact positions or tracks', !str_contains($feedJson, '45.51') && !str_contains($feedJson, 'track') && !str_contains($pub, '45.51'));
+$prev = $render('admin/mesh-preview.php', '192.168.1.14');
+t('preview renders with labelled sample data', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $prev) && str_contains($prev, 'Preview with sample data') && str_contains($prev, 'Sample · Ridge Hiker'));
+t('preview escapes hostile sample text', !str_contains($prev, '<script>alert("this') && !str_contains($prev, '<b>not bold'));
+t('preview never polls or writes', str_contains($prev, '"preview":true') && !is_file("$root/data/mesh/messages.json"));
+$css = (string) file_get_contents(__DIR__ . '/../var/www/html/public/assets/styles.css');
+t('css: hidden unread badge stays hidden; Christmas scenery cleared', str_contains($css, '.mesh-badge[hidden] { display: none; }') && str_contains($css, 'html[data-theme="christmas"] .mesh-app { padding-bottom'));
+t('css: reduced motion stops mesh pulses', (bool) preg_match('/prefers-reduced-motion: reduce\)\s*\{\s*\.mesh-live\.is-active/', $css));
+$js = (string) file_get_contents(__DIR__ . '/../var/www/html/public/mesh/mesh.js') . file_get_contents(__DIR__ . '/../var/www/html/public/mesh/mesh-map.js');
+t('mesh scripts never use innerHTML and fetch nothing remote', !preg_match('/\.innerHTML\s*=/', $js) && !preg_match('#https?://(?!www\.w3\.org)#', $js));
 
 rmrf("$root/run");
 $empty = $render('mesh/index.php', '10.0.0.70');
