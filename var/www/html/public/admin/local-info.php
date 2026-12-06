@@ -71,6 +71,11 @@ $fieldsFromPost = static function () use ($parsePhones, $phonesFromRows, $radioF
     $f['radio'] = $radioFromPost();
     $lat = trim((string) ($_POST['lat'] ?? '')); $lon = trim((string) ($_POST['lon'] ?? ''));
     if ($lat !== '' && $lon !== '') { $f['lat'] = $lat; $f['lon'] = $lon; } else { $f['lat'] = null; $f['lon'] = null; }
+    // Where the position came from (shown to visitors as provenance). The map
+    // picker fills this in; it never touches "verified" - placing a pin is not verification.
+    if (array_key_exists('coord_source', $_POST)) {
+        $f['coord_source'] = $f['lat'] === null ? '' : mb_substr(trim((string) $_POST['coord_source']), 0, 300);
+    }
     $f['essential'] = !empty($_POST['essential']);
     return $f;
 };
@@ -150,7 +155,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         unset($merged['radio']);
                     }
                     foreach (['summary', 'details', 'address', 'area', 'hours', 'source', 'source_url', 'email'] as $k) if (($f[$k] ?? '') === '') unset($merged[$k]);
-                    if ($f['lat'] === null) unset($merged['lat'], $merged['lon']);
+                    if ($f['lat'] === null) unset($merged['lat'], $merged['lon'], $merged['coord_source']);
+                    elseif (array_key_exists('coord_source', $f) && $f['coord_source'] === '') unset($merged['coord_source']);
                     if (!$f['phones']) unset($merged['phones']);
                     if (!$f['essential']) unset($merged['essential']);
                     [$clean, $err] = piratebox_local_clean_entry($merged, $cats);
@@ -247,6 +253,8 @@ $catTitles = array_column($cats, 'title', 'id');
     <title>Local Information - PirateBox Admin</title>
     <link rel="stylesheet" href="/assets/styles.css">
     <script src="/assets/scripts.js"></script>
+    <script src="/assets/pb-geo.js" defer></script>
+    <script src="/assets/geo-picker.js" defer></script>
 </head>
 
 <body>
@@ -385,8 +393,14 @@ $catTitles = array_column($cats, 'title', 'id');
                 </fieldset>
                 <?php endif; ?>
                 <label>Address <input type="text" name="address" maxlength="300" value="<?= $h($formEntry['address'] ?? '') ?>"></label>
-                <div class="li-edit-row"><label>Latitude <input type="text" name="lat" inputmode="decimal" value="<?= $h($formEntry['lat'] ?? '') ?>"></label>
-                    <label>Longitude <input type="text" name="lon" inputmode="decimal" value="<?= $h($formEntry['lon'] ?? '') ?>"></label></div>
+                <?php $pickCenter = $pack['map']['center'] ?? null; ?>
+                <fieldset class="li-fieldset li-position" data-geo-picker data-center="<?= $h(json_encode($pickCenter)) ?>">
+                    <legend>Map position</legend>
+                    <div class="li-edit-row"><label>Latitude <input type="text" name="lat" inputmode="decimal" value="<?= $h($formEntry['lat'] ?? '') ?>"></label>
+                        <label>Longitude <input type="text" name="lon" inputmode="decimal" value="<?= $h($formEntry['lon'] ?? '') ?>"></label></div>
+                    <label>Position source <input type="text" name="coord_source" maxlength="300" value="<?= $h($formEntry['coord_source'] ?? '') ?>" placeholder="e.g. NOAA transmitter list; approximate: from street address"></label>
+                    <p class="muted sit-small">Include the word "approximate" unless the coordinates are published by the source; visitors then see a hollow marker. Choosing a point on the map does not change "Verified".</p>
+                </fieldset>
                 <p class="muted sit-small">Only enter coordinates of public places. Do not put a private home here - this page is public.</p>
                 <label>Serves (area) <input type="text" name="area" maxlength="300" value="<?= $h($formEntry['area'] ?? '') ?>"></label>
                 <label>Hours <input type="text" name="hours" maxlength="300" value="<?= $h($formEntry['hours'] ?? '') ?>"></label>

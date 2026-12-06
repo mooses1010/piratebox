@@ -5170,11 +5170,6 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
 .mesh-map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: var(--mesh-gap); }
 .mesh-map { position: relative; height: min(68vh, 40rem); min-height: 20rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); overflow: hidden; background: var(--bg-page); background: color-mix(in srgb, var(--bg-page) 75%, #1d4f7a 25%); }
 .mesh-map svg { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-.mesh-map-land { fill: var(--bg-panel); fill: color-mix(in srgb, var(--bg-panel) 80%, #6a8f5a 20%); stroke: var(--border-subtle); stroke-width: 1; }
-.mesh-map-water { fill: var(--bg-page); fill: color-mix(in srgb, var(--bg-page) 60%, #1d4f7a 40%); stroke: none; }
-.mesh-map-border { fill: none; stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 4 3; opacity: .6; }
-.mesh-map-place { fill: var(--text-muted); text-anchor: middle; pointer-events: none; }
-.mesh-map-placedot { fill: var(--text-muted); }
 .mesh-map-label { fill: var(--text-primary); pointer-events: none; paint-order: stroke; stroke: var(--bg-page); stroke-width: .25em; }
 .mesh-map-label.is-sel { font-weight: bold; }
 .mesh-map-home { fill: var(--color-warning); stroke: var(--bg-page); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
@@ -5315,12 +5310,6 @@ html[data-motion="off"] .mesh-live.is-active, html[data-motion="off"] .mesh-rada
 .li-table tr:target td { background: var(--bg-panel-hover); }
 .li-map { position: relative; background: var(--bg-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-panel, 8px); padding: 0.4rem; }
 .li-map-svg { width: 100%; height: min(62vh, 30rem); display: block; touch-action: none; cursor: grab; background: color-mix(in srgb, var(--accent) 10%, var(--bg-page)); border-radius: 6px; }
-.li-land { fill: var(--bg-page); stroke: var(--border-subtle); stroke-width: 1; }
-.li-water { fill: color-mix(in srgb, var(--accent) 18%, var(--bg-page)); stroke: none; }
-.li-river { fill: none; stroke: color-mix(in srgb, var(--accent) 45%, transparent); stroke-width: 1.4; }
-.li-states { fill: none; stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 4 3; opacity: 0.6; }
-.li-town { fill: var(--text-muted); }
-.li-town-label { fill: var(--text-muted); font-family: inherit; }
 .li-map-tools { position: absolute; top: 0.8rem; right: 0.8rem; display: flex; gap: 0.3rem; }
 .li-map-btn { min-width: 2.2rem; min-height: 2.2rem; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-panel); color: var(--text-primary); font-size: 1rem; cursor: pointer; }
 .li-map-info { margin: 0.4rem 0.2rem; }
@@ -5607,3 +5596,36 @@ span.li-dot { background: var(--c, var(--accent)); }
 .mesh-chart { background: var(--bg-panel); border-radius: var(--radius-control); }
 /* Situation Room: Weather Now sizes to its content beside the taller forecast. */
 .sit-grid { align-items: start; }
+
+/* ---- Shared offline map layers (assets/pb-geo.js, docs/OFFLINE-MAPS-DESIGN.md) ----
+   Used by the Mesh maps, the Local Information map and the coordinate picker.
+   Strokes are non-scaling (CSS px); label sizes are set per zoom by the script. */
+.geo-land { fill: var(--bg-panel); fill: color-mix(in srgb, var(--bg-panel) 82%, #6a8f5a 18%); stroke: var(--border-subtle); stroke-width: 1; }
+.geo-water.is-area { fill: var(--bg-page); fill: color-mix(in srgb, var(--bg-page) 55%, #1d5f9a 45%); stroke: none; }
+.geo-river { fill: none; stroke: #3f7fb5; stroke: color-mix(in srgb, #3f86c4 75%, var(--bg-panel)); stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+.geo-border { fill: none; stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 4 3; opacity: .65; }
+.geo-limits { fill: var(--text-muted); fill: color-mix(in srgb, var(--text-muted) 9%, transparent); stroke: var(--text-muted); stroke-width: .8; stroke-dasharray: 2 2; stroke-opacity: .55; }
+.geo-road { fill: none; stroke: var(--text-muted); stroke: color-mix(in srgb, var(--text-muted) 60%, transparent); stroke-width: 1; stroke-linejoin: round; }
+.geo-hwy { fill: none; stroke: #d9923a; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.geo-labels { pointer-events: none; }
+.geo-label { fill: var(--text-primary); stroke: var(--bg-page); paint-order: stroke; stroke-linejoin: round; text-anchor: middle; font-family: inherit; }
+.geo-label.is-major { font-weight: 700; }
+.geo-label.is-cdp { fill: var(--text-muted); font-style: italic; }
+.geo-placedot { fill: var(--text-muted); }
+.geo-route rect { fill: var(--bg-panel); stroke: #d9923a; }
+.geo-route.is-interstate rect { fill: #1f4e96; stroke: #c8102e; }
+.geo-route text { fill: var(--text-primary); font-weight: 700; text-anchor: middle; font-family: inherit; }
+.geo-route.is-interstate text { fill: #fff; }
+.geo-attrib { margin: .3rem 0 0; }
+/* Operator coordinate picker (assets/geo-picker.js) */
+.li-position .li-pick-open { margin: .2rem 0 .4rem; }
+.li-picker { border: 1px solid var(--border-subtle); border-radius: var(--radius-control); padding: .6rem; margin: .4rem 0; background: var(--bg-panel); }
+.li-picker-map { display: block; width: 100%; height: min(60vh, 26rem); background: var(--bg-page); background: color-mix(in srgb, var(--bg-page) 55%, #1d5f9a 45%); border-radius: var(--radius-control); touch-action: none; cursor: crosshair; }
+.li-picker-map:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.li-picker-pin { fill: var(--color-danger); fill-opacity: .35; stroke: var(--color-danger); }
+.li-picker-cross { stroke: var(--color-danger); fill: none; }
+.li-picker-home { fill: var(--accent); stroke: var(--bg-page); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.li-picker-readout { display: block; margin: .4rem 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.li-picker-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.li-picker .li-map-tools { margin-bottom: .4rem; }
+.li-picker .li-map-tools { position: static; }

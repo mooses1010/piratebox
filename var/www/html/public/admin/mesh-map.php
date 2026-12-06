@@ -94,6 +94,7 @@ $withPos = count(array_filter($nodes, static fn($n) => $n['position'] !== null))
             <p class="muted">Exact positions as each node broadcast them - <?= $withPos ?> of <?= count($nodes) ?> known nodes reported one. Solid markers: position heard by PirateBox in the last 24 h. Dashed: older, or only in the radio's stored list. The dashed orange line is one node's own reported positions over time (up to 24 points, 7 days, recorded by PirateBox). Nothing is estimated from signal strength, and no lines are drawn between different nodes. Visitors see positions only if you enable them, rounded on PirateBox (<a href="/admin/mesh.php#visibility">visibility settings</a>).</p>
             <section class="sit-card mesh-card"><div id="mesh-admin-map"></div></section>
             <script type="application/json" id="mesh-admin-boot"><?= json_encode(['nodes' => $nodes, 'home' => $home, 'now' => time(), 'tz' => piratebox_get_device_timezone()['name'] ?? 'UTC'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR) ?></script>
+            <script src="/assets/pb-geo.js"></script>
             <script src="/assets/mesh-map.js"></script>
             <script>
             (function () {

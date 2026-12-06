@@ -119,8 +119,8 @@
         var view = { cx: home.cx, cy: home.cy, w: home.w };
         var off = {};                       // categories switched off in the legend
         var s = svg('svg', { 'class': 'li-map-svg', role: 'img', 'aria-label': 'Locator map of places in this directory' });
-        var gBase = svg('g', {}), gPts = svg('g', {});
-        s.appendChild(gBase); s.appendChild(gPts);
+        var gBase = svg('g', {}), gLabels = svg('g', { 'class': 'geo-labels' }), gPts = svg('g', {});
+        s.appendChild(gBase); s.appendChild(gLabels); s.appendChild(gPts);
         var tools = el('div', 'li-map-tools');
         var info = el('p', 'li-map-info', 'Select a marker to see what it is.');
         box.appendChild(s); box.appendChild(tools); box.appendChild(info);
@@ -161,13 +161,18 @@
             var asp = (s.clientHeight || 300) / (s.clientWidth || 400);
             view.cx = (x0 + x1) / 2; view.cy = (y0 + y1) / 2; view.w = Math.max(x1 - x0, (y1 - y0) / asp, 0.08) * 1.15;
         }
-        var bm = null, selId = null;
+        var selId = null;
+        // Shared offline layers (assets/pb-geo.js): roads, water, city limits, names.
+        var geoR = window.PBGeo ? window.PBGeo.create({ gBase: gBase, gLabels: gLabels, kx: kx,
+            aspect: function () { return (s.clientHeight || 360) / (s.clientWidth || 600); },
+            onChange: function () { draw(); },
+            avoid: function () { return pts.filter(function (p) { return !off[p.c]; }).map(function (p) { return [X(p.lon), Y(p.lat)]; }); } }) : null;
         function draw() {
             var W = s.clientWidth || 600, H = s.clientHeight || 360, h = view.w * H / W;
             s.setAttribute('viewBox', (view.cx - view.w / 2) + ' ' + (view.cy - h / 2) + ' ' + view.w + ' ' + h);
             var u = view.w / W;
             while (gPts.firstChild) gPts.removeChild(gPts.firstChild);
-            if (bm) drawPlaces(u);
+            if (geoR) geoR.update(view, u);
             // Fan out markers that would overlap (closer than ~12 px) so each stays clickable.
             var cells = {};
             pts.filter(function (p) { return !off[p.c]; }).forEach(function (p) {
@@ -191,14 +196,6 @@
                     c.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(p.id, false); } });
                     gPts.appendChild(c);
                 });
-            });
-        }
-        function drawPlaces(u) {
-            (bm.places || []).forEach(function (pl) {
-                if (view.w > 3 && pl[4] > 1) return;
-                var x = X(pl[1]), y = Y(pl[2]);
-                gPts.appendChild(svg('circle', { cx: x, cy: y, r: 2 * u, 'class': 'li-town' }));
-                var t = svg('text', { x: x + 4 * u, y: y - 3 * u, 'font-size': 11 * u, 'class': 'li-town-label' }); t.textContent = pl[0]; gPts.appendChild(t);
             });
         }
         function select(id, center) {
@@ -232,16 +229,14 @@
         s.addEventListener('wheel', function (ev) { ev.preventDefault(); view.w = Math.min(Math.max(view.w * (ev.deltaY > 0 ? 1.25 : 0.8), 0.03), 14); draw(); }, { passive: false });
         if (window.ResizeObserver) new ResizeObserver(draw).observe(s);
         draw();
-        fetch('/assets/basemap.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (b) {
-            if (!b || !b.region) throw new Error('no basemap');
-            bm = b.region;
-            var g = svg('g', { transform: 'scale(' + (kx / bm.unit) + ',' + (1 / bm.unit) + ')' });
-            g.appendChild(svg('path', { d: bm.land, 'class': 'li-land', 'vector-effect': 'non-scaling-stroke' }));
-            g.appendChild(svg('path', { d: bm.lakes, 'class': 'li-water', 'vector-effect': 'non-scaling-stroke' }));
-            (bm.rivers || []).forEach(function (rv) { g.appendChild(svg('path', { d: rv.d, 'class': 'li-river', 'vector-effect': 'non-scaling-stroke' })); });
-            g.appendChild(svg('path', { d: bm.states, 'class': 'li-states', 'vector-effect': 'non-scaling-stroke' }));
-            gBase.appendChild(g);
+        var attrib = el('p', 'muted sit-small geo-attrib', '');
+        box.appendChild(attrib);
+        (window.PBGeo ? window.PBGeo.load() : Promise.resolve(null)).then(function (g) {
+            var ok = g && (g.base || g.packs.length);
+            if (!ok || !geoR) { info.textContent = 'The offline basemap could not be loaded - markers are still shown.'; return; }
+            geoR.setData(g);
+            attrib.textContent = window.PBGeo.attribution(g);
             draw();
-        }).catch(function () { info.textContent = 'The offline basemap could not be loaded - markers are still shown.'; });
+        });
     }
 })();

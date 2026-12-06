@@ -56,9 +56,9 @@ foreach (glob("$WEB/public/admin/*.php") ?: [] as $f) {
 }
 $appInc = (string) file_get_contents("$WEB/includes/mesh_app.php");
 ui_ok('mesh app (also used by the HTTPS preview) loads its scripts from /assets/', str_contains($appInc, 'src="/assets/mesh.js"') && str_contains($appInc, 'src="/assets/mesh-map.js"') && !str_contains($appInc, 'src="/mesh/'));
-foreach (['mesh-map.js', 'local-info.js'] as $f) {
+foreach (['mesh-map.js', 'local-info.js', 'geo-picker.js'] as $f) {
     $js = (string) file_get_contents("$WEB/public/assets/$f");
-    ui_ok("$f fetches the basemap from /assets/", str_contains($js, "fetch('/assets/basemap.json')") && !str_contains($js, '/display/basemap'));
+    ui_ok("$f draws its basemap through the shared PBGeo renderer", str_contains($js, 'window.PBGeo.load()') && !str_contains($js, 'basemap.json'));
     ui_ok("$f never uses innerHTML", !preg_match("/\\.innerHTML\\s*=/", $js));
 }
 $mapAdmin = (string) file_get_contents("$WEB/public/admin/mesh-map.php");
