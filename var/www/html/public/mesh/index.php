@@ -50,7 +50,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $result = ['ok' => true, 'msg' => 'You are browsing as a visitor again.'];
     } elseif (($_POST['action'] ?? '') === 'send') {
         $who = piratebox_mesh_principal();
-        $result = piratebox_mesh_submit($who, (int) ($_POST['channel'] ?? -1), null, (string) ($_POST['text'] ?? ''), piratebox_mesh_status());
+        $result = piratebox_mesh_submit($who, (int) ($_POST['channel'] ?? -1), null, (string) ($_POST['text'] ?? ''), piratebox_mesh_status('private'));
         if ($result['ok'] ?? false) {
             $_SESSION['mesh_mine'] = array_slice(array_merge($_SESSION['mesh_mine'] ?? [], [$result['id']]), -20);
         }

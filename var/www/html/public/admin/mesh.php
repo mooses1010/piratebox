@@ -161,7 +161,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             case 'op_send':
                 $dest = trim((string) ($_POST['dest'] ?? ''));
                 $result = piratebox_mesh_submit(['kind' => 'operator', 'id' => 'operator', 'label' => 'Operator', 'pass' => null],
-                    (int) ($_POST['channel'] ?? 0), $dest === '' ? null : $dest, (string) ($_POST['text'] ?? ''), piratebox_mesh_status());
+                    (int) ($_POST['channel'] ?? 0), $dest === '' ? null : $dest, (string) ($_POST['text'] ?? ''), piratebox_mesh_status('private'));
                 break;
             default:
                 $result = ['ok' => false, 'msg' => 'Unknown action.'];

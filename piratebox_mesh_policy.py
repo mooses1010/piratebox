@@ -166,7 +166,9 @@ def decide(entry, history, policy, radio, now):
     entry:   {"id", "kind": operator|trusted|guest|visitor, "principal", "channel", "dest", "text",
               "created", "approved_at", "pass_limits": {...}|None}
     history: [{"at", "kind", "principal", "hash", "airtime"}] - what PirateBox itself sent
-    radio:   {"connected", "ready", "channel_util", "max_text_bytes", "modem", "direct_messages"}
+    radio:   {"connected", "ready", "channel_util", "max_text_bytes", "modem", "direct_messages",
+              "radio_id" ("<protocol>:<node id>"), "connected_at" (start of the current connection)}
+    entry["radio"] must equal radio["radio_id"] (set by the website at submission).
     Returns (verdict, reason): verdict is "send", "wait" (try again later) or "fail" (final)."""
     lim = policy["limits"]
     kind = entry.get("kind")
@@ -196,6 +198,16 @@ def decide(entry, history, policy, radio, now):
         return "wait", "website transmission is switched off by the operator"
     if not radio.get("connected") or not radio.get("ready"):
         return "wait", "no radio connected"
+
+    # Radio binding (2026-12-06): fail closed rather than redirect or replay.
+    bound = entry.get("radio")
+    if not bound:
+        return "fail", "not bound to a radio - submit it again while the radio is connected"
+    if radio.get("radio_id") != bound:
+        return "fail", "it was queued for a different radio - PirateBox never redirects messages"
+    approved = entry.get("approved_at") or entry.get("created") or 0
+    if radio.get("connected_at") and approved < radio["connected_at"]:
+        return "fail", "approved before the radio last (re)connected - not released automatically"
 
     h = text_hash(entry.get("channel"), entry.get("dest"), text)
     if lim["dedupe_minutes"] and any(x.get("hash") == h and now - x["at"] < lim["dedupe_minutes"] * 60 for x in history):

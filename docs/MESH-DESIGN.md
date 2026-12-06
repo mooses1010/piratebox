@@ -396,3 +396,58 @@ Writes are atomic (temp + rename). Dedupe: Meshtastic packet id + sender; MeshCo
 **Preview** (`/admin/mesh-preview.php`): an in-memory sample status (names prefixed "Sample ·", a hostile-looking name, a very long message, a radio-less gap in history) passed through `piratebox_mesh_feed()`; preview mode does not poll and nothing is stored.
 
 **Not done / next:** browser visual review by the operator (no browser tool on the Pi); first real public message on hardware; simultaneous radios (one engine per device); MeshCore hardware test.
+
+## 17. Transmission binding, and the multi-radio plan (2026-12-06)
+
+**Implemented (simulated radios only; website transmission stays OFF):**
+
+- Every outbox entry is **bound to one radio** at submission. The binding
+  is `entry.radio = "<protocol>:<node id>"`, read from the private status;
+  the web server is in the `piratebox-mesh` group.
+- If no radio is connected, **nothing is queued**: the submission is
+  refused with "No radio is connected, so nothing was queued."
+- `policy.decide()` fails an entry, and never redirects or replays it,
+  when:
+  - it has no binding;
+  - the connected radio is a different radio;
+  - it was approved before the current connection began. This means a
+    reconnect never releases messages that were waiting while the radio
+    was away.
+- Existing safeguards are unchanged:
+  - moderation;
+  - per-person, global, guest and airtime limits;
+  - dedupe and expiry;
+  - an allow-listed text-frame builder (no arbitrary serial commands);
+  - "outcome unknown" when a radio drops after hand-off;
+  - the master switch, OFF by default.
+- Delivery states implemented:
+  - outbox: `pending_review` / `approved` / `rejected` / `expired` /
+    `deleted`;
+  - daemon: `queued` / `submitted` / `accepted` / `acknowledged` /
+    `failed`, plus "outcome unknown".
+- Tests: `tools/test_mesh.py` (`Policy.test_radio_binding_fails_closed`
+  and updated engine flows) and `tools/test_mesh_web.php` (refusal with
+  no radio; binding recorded).
+
+**Planned, not implemented this pass: simultaneous radios.** The data
+model is already keyed per radio (§13): known radios, channel keys
+`protocol:node_id:index:name`, and stored messages carrying `proto`,
+`radio` and `ckey`. The next step:
+
+- Run one `Mesh` engine per adopted device inside the same daemon
+  process. Each engine gets:
+  - its own state file (`state-<radio key>.json`);
+  - its own message history, transport, adapter, backoff and outbox
+    filter (`entry.radio`).
+- A shared discovery pass assigns devices to engines.
+- The public and private status become `{"radios": [...]}`, while the
+  current single-radio fields are kept for the active or first radio, so
+  the existing pages keep working.
+- Internal and external placement stays per fingerprint
+  (`selection.internal`).
+- Never bridge between radios. Never rename or reconfigure an external
+  radio.
+
+This was deliberately deferred so the reliability of the one validated
+radio path isn't risked while the physical radio is unplugged and can't
+be re-validated (see CHECKPOINTS 2026-12-06).

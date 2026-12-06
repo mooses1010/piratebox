@@ -891,7 +891,13 @@ class Mesh:
     # -- outgoing
     def radio_view(self):
         caps = dict(self.adapter.CAPABILITIES) if self.adapter else {}
+        nid = self.identity.get("node_id")
         return {"connected": self.adapter is not None, "ready": self.conn["state"] == "connected",
+                # Binding (2026-12-06): an outbox entry names the radio it was
+                # submitted for; it is never redirected to another radio, and
+                # nothing approved before the current connection is released.
+                "radio_id": f"{self.identity.get('protocol')}:{nid}" if nid else None,
+                "connected_at": self.conn["since"] if self.conn["state"] == "connected" else None,
                 "channel_util": self.radio.get("channel_util"), "modem": self.identity.get("modem"),
                 "max_text_bytes": caps.get("max_text_bytes", 0),
                 "direct_messages": caps.get("direct_messages", False)}
