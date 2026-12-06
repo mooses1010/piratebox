@@ -6,6 +6,11 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Shared offline maps use public-domain TIGER/Line; bridge chips never auto-identified (2026-12-06)
+- **Maps:** every interactive map draws through `/assets/pb-geo.js` and the regional pack (OFFLINE-MAPS-DESIGN.md). This uses US Census TIGER/Line rather than OSM: it is public domain, small, and needs no new tooling. Source zips stay in `~/piratebox-geo-cache/`, outside the web root and Git.
+- **Wildfires:** incidents at 100% containment stay listed, grouped separately as "not yet declared out". The NIFC WFIGS Current layer keeps an incident until FireOutDateTime is set. On 2026-12-06, none of the listed Oregon incidents had a containment, control or out time.
+- **Mesh discovery:** "identify new devices automatically" no longer covers generic CP210x/CH340 bridge chips (`BRIDGE_VENDORS`). Their vendor ID says nothing about the firmware behind them, so they always wait for the operator's Identify. Radios identified before still reconnect automatically. The default (off) is unchanged.
+
 ## Unknown USB serial devices are not opened automatically; PirateBox never renames a radio (2026-12-05 late)
 
 - USB vendor/product IDs say which USB bridge chip is present, not which

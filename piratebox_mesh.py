@@ -78,6 +78,14 @@ RADIO_HINTS = {
 # USB vendors of chips found on mesh radios. Auto mode probes ONLY these
 # (a hint for which devices to try - never proof of the firmware).
 PROBE_VENDORS = {"303a", "239a", "10c4", "1a86", "2e8a", "2886"}
+# Generic USB-serial bridge chips (Silicon Labs CP210x, WCH CH340/CH9102) sit in
+# front of GPS receivers, Arduinos, console cables and much else - a matching
+# vendor ID says nothing about the firmware behind it. "Identify new devices
+# automatically" therefore never covers them: they wait for the operator's
+# one-time Identify (2026-12-06 review). Native-USB radio chips (Espressif,
+# Adafruit/RAK nRF52 bootloader, RP2040, Seeed) may be identified automatically
+# when the operator has switched that option on.
+BRIDGE_VENDORS = {"10c4", "1a86"}
 # Opening a CP210x/CH340 port can reset an ESP32 radio, so the first request
 # may arrive while it is still booting: repeat it, and give every plug-in one
 # more full attempt (PROBE_ATTEMPTS) before leaving the device alone.
@@ -485,10 +493,14 @@ class Mesh:
             if pr and (pr["state"] == "unidentified" or now < pr.get("retry_at", 0)):
                 continue
             known = self.known_protocol(d)
-            ok = known or d.get("fp") in approved or (sel.get("auto_identify_new") and d.get("probe_ok"))
+            ok = known or d.get("fp") in approved or (sel.get("auto_identify_new") and d.get("probe_ok")
+                                                      and (d.get("vid") or "") not in BRIDGE_VENDORS)
             if not ok:
                 if not pr:
                     self.probed[d["key"]] = {"state": "awaiting_approval", "at": int(now), "detail": (
+                        ("generic USB-serial chip - not opened automatically even with 'identify new devices' on, "
+                         "because many non-radio devices use it. Choose 'Identify' if it is a radio")
+                        if d.get("probe_ok") and sel.get("auto_identify_new") and (d.get("vid") or "") in BRIDGE_VENDORS else
                         "new device - not opened. Choose 'Identify' to check it once (read-only)" if d.get("probe_ok") else
                         "not a typical mesh-radio USB chip - not opened. Choose 'Identify' if it is a radio")}
                 continue

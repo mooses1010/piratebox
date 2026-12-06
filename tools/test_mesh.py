@@ -549,6 +549,11 @@ class Discovery(unittest.TestCase):
         # Most tests exercise identification itself: opt in to identifying new
         # devices. The shipped default (new devices wait for approval) has its own tests.
         self.put("selection.json", {"mode": "auto", "auto_identify_new": True})
+        # These tests exercise identification on the backpack radio's CP2102 bridge
+        # chip. The rule that bridge chips are never identified without approval
+        # has its own test, which restores the gate.
+        self._bridges = mesh.BRIDGE_VENDORS
+        mesh.BRIDGE_VENDORS = set()
         self.m = self.make()
 
     def make(self):
@@ -556,6 +561,7 @@ class Discovery(unittest.TestCase):
                          clock=lambda: self.t[0], transport_factory=self.factory, log=lambda m: None)
 
     def tearDown(self):
+        mesh.BRIDGE_VENDORS = self._bridges
         self.tmp.cleanup()
 
     def plug(self, name, tty, serial, vid="303a", pid="1001", kind="meshtastic", devnum=5):
@@ -583,6 +589,21 @@ class Discovery(unittest.TestCase):
         while self.t[0] < end:
             self.m.tick()
             self.t[0] += step
+
+    def test_identify_new_never_probes_generic_bridge_chips_without_approval(self):
+        # "identify new devices" is on (setUp); a CP210x / CH340 could be a GPS or an Arduino
+        mesh.BRIDGE_VENDORS = self._bridges
+        self.plug("usb-Silicon_Labs_CP2102-if00-port0", "ttyUSB0", "0001", "10c4", "ea60")
+        self.plug("usb-1a86_USB_Serial-if00-port0", "ttyUSB1", "", "1a86", "7523", devnum=6)
+        self.ticks(40)
+        self.assertEqual(self.opened, [])
+        states = {d["id"]: d["probe"]["state"] for d in self.m.status(pol.clean_policy({}))[1]["devices"]}
+        self.assertEqual(set(states.values()), {"awaiting_approval"})
+        # the operator's one-time Identify still works
+        fp = [d for d in self.m.status(pol.clean_policy({}))[1]["devices"] if d["vid"] == "10c4"][0]["fp"]
+        self.put("selection.json", {"mode": "auto", "auto_identify_new": True, "approve": [fp]})
+        self.ticks(10)
+        self.assertEqual(self.m.conn["state"], "connected")
 
     def test_auto_default_leaves_new_devices_closed_until_approved_then_remembers(self):
         os.unlink(os.path.join(self.data, "selection.json"))

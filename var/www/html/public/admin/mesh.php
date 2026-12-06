@@ -85,7 +85,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $d = array_merge($d, $keepSel($d));
                     $d['auto_identify_new'] = $on;
                     return ['write' => true, 'msg' => $on
-                        ? 'New devices on typical mesh-radio USB chips will be identified without asking (listen first, then read-only requests). Opening a port can reset some boards.'
+                        ? 'New devices on native-USB radio chips (Espressif, nRF52, RP2040, Seeed) will be identified without asking (listen first, then read-only requests). Generic USB-serial chips (CP210x, CH340) still wait for Identify - many non-radio devices use them. Opening a port can reset some boards.'
                         : 'New devices stay closed until you choose "Identify". Radios identified before still reconnect automatically.'];
                 });
                 break;
@@ -259,7 +259,7 @@ $LIMIT_LABELS = [
                 <?= $mode !== 'off' ? $form('mode', '<input type="hidden" name="mode" value="off"><button type="submit">Turn mesh radio off</button>') : '' ?>
                 <p class="muted sit-small"><strong>Automatic</strong> (default) reconnects, without asking, a radio PirateBox has identified before (recognised by its USB chip, serial number and - for generic serial numbers - its USB port), and asks it only its own protocol's read-only question. A <strong>new</strong> device is listed but not opened until you choose <strong>Identify</strong>: PirateBox then listens for 3 seconds without sending anything, and only if the device looks like a radio (or stays silent) sends one read-only identification request - Meshtastic's "send me your configuration", then MeshCore's device query. Devices that print MeshCore console text or GPS sentences are never written to. Opening a USB serial port can reset some boards (that is how Arduino-style boards work); that is why unknown devices are not opened automatically. Nothing is ever flashed, renamed or reconfigured. This is careful, not a guarantee for arbitrary USB serial hardware.</p>
                 <p class="sit-small"><?= !empty($disc['auto_identify_new'])
-                    ? 'New devices on mesh-radio USB chips: <strong>identified automatically</strong>. ' . $form('auto_new', '<input type="hidden" name="on" value="0"><button type="submit" class="sit-small">Ask me first instead</button>')
+                    ? 'New devices on native-USB radio chips: <strong>identified automatically</strong> (generic CP210x/CH340 serial chips still wait for Identify). ' . $form('auto_new', '<input type="hidden" name="on" value="0"><button type="submit" class="sit-small">Ask me first instead</button>')
                     : 'New devices: <strong>wait for you to choose Identify</strong>. ' . $form('auto_new', '<input type="hidden" name="on" value="1"><button type="submit" class="sit-small">Identify new mesh-radio USB devices automatically</button>') ?></p>
 
                 <h3>USB devices</h3>

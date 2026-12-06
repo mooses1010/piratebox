@@ -34,7 +34,7 @@ if ($lp) {
     foreach (piratebox_local_select($lp, 'essential') as $e) {
         foreach ($e['phones'] ?? [] as $p) {
             if ($p['type'] !== 'emergency' || preg_replace('/\D/', '', $p['number']) === '911' || count($emLocal) >= 4) continue;
-            $emLocal[] = ['n' => $p['number'], 'what' => preg_replace('/\s*\(.*$/', '', $e['title'])];
+            $emLocal[] = ['n' => $p['number'], 'what' => preg_replace('/\s*\(.*$/', '', $e['title']), 'label' => (string) ($p['label'] ?? '')];
         }
     }
 }
@@ -134,14 +134,16 @@ function ref_source_line(array $sources, ?string $sourceId, ?string $secondaryId
 
         <section class="em-now" aria-labelledby="em-now-h">
             <h2 id="em-now-h">If someone is in danger right now</h2>
+            <a class="em-911" href="tel:<?= htmlspecialchars($emNumber) ?>"><span class="em-911-num">Call <?= htmlspecialchars($emNumber) ?></span><span class="em-911-what">Fire &middot; medical emergency &middot; crime in progress &middot; danger to life</span></a>
             <ul class="em-now-list">
                 <li><strong>Call <?= htmlspecialchars($emNumber) ?></strong> for fire, a medical emergency, a crime in progress or anyone in immediate danger. If a voice call will not go through, try texting <?= htmlspecialchars($emNumber) ?> where text-to-911 is available, or ask someone else to call.</li>
                 <li><strong>Get away from the hazard first:</strong> smoke, gas smell, rising water, downed power lines. Then call.</li>
                 <li><strong>Follow official instructions.</strong> Evacuation orders and instructions from emergency responders come first; this page helps you act quickly, it does not replace them.</li>
             </ul>
             <?php if ($emLocal): ?>
-                <ul class="em-now-local" aria-label="Local crisis and emergency lines">
-                    <?php foreach ($emLocal as $c): ?><li><a href="<?= htmlspecialchars(piratebox_local_tel($c['n'])) ?>"><span class="em-num"><?= htmlspecialchars($c['n']) ?></span><span class="em-what"><?= htmlspecialchars($c['what']) ?></span></a></li><?php endforeach; ?>
+                <p class="em-now-sub" id="em-now-sub">Crisis and other urgent lines &mdash; not a replacement for <?= htmlspecialchars($emNumber) ?> when someone is in danger:</p>
+                <ul class="em-now-local" aria-labelledby="em-now-sub" data-count="<?= count($emLocal) ?>">
+                    <?php foreach ($emLocal as $c): ?><li><a href="<?= htmlspecialchars(piratebox_local_tel($c['n'])) ?>"><span class="em-num"><?= htmlspecialchars($c['n']) ?></span><span class="em-what"><?= htmlspecialchars($c['what']) ?></span><?php if ($c['label'] !== '' && stripos($c['what'], $c['label']) === false): ?><span class="em-label"><?= htmlspecialchars($c['label']) ?></span><?php endif; ?></a></li><?php endforeach; ?>
                 </ul>
             <?php endif; ?>
             <p class="em-now-links">

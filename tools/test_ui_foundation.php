@@ -40,7 +40,7 @@ ui_ok('Live Display keeps zero body padding', str_contains((string) file_get_con
 ui_ok('no page-specific Christmas padding hacks remain', !str_contains($css, 'html[data-theme="christmas"] .mesh-app { padding-bottom') && !str_contains($css, 'html[data-theme="christmas"] .li-page { padding-bottom'));
 ui_ok('app lists never show bullets', str_contains($css, '.mesh-chat, .mesh-chat > li, .mesh-msgs, .mesh-msgs > li, .mesh-outbox, .mesh-outbox > li { list-style: none; }'));
 ui_ok('mesh cards have a border in every theme', str_contains($css, '.mesh-app .mesh-card { border: 1px solid var(--border-subtle);'));
-ui_ok('mesh metrics use an auto-fit grid', (bool) preg_match('/\.mesh-metrics \{ display: grid; grid-template-columns: repeat\(auto-fit/', $css));
+ui_ok('mesh metrics use a count-balanced grid', str_contains($css, '.mesh-metrics:is([data-count="2"], [data-count="4"])'));
 
 // ---------------------------------------------------------------- assets reachable over the HTTPS admin vhost
 // nginx's admin TLS server only serves /admin/ and /assets/; anything else is a
@@ -190,7 +190,7 @@ if (preg_match('/NW Natural.*?<\/li>/s', $li, $nw)) {
 }
 ui_ok('quick-contact cards do not stretch to the tallest neighbour', (bool) preg_match('/\.li-dial-grid \{[^}]*align-items: start;/', $css));
 ui_ok('category chips wrap (no desktop scrollbar)', str_contains($css, '.li-toolbar #liChips { flex-wrap: wrap;') && !preg_match('/#liChips \{[^}]*overflow-x: auto/', $css));
-ui_ok('category tile names can shrink and wrap so counts stay inside', str_contains($css, 'grid-template-columns: auto minmax(0, 1fr) auto;') && str_contains($css, '.li-cat-name { font-weight: 600; line-height: 1.2; overflow-wrap: anywhere;'));
+ui_ok('category tile names can shrink and wrap so counts stay inside', str_contains($css, 'grid-template-columns: auto minmax(0, 1fr) auto;') && str_contains($css, '.li-cat-name { font-weight: 600; line-height: 1.2; overflow-wrap: break-word;'));
 ui_ok('static directory is not described as current by the FieldSync status', str_contains($li, 'nothing here can tell you whether a place or service is open'));
 ui_ok('emergency local lines are separate chips with number and purpose', str_contains($em = ui_render("$WEB/public/utility/emergency/index.php"), '<ul class="em-now-local"') && substr_count($em, 'class="em-num"') >= 1 && substr_count($em, 'class="em-num"') === substr_count($em, 'class="em-what"'));
 ui_ok('Situation Room cards size to content', (bool) preg_match('/\.sit-grid \{ align-items: start; \}/', $css));

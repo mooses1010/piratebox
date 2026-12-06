@@ -206,6 +206,25 @@ $adminRun([], $rpost);
 $ed = json_decode((string) @file_get_contents("$tmpRoot/data/utility/local/state/edits/us-or-portland-metro.json"), true);
 $rr = $ed['entries'][$rep['id']]['radio'] ?? null;
 li_ok('radio fields save and keep the published code', is_array($rr) && abs($rr['listen_mhz'] - 146.96) < 1e-6 && ($rr['arrl_code'] ?? '') === $rep['radio']['arrl_code'] && !isset($rr['tone']));
+// coordinate picker provenance (2026-12-06 c): a placed position is recorded as
+// approximate, "verified" is untouched, and clearing the position clears its source.
+$gpost = $post;
+$gpost['lat'] = '45.49830'; $gpost['lon'] = '-122.43100';
+$gpost['coord_source'] = "Approximate: placed by the operator on PirateBox's offline map (2026-12-06)";
+$adminRun([], $gpost);
+$ed = json_decode((string) @file_get_contents("$tmpRoot/data/utility/local/state/edits/us-or-portland-metro.json"), true);
+$ge = $ed['entries'][$target['id']] ?? [];
+li_ok('picked position saves with 5-decimal precision', abs(($ge['lat'] ?? 0) - 45.4983) < 1e-9 && abs(($ge['lon'] ?? 0) + 122.431) < 1e-9);
+li_ok('picked position records its approximate source', str_starts_with((string) ($ge['coord_source'] ?? ''), 'Approximate: placed by the operator'));
+li_ok('placing a position does not change Verified', ($ge['verified'] ?? ($target['verified'] ?? null)) === ($post['verified']));
+$cpost = $gpost; $cpost['lat'] = ''; $cpost['lon'] = ''; $cpost['coord_source'] = 'stale text';
+$adminRun([], $cpost);
+$ed = json_decode((string) @file_get_contents("$tmpRoot/data/utility/local/state/edits/us-or-portland-metro.json"), true);
+$ce = $ed['entries'][$target['id']] ?? [];
+li_ok('clearing the position clears lat, lon and source', !isset($ce['lat']) && empty($ce['coord_source']) && (!isset($target['lat']) || array_key_exists('lat', $ce)));
+$editPage = $adminRun(['edit' => $target['id']]);
+li_ok('edit form offers the map picker and the source field', str_contains($editPage, 'data-geo-picker') && str_contains($editPage, 'name="coord_source"') && str_contains($editPage, '/assets/geo-picker.js'));
+
 li_ok('visitor-WiFi refusal still applies', str_contains((string) shell_exec('php -d display_errors=1 -d session.save_path=' . escapeshellarg($tmpRoot) . ' -r ' . escapeshellarg('$_SERVER["REMOTE_ADDR"]="10.0.0.77";$_SERVER["REQUEST_METHOD"]="POST";$_POST=' . var_export($post, true) . ';session_id("litest");session_start();$_SESSION["csrf_token"]="tok";session_write_close();chdir(' . var_export("$tmpRoot/public/admin", true) . ');include "local-info.php";') . ' 2>&1'), 'Refused'));
 exec('rm -r -- ' . escapeshellarg($tmpRoot));
 

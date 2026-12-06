@@ -1228,8 +1228,9 @@ order (each row's detail lives in its own doc):
 
 **Interface-quality phase (2026-12-06), done in software (UI-FOUNDATION.md).** Open follow-ups:
 - Operator screenshot review of the pages listed in CHECKPOINTS. Nothing has been visually verified yet.
-- Local Information map-based coordinate picker.
-- Shared higher-detail offline basemap, option 3 (selective OSM overlays, LOCAL-INFO-DESIGN §10). This needs a sized download approved first.
+- ~~Local Information map-based coordinate picker~~ - done 2026-12-06 (OFFLINE-MAPS-DESIGN §5).
+- ~~Shared higher-detail offline basemap~~ - done 2026-12-06 with public-domain TIGER/Line (OFFLINE-MAPS-DESIGN). Open: optional nginx JSON gzip (operator).
+- `1cdac25` is the last desktop visually reviewed checkpoint. The refinement phase after it is structurally tested only.
 
 ## 8. Travel Mode / privacy
 
