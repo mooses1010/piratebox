@@ -168,8 +168,8 @@ $alertsHtml = ob_get_clean();
         <?= $alertsHtml ?>
 
         <?php if ($scope === 'all' || $scope === 'local'): ?>
-        <div class="sit-grid">
-            <section class="sit-card" aria-labelledby="now-h">
+        <div class="sit-grid sit-weather">
+            <section class="sit-card sit-now-card" aria-labelledby="now-h">
                 <div class="sit-card-head"><h2 id="now-h">Weather now</h2><span class="sit-official">Official &middot; NWS</span></div>
                 <?php $ob = $forecast['observation'] ?? null; ?>
                 <?php $obHas = is_array($ob) && array_filter([$ob['temp_c'] ?? null, $ob['text'] ?? null, $ob['humidity'] ?? null, $ob['wind_kmh'] ?? null, $ob['visibility_m'] ?? null], static fn($v) => $v !== null && $v !== ''); ?>
@@ -179,10 +179,10 @@ $alertsHtml = ob_get_clean();
                         <span class="sit-now-text"><?= $h($ob['text'] ?: '') ?></span>
                     </div>
                     <dl class="sit-facts">
-                        <?php if ($ob['humidity'] !== null): ?><dt>Humidity</dt><dd><?= (int) round((float) $ob['humidity']) ?>%</dd><?php endif; ?>
-                        <?php if ($ob['wind_kmh'] !== null): ?><dt>Wind</dt><dd><?= (int) round((float) $ob['wind_kmh'] / 1.609) ?> mph<?= $ob['wind_dir'] !== null ? ' from ' . (int) $ob['wind_dir'] . '°' : '' ?><?= $ob['gust_kmh'] ? ', gusts ' . (int) round((float) $ob['gust_kmh'] / 1.609) . ' mph' : '' ?></dd><?php endif; ?>
-                        <?php if ($ob['pressure_pa'] !== null): ?><dt>Pressure</dt><dd><?= number_format((float) $ob['pressure_pa'] / 100, 1) ?> hPa</dd><?php endif; ?>
-                        <?php if ($ob['visibility_m'] !== null): ?><dt>Visibility</dt><dd><?= number_format((float) $ob['visibility_m'] / 1609, 1) ?> mi</dd><?php endif; ?>
+                        <?php if ($ob['humidity'] !== null): ?><div class="sit-fact"><dt>Humidity</dt><dd><?= (int) round((float) $ob['humidity']) ?>%</dd></div><?php endif; ?>
+                        <?php if ($ob['wind_kmh'] !== null): ?><div class="sit-fact"><dt>Wind</dt><dd><?= (int) round((float) $ob['wind_kmh'] / 1.609) ?> mph<?= $ob['wind_dir'] !== null ? ' from ' . (int) $ob['wind_dir'] . '°' : '' ?><?= $ob['gust_kmh'] ? ', gusts ' . (int) round((float) $ob['gust_kmh'] / 1.609) . ' mph' : '' ?></dd></div><?php endif; ?>
+                        <?php if ($ob['pressure_pa'] !== null): ?><div class="sit-fact"><dt>Pressure</dt><dd><?= number_format((float) $ob['pressure_pa'] / 100, 1) ?> hPa</dd></div><?php endif; ?>
+                        <?php if ($ob['visibility_m'] !== null): ?><div class="sit-fact"><dt>Visibility</dt><dd><?= number_format((float) $ob['visibility_m'] / 1609, 1) ?> mi</dd></div><?php endif; ?>
                     </dl>
                     <p class="muted sit-small">Observed <?= $h(piratebox_fs_time((int) $ob['at'], $tz)) ?> at <?= $h(($ob['station_name'] ?? '') ?: ($ob['station'] ?? '')) ?><?= ($ob['temp_c'] ?? null) === null ? ' &middot; the station did not report a temperature' : '' ?><?= ($now - (int) $ob['at']) > 10800 ? ' &middot; <strong>' . $h(piratebox_fs_ago((int) $ob['at'], $now)) . '</strong>' : '' ?></p>
                 <?php elseif ($forecast): ?>
@@ -196,20 +196,50 @@ $alertsHtml = ob_get_clean();
             <section class="sit-card sit-forecast" aria-labelledby="fc-h">
                 <div class="sit-card-head"><h2 id="fc-h">Forecast</h2><span class="sit-official">Official &middot; NWS</span></div>
                 <?php if (!empty($forecast['periods'])): ?>
-                    <?php $past = 0; ?>
-                    <ol class="sit-periods">
-                        <?php foreach ($forecast['periods'] as $per): ?>
-                            <?php if (!empty($per['end']) && $per['end'] < $now && $fs['clock']['trusted']) { $past++; continue; } ?>
-                            <li class="<?= $per['day'] ? 'sit-day' : 'sit-night' ?>">
-                                <span class="sit-p-name"><?= $h($per['name']) ?></span>
-                                <span class="sit-p-temp"><?= $h($temp($per['temp'], $per['unit'] === 'C' ? 'C' : 'F')) ?></span>
-                                <span class="sit-p-short"><?= $h($per['short']) ?><?= $per['pop'] ? ' &middot; ' . (int) $per['pop'] . '% precip' : '' ?></span>
-                                <span class="sit-p-detail muted"><?= $h($per['detail']) ?></span>
+                    <?php
+                    // One row per calendar date (PirateBox's timezone): the daytime
+                    // period and the night that STARTS that evening. A row may hold only
+                    // one of them (e.g. "Tonight" late in the day, or the last day).
+                    $past = 0; $days = [];
+                    $tzObj = null;
+                    try { $tzObj = new DateTimeZone($tz ?: 'UTC'); } catch (Exception $e) { $tzObj = new DateTimeZone('UTC'); }
+                    foreach ($forecast['periods'] as $per) {
+                        if (!empty($per['end']) && $per['end'] < $now && $fs['clock']['trusted']) { $past++; continue; }
+                        $key = (new DateTime('@' . (int) ($per['start'] ?? $now)))->setTimezone($tzObj)->format('Y-m-d');
+                        $days[$key][$per['day'] ? 'day' : 'night'] = $per;
+                    }
+                    $srcUnit = strtoupper((string) ($forecast['periods'][0]['unit'] ?? 'F')) === 'C' ? 'C' : 'F';
+                    $period = static function (?array $per, string $role) use ($h, $temp) {
+                        if (!$per) return '<div class="sit-fc-half sit-fc-' . $role . ' is-missing"><span class="muted sit-small">' . ($role === 'day' ? 'Daytime already past or not in this forecast' : 'Night not in this forecast') . '</span></div>';
+                        $o = '<div class="sit-fc-half sit-fc-' . $role . '">';
+                        $o .= '<span class="sit-p-name">' . $h($per['name']) . '</span>';
+                        $o .= '<span class="sit-p-temp"><span class="sit-p-hl">' . ($role === 'day' ? 'High' : 'Low') . '</span> ' . $h($temp($per['temp'], ($per['unit'] ?? 'F') === 'C' ? 'C' : 'F')) . '</span>';
+                        $o .= '<span class="sit-p-short">' . $h($per['short']) . '</span>';
+                        $bits = [];
+                        if (isset($per['pop']) && $per['pop'] !== null) $bits[] = (int) $per['pop'] . '% chance of precipitation';
+                        if (!empty($per['wind'])) $bits[] = 'wind ' . $h($per['wind']);
+                        if ($bits) $o .= '<span class="sit-p-meta muted">' . implode(' &middot; ', $bits) . '</span>';
+                        return $o . '</div>';
+                    };
+                    ?>
+                    <ol class="sit-fc-days">
+                        <?php $first = true; foreach ($days as $key => $d): $dt = new DateTime($key, $tzObj); ?>
+                            <li class="sit-fc-row">
+                                <div class="sit-fc-date"><b><?= $h($dt->format('D')) ?></b> <span class="muted"><?= $h($dt->format('M j')) ?></span></div>
+                                <?= $period($d['day'] ?? null, 'day') ?>
+                                <?= $period($d['night'] ?? null, 'night') ?>
+                                <details class="sit-fc-words"<?= $first ? ' open' : '' ?>>
+                                    <summary>NWS forecast wording<?= $unit !== $srcUnit ? ' (temperatures in °' . $srcUnit . ')' : '' ?></summary>
+                                    <?php foreach (['day', 'night'] as $r): if (empty($d[$r]['detail'])) continue; ?>
+                                        <p><b><?= $h($d[$r]['name']) ?>:</b> <?= $h($d[$r]['detail']) ?></p>
+                                    <?php endforeach; ?>
+                                </details>
                             </li>
-                        <?php endforeach; ?>
+                        <?php $first = false; endforeach; ?>
                     </ol>
                     <?php if ($past === count($forecast['periods'])): ?><p class="sit-warning">This forecast has run out - every period is in the past. Connect to the internet to refresh it.</p><?php endif; ?>
-                    <p class="muted sit-small">Forecast for <?= $h($forecast['meta']['near'] ?? $placeName) ?> (NWS office <?= $h($forecast['meta']['office'] ?? '?') ?>), issued <?= $h(piratebox_fs_time((int) ($forecast['updated'] ?? 0), $tz)) ?>.</p>
+                    <?php if ($unit !== $srcUnit): ?><p class="muted sit-small">Temperatures above are shown in °<?= $h($unit) ?> (your PirateBox setting). The official NWS wording is quoted unchanged, so the numbers in it stay in °<?= $h($srcUnit) ?>.</p><?php endif; ?>
+                    <p class="muted sit-small">Forecast for <?= $h($forecast['meta']['near'] ?? ($loc['city'] ?? '')) ?> (NWS office <?= $h($forecast['meta']['office'] ?? '?') ?>), issued <?= $h(piratebox_fs_time((int) ($forecast['updated'] ?? 0), $tz)) ?>.</p>
                 <?php else: ?>
                     <p class="muted"><?= !empty($P['nws_forecast']['unavailable']) ? $h($P['nws_forecast']['unavailable']) : 'No forecast has been downloaded yet.' ?></p>
                 <?php endif; ?>
@@ -238,18 +268,39 @@ $alertsHtml = ob_get_clean();
                     <p class="sit-foot"><?= $badge('usgs_quakes') ?></p>
                 </div>
                 <div>
-                    <h3>Wildfires <span class="muted sit-small">(<?= $h($loc['subdivision_name'] ?? 'state') ?>, active incidents)</span></h3>
+                    <h3>Wildfires <span class="muted sit-small">(<?= $h($loc['subdivision_name'] ?? 'state') ?>, incidents not yet declared out)</span></h3>
                     <?php $fl = array_values(array_filter($fires['items'] ?? [], static fn($f) => $inScope($f['scope'] ?? 'state'))); ?>
                     <?php if (!$fires): ?><p class="muted"><?= !empty($P['nifc_fires']['unavailable']) ? $h($P['nifc_fires']['unavailable']) : 'Not downloaded yet.' ?></p>
-                    <?php elseif (!$fl): ?><p class="muted">No active wildfire incidents listed for this area at the last sync.</p>
+                    <?php elseif (!$fl): ?><p class="muted">No wildfire incidents listed for this area at the last sync.</p>
                     <?php else: ?>
-                        <?php usort($fl, static fn($a, $b) => ($a['dist_km'] ?? 1e9) <=> ($b['dist_km'] ?? 1e9)); ?>
-                        <ul class="sit-list">
-                            <?php foreach (array_slice($fl, 0, 10) as $f): ?>
-                                <li><?= $h($f['title']) ?> <span class="muted sit-small">&middot; <?= $f['acres'] !== null ? number_format((float) $f['acres']) . ' acres' : 'size unknown' ?><?= $f['contained'] !== null ? ' &middot; ' . (int) $f['contained'] . '% contained' : '' ?><?= $f['county'] ? ' &middot; ' . $h($f['county']) . ' Co.' : '' ?><?= $f['dist_km'] !== null ? ' &middot; ' . number_format((float) $f['dist_km'] * 0.6214) . ' mi' : '' ?></span></li>
-                            <?php endforeach; ?>
-                        </ul>
-                        <?php if (count($fl) > 10): ?><p class="muted sit-small">+<?= count($fl) - 10 ?> more, farther away.</p><?php endif; ?>
+                        <?php
+                        // WFIGS "Current" lists every incident not yet declared out. 100% contained
+                        // means a control line surrounds it - it can still burn inside, and the
+                        // source still lists it - so it stays listed, but apart from fires that
+                        // are not (or not reported) fully contained. (Checked 2026-12-06: none of
+                        // the listed Oregon incidents had a containment, control or out time.)
+                        usort($fl, static fn($a, $b) => ($a['dist_km'] ?? 1e9) <=> ($b['dist_km'] ?? 1e9));
+                        $fireLine = static function (array $f) use ($h): string {
+                            return '<li>' . $h($f['title']) . ' <span class="muted sit-small">&middot; ' . ($f['acres'] !== null ? number_format((float) $f['acres']) . ' acres' : 'size unknown')
+                                . ($f['contained'] === null ? ' &middot; containment not reported' : ((int) $f['contained'] < 100 ? ' &middot; ' . (int) $f['contained'] . '% contained' : ''))
+                                . ($f['county'] ? ' &middot; ' . $h($f['county']) . ' Co.' : '')
+                                . ($f['dist_km'] !== null ? ' &middot; ' . number_format((float) $f['dist_km'] * 0.6214) . ' mi' : '') . '</span></li>';
+                        };
+                        $open = array_values(array_filter($fl, static fn($f) => $f['contained'] === null || (int) $f['contained'] < 100));
+                        $held = array_values(array_filter($fl, static fn($f) => $f['contained'] !== null && (int) $f['contained'] >= 100));
+                        ?>
+                        <h4 class="sit-subh">Not fully contained (<?= count($open) ?>)</h4>
+                        <?php if ($open): ?>
+                            <ul class="sit-list"><?php foreach (array_slice($open, 0, 10) as $f) echo $fireLine($f); ?></ul>
+                            <?php if (count($open) > 10): ?><p class="muted sit-small">+<?= count($open) - 10 ?> more, farther away.</p><?php endif; ?>
+                        <?php else: ?><p class="muted sit-small">None listed at the last sync.</p><?php endif; ?>
+                        <?php if ($held): ?>
+                            <details class="sit-held">
+                                <summary>100% contained, not yet declared out (<?= count($held) ?>)</summary>
+                                <ul class="sit-list"><?php foreach (array_slice($held, 0, 15) as $f) echo $fireLine($f); ?></ul>
+                                <p class="muted sit-small">"Contained" means a control line surrounds the fire; it may still burn or smoke inside it. NIFC keeps listing an incident until it is declared out.</p>
+                            </details>
+                        <?php endif; ?>
                     <?php endif; ?>
                     <p class="sit-foot"><?= $badge('nifc_fires') ?></p>
                 </div>

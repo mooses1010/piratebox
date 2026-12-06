@@ -2222,3 +2222,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Mesh layout:** `add()` returns the parent, but it was used as if it returned the child (bug predates the first pass). Fixed with `put()`, converting 53 call sites.
 - Page fixes: Local Information urgency per number, chips, tiles and freshness wording; Emergency contact chips; Situation Room card height; map error states.
 - `tools/test_ui_foundation.php`: 113 checks, 24 of which fail on `c18e727`.
+
+## 2026-12-06 - Refinement phase + shared offline maps (branch geo-refine)
+- Previous desktop visually reviewed checkpoint: **1cdac25**.
+- Shared offline maps (OFFLINE-MAPS-DESIGN.md), the coordinate picker, Mesh metric grid and charts, Emergency 911 action and 2x2 lines, Local Information columns and wrapping, Situation Room date-paired forecast with a units note, wildfire grouping, the Mesh bridge-chip gate, and JS shadowing lint.
+- Tests: `tools/test_geo.php` (new), plus additions to `test_local_info.php` and `test_mesh.py`. All structural; nothing visually verified.
+- The mesh daemon change needs `sudo ./setup_piratebox_mesh.sh`.

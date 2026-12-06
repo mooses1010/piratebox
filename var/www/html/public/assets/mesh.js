@@ -199,7 +199,9 @@
     }
     /** opts: idx, label, unit, kind 'bar'|'line', dp */
     function chart(rows, opts) {
-        var W = 640, H = 190, L = 46, R = 10, T = 12, B = 26, NS = 'http://www.w3.org/2000/svg';
+        // 480 units wide: drawn close to 1:1 in a half-width card, so the 13-unit
+        // axis labels stay readable (at 640 they shrank to ~7 px).
+        var W = 480, H = 176, L = 44, R = 8, T = 12, B = 26, NS = 'http://www.w3.org/2000/svg';
         var vals = rows.map(function (r) { return collected(r) && has(r[opts.idx]) ? r[opts.idx] : null; });
         var got = vals.filter(has);
         var box = el('figure', 'mesh-chart');
@@ -258,6 +260,8 @@
             S('path', { d: d, class: 'mesh-line' });
         }
         add(box, s);
+        var gaps = rows.some(function (r) { return !collected(r); }), zeros = vals.some(function (v) { return v === 0; });
+        if (gaps || zeros) add(box, el('p', 'mesh-chart-key', [gaps ? 'Shaded hours: PirateBox was not listening (no data, not zero).' : '', zeros && opts.kind !== 'line' ? 'A thin line: listened, and the count was zero.' : ''].filter(Boolean).join(' ')));
         readout = put(box, el('div', 'mesh-chart-readout', 'Hover or tap a column for its value.'));
         readout.setAttribute('aria-live', 'polite');
         return box;
@@ -309,7 +313,14 @@
         var mx = put(s, el('div', 'mesh-metrics'));
         mx.setAttribute('role', 'list');
         function m(node) { node.setAttribute('role', 'listitem'); add(mx, node); }
-        if (a.heard_15m !== undefined) {
+        var isLive = feed.state === 'connected';
+        if (a.heard_15m !== undefined && !isLive) {
+            // No radio: say what PirateBox heard while it had one - never "0 heard now".
+            m(metric('Nodes heard · 24 h', String(a.heard_24h || 0), 'while a radio was connected'));
+            m(metric('Packets · 24 h', String(a.packets_24h || 0), a.last_packet_at ? 'last ' + ago(a.last_packet_at) : 'none recorded'));
+            m(metric('Public messages · 24 h', String(a.public_messages_24h || 0), messages.length + ' stored on PirateBox'));
+            m(metric('Listening now', 'No', 'no radio connected - nothing new is being received', 'warn'));
+        } else if (a.heard_15m !== undefined) {
             m(metric('Nodes heard · 15 min', String(a.heard_15m), a.heard_1h + ' in 1 h · ' + a.heard_24h + ' in 24 h', a.heard_15m ? 'ok' : null));
             m(metric('Packets · 1 h', String(a.packets_1h || 0), (a.packets_24h || 0) + ' in 24 h · last ' + ago(a.last_packet_at)));
             m(metric('Public messages · 24 h', String(a.public_messages_24h || 0), messages.length + ' stored on PirateBox'));
@@ -318,6 +329,7 @@
         if (feed.state === 'connected' && feed.since) m(metric('Link uptime', dur(nowS() - feed.since), 'since ' + clock(feed.since)));
         if (feed.radio && feed.radio.power) m(metric('Radio power', feed.radio.power === 'external' ? 'External' : (has(feed.radio.battery) ? feed.radio.battery + '%' : 'Battery'), feed.radio.power === 'external' ? 'plugged in' : 'on its own battery'));
 
+        mx.setAttribute('data-count', String(mx.children.length));
         var low = put(s, el('div', 'mesh-ov-low'));
         var conv = put(low, card('Latest public messages', null));
         var recent = messages.slice(-5);

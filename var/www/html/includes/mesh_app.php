@@ -166,6 +166,7 @@ if (!function_exists('piratebox_mesh_app_render')) {
         <?php if (empty($preview)): ?><p class="pb-related muted sit-small">Related: <a href="/utility/local/#repeaters">Regional radio reference</a> (weather radio, repeaters, simplex) &middot; <a href="/utility/emergency/#communications-outage">When phones &amp; internet are down</a></p><?php endif; ?>
     </div>
     <script type="application/json" id="mesh-boot"><?= json_encode($boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR) ?></script>
+    <script src="/assets/pb-geo.js" defer></script>
     <script src="/assets/mesh-map.js" defer></script>
     <script src="/assets/mesh.js" defer></script>
         <?php

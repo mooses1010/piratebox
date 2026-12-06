@@ -1,0 +1,27 @@
+{
+ "schema": 1,
+ "packs": [
+  {
+   "id": "pnw-portland",
+   "name": "Portland metro, NW Oregon and SW Washington",
+   "file": "pnw-portland.json",
+   "bbox": [
+    -124.8,
+    41.9,
+    -116.4,
+    49.1
+   ],
+   "detail_bbox": [
+    -123.55,
+    44.75,
+    -121.45,
+    46.3
+   ],
+   "built": "2026-12-06",
+   "source": "US Census Bureau TIGER/Line 2024 (primary & secondary roads, area & linear hydrography) and 2024 cartographic boundary places (1:500,000)",
+   "license": "Public domain (US Government work). Courtesy attribution: US Census Bureau.",
+   "bytes": 146721,
+   "detail_bytes": 507397
+  }
+ ]
+}

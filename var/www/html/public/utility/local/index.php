@@ -67,6 +67,7 @@ $catIcons = ['emergency' => '&#128680;', 'medical' => '&#127973;', 'shelter' => 
     <title>PirateBox - Local Information</title>
     <link rel="stylesheet" href="/assets/styles.css">
     <script src="/assets/scripts.js"></script>
+    <script src="/assets/pb-geo.js" defer></script>
     <script src="/assets/local-info.js" defer></script>
 </head>
 
@@ -212,7 +213,7 @@ $catIcons = ['emergency' => '&#128680;', 'medical' => '&#127973;', 'shelter' => 
                  data-cats="<?= $h(json_encode(array_column($pack['categories'], 'title', 'id'), JSON_UNESCAPED_UNICODE)) ?>">
                 <noscript><p>The interactive map needs JavaScript. Each entry's details list its address and an "open in a map app" link.</p></noscript>
             </div>
-            <p class="muted sit-small">Solid markers: published coordinates (NOAA weather-radio transmitters). Hollow markers: approximate positions matched from a street address (OpenStreetMap Nominatim, &copy; OpenStreetMap contributors, ODbL) - close, but check the address. Basemap: Natural Earth (public domain).</p>
+            <p class="muted sit-small">Solid markers: published coordinates (NOAA weather-radio transmitters). Hollow markers: approximate positions - matched from a street address (OpenStreetMap Nominatim, &copy; OpenStreetMap contributors, ODbL) or placed by hand on this map - close, but check the address. Map layers: Natural Earth and US Census Bureau TIGER/Line (both public domain), stored on PirateBox.</p>
             <p>Printed-style maps in the offline Atlas: <a href="/utility/maps/library/view.php?id=pcl-oregon-ref-2001">Oregon reference map</a> &middot; <a href="/utility/maps/library/view.php?id=pcl-washington-ref-2001">Washington reference map</a> &middot; <a href="/utility/maps/library/view.php?id=pcl-oregon-2003">Oregon federal lands</a> &middot; <a href="/utility/maps/">all maps</a></p>
         </section>
         <?php endif; ?>

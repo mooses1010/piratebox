@@ -1,8 +1,9 @@
 /* PirateBox mesh map (docs/MESH-DESIGN.md §16) - shared by the visitor Map tab
  * and the operator's private map (/admin/mesh-map.php).
  *
- * Offline only: the basemap is the Live Display's locally stored Natural
- * Earth geometry (/assets/basemap.json - also served over the HTTPS admin site). No tiles, no CDN.
+ * Offline only: the layers underneath (Natural Earth world/region basemap and
+ * the regional TIGER/Line map pack) are drawn by the shared /assets/pb-geo.js
+ * (also served over the HTTPS admin site). No tiles, no CDN.
  * It draws only coordinates it is given. The visitor page receives positions
  * already rounded on the server; this file never sees exact positions there.
  * Nothing is inferred from signal strength and no lines are drawn between
@@ -13,17 +14,9 @@
 (function () {
     'use strict';
     var SVGNS = 'http://www.w3.org/2000/svg';
-    var basemapPromise = null;
-
-    function loadBasemap() {
-        if (!basemapPromise) {
-            basemapPromise = fetch('/assets/basemap.json').then(function (r) {
-                if (!r.ok) throw new Error(r.status);
-                return r.json();
-            }).catch(function () { return null; });
-        }
-        return basemapPromise;
-    }
+    // Default view around PirateBox: about 110 km across - the metro and its
+    // surroundings, where most heard nodes are. "Fit all nodes" is one tap away.
+    var HOME_W = 1.0;
     function el(tag, cls, text) {
         var e = document.createElement(tag);
         if (cls) e.className = cls;
@@ -54,13 +47,13 @@
      *       freshS seconds (default 86400), tracks bool
      */
     function mount(container, opts) {
-        var nodes = [], view = null, sel = null, showTracks = !!opts.tracks, bm = null, kx = 1;
+        var nodes = [], view = null, sel = null, showTracks = !!opts.tracks, geoData = null, kx = 1, geoR = null;
         var freshS = opts.freshS || 86400;
         var wrap = put(clear(container), el('div', 'mesh-map-wrap'));
         var mapBox = put(wrap, el('div', 'mesh-map'));
         var root = svg('svg', { role: 'application', 'aria-label': 'Offline map of mesh node positions. Drag to pan, scroll or use the buttons to zoom.' });
-        var gBase = svg('g', {}), gTrack = svg('g', {}), gMark = svg('g', {});
-        add(root, gBase, gTrack, gMark);
+        var gBase = svg('g', {}), gLabels = svg('g', { 'class': 'geo-labels' }), gTrack = svg('g', {}), gMark = svg('g', {});
+        add(root, gBase, gLabels, gTrack, gMark);
         add(mapBox, root);
         var ctl = put(mapBox, el('div', 'mesh-map-ctl'));
         var scaleEl = put(mapBox, el('div', 'mesh-map-scale'));
@@ -93,7 +86,7 @@
         button('+', 'Zoom in', function () { zoom(0.6); });
         button('−', 'Zoom out', function () { zoom(1.6); });
         button('⤢', 'Fit all nodes', function () { fit(); });
-        if (opts.home) button('⌂', 'Centre on PirateBox', function () { view.cx = X(opts.home.lon); view.cy = Y(opts.home.lat); view.w = Math.min(view.w, 1.2); draw(); });
+        if (opts.home) button('⌂', 'Area around PirateBox', function () { homeView(); draw(); });
         if (opts.tracks !== undefined) {
             var tb = button('〰', 'Show or hide position history', function () { showTracks = !showTracks; tb.setAttribute('aria-pressed', String(showTracks)); draw(); });
             tb.setAttribute('aria-pressed', String(showTracks));
@@ -118,6 +111,7 @@
         }
         function aspect() { var w = mapBox.clientWidth || 600, h = mapBox.clientHeight || 400; return h / w; }
         function pxUnit() { return view.w / (mapBox.clientWidth || 600); }
+        function homeView() { view = { cx: X(opts.home.lon), cy: Y(opts.home.lat), w: HOME_W }; }
         function fit() {
             var all = pts().map(function (n) { return n.position; });
             if (opts.home) all.push(opts.home);
@@ -139,32 +133,18 @@
             root.setAttribute('viewBox', (view.cx - view.w / 2) + ' ' + (view.cy - h / 2) + ' ' + view.w + ' ' + h);
         }
         function drawBase() {
-            clear(gBase);
-            if (!bm) return;
-            var w = bm.world, g = svg('g', { transform: 'scale(' + (kx / w.unit) + ',' + (1 / w.unit) + ')' });
-            w.countries.forEach(function (d) { add(g, svg('path', { d: d, class: 'mesh-map-land', 'vector-effect': 'non-scaling-stroke' })); });
-            add(gBase, g);
-            if (bm.region) {
-                var R = bm.region, gr = svg('g', { transform: 'scale(' + (kx / R.unit) + ',' + (1 / R.unit) + ')' });
-                add(gr, svg('path', { d: R.land, class: 'mesh-map-land mesh-map-land-r', 'vector-effect': 'non-scaling-stroke' }),
-                    R.lakes ? svg('path', { d: R.lakes, class: 'mesh-map-water', 'vector-effect': 'non-scaling-stroke' }) : null,
-                    R.states ? svg('path', { d: R.states, class: 'mesh-map-border', 'vector-effect': 'non-scaling-stroke' }) : null);
-                add(gBase, gr);
-            }
+            if (!window.PBGeo) return;
+            if (!geoR) geoR = window.PBGeo.create({ gBase: gBase, gLabels: gLabels, kx: kx, aspect: aspect, onChange: function () { if (view) draw(); },
+                avoid: function () { return pts().map(function (n) { return [X(n.position.lon), Y(n.position.lat)]; }); } });
+            else geoR.setKx(kx);
+            geoR.setData(geoData);
         }
         function draw() {
             if (!view) return;
             setViewBox();
             clear(gMark); clear(gTrack);
             var u = pxUnit(), now = opts.now();
-            // places (region layer, when zoomed in enough to be useful)
-            if (bm && bm.region && view.w < 8) {
-                bm.region.places.slice(0, 60).forEach(function (pl) {
-                    var t = svg('text', { x: X(pl[1]) , y: Y(pl[2]) - 6 * u, class: 'mesh-map-place', 'font-size': 11 * u });
-                    t.textContent = pl[0];
-                    add(gMark, svg('circle', { cx: X(pl[1]), cy: Y(pl[2]), r: 1.6 * u, class: 'mesh-map-placedot' }), t);
-                });
-            }
+            if (geoR) geoR.update(view, u);
             if (opts.home) {
                 var hx = X(opts.home.lon), hy = Y(opts.home.lat), s = 6 * u;
                 var hm = svg('path', { d: 'M' + hx + ' ' + (hy - s) + 'L' + (hx + s) + ' ' + hy + 'L' + hx + ' ' + (hy + s) + 'L' + (hx - s) + ' ' + hy + 'Z', class: 'mesh-map-home' });
@@ -288,7 +268,7 @@
             add(legend, el('p', 'muted sit-small', opts.exact
                 ? 'Exact positions as each node broadcast them. Operator only - visitors see positions only if enabled, rounded on the server.'
                 : 'Positions are what each node broadcast, rounded on PirateBox before they reach this page. Nothing is estimated from signal strength.'));
-            add(legend, el('p', 'muted sit-small', 'Map: Natural Earth (public domain), stored on PirateBox.'));
+            attrib = put(legend, el('p', 'muted sit-small geo-attrib', window.PBGeo ? 'Loading the offline map…' : 'Offline map layers unavailable - markers only.'));
         }
 
         // pan (drag, incl. touch), pinch and wheel zoom
@@ -341,17 +321,23 @@
             if (sel) sel = nodes.filter(function (n) { return n.key === sel.key; })[0] || null;
             var p = pts().map(function (n) { return n.position.lat; });
             if (opts.home) p.push(opts.home.lat);
-            var lat0 = p.length ? p.reduce(function (a, b) { return a + b; }, 0) / p.length : 40;
+            // PirateBox's own latitude when known, so the projection (and the view) never jumps as nodes come and go
+            var lat0 = opts.home ? opts.home.lat : p.length ? p.reduce(function (a, b) { return a + b; }, 0) / p.length : 40;
             var nk = Math.cos(lat0 * Math.PI / 180);
-            if (!view || Math.abs(nk - kx) > 0.05) { kx = nk; drawBase(); view = null; fit(); }
+            if (!view || Math.abs(nk - kx) > 0.05) {
+                kx = nk; drawBase();
+                if (opts.home) { homeView(); draw(); } else { view = null; fit(); }
+            }
             else draw();
             drawInfo(); drawList();
         }
+        var attrib = null;
         drawLegend();
-        loadBasemap().then(function (b) {
-            bm = b;
-            status.textContent = b ? '' : 'Basemap unavailable - markers only.';
-            status.hidden = !!b;
+        (window.PBGeo ? window.PBGeo.load() : Promise.resolve(null)).then(function (g) {
+            geoData = g && (g.base || g.packs.length) ? g : null;
+            status.textContent = geoData ? '' : 'Basemap unavailable - markers only.';
+            status.hidden = !!geoData;
+            if (attrib) attrib.textContent = window.PBGeo ? window.PBGeo.attribution(geoData) : 'Offline map layers unavailable - markers only.';
             drawBase();
             if (view) draw();
         });

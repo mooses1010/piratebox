@@ -476,9 +476,9 @@
         temps.forEach(function (v, i) { if (v !== null) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); });
         add(svg, svgEl('path', { d: d, class: 'ld-hr-line', 'vector-effect': 'non-scaling-stroke' }));
         var plot = add(el('div', 'ld-hr-plot'), area);
-        var step = n > 16 ? 3 : 2;
+        var tickStep = n > 16 ? 3 : 2;
         hours.forEach(function (h, i) {
-            if (i % step !== 0) return;
+            if (i % tickStep !== 0) return;
             var x = (100 * (i + 0.5) / n).toFixed(2) + '%';
             if (temps[i] !== null) {
                 var lbl = el('div', 'ld-hr-lbl');
@@ -1482,18 +1482,18 @@
         show(name, opts);
     }
     function restartProgress(ms) {
-        var bar = $('ld-progress').firstElementChild;
-        bar.style.transition = 'none'; bar.style.width = '0%';
-        void bar.offsetWidth;
-        bar.style.transition = 'width ' + ms + 'ms linear'; bar.style.width = '100%';
+        var prog = $('ld-progress').firstElementChild;
+        prog.style.transition = 'none'; prog.style.width = '0%';
+        void prog.offsetWidth;
+        prog.style.transition = 'width ' + ms + 'ms linear'; prog.style.width = '100%';
     }
     function setPaused(p) {
         paused = p;
-        var bar = $('ld-progress').firstElementChild;
+        var prog = $('ld-progress').firstElementChild;
         if (p) {
             pausedLeft = Math.max(1000, curDur - (Date.now() - startedAt));
             clearTimeout(timer);
-            var w = getComputedStyle(bar).width; bar.style.transition = 'none'; bar.style.width = w;
+            var w = getComputedStyle(prog).width; prog.style.transition = 'none'; prog.style.width = w;
         } else {
             startedAt = Date.now() - (curDur - pausedLeft);
             schedule(pausedLeft);
