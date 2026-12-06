@@ -135,6 +135,11 @@ rmrf("$root/run");
 $empty = $render('mesh/index.php', '10.0.0.70');
 t('no daemon: page still renders, honest state', !preg_match('/(Warning|Notice|Fatal):/', $empty) && str_contains($empty, 'Mesh service not running'));
 
+t('battery 101 shows as external power', piratebox_mesh_battery_text(['battery' => 101]) === 'external power');
+t('ext_power flag shows as external power', piratebox_mesh_battery_text(['ext_power' => true, 'battery' => 80]) === 'external power');
+t('normal battery shows percent', piratebox_mesh_battery_text(['battery' => 76, 'ext_power' => false]) === '76%');
+t('no battery shows nothing', piratebox_mesh_battery_text([]) === '');
+
 rmrf($root);
 echo "Mesh web tests: $pass passed, " . count($fail) . " failed.\n";
 foreach ($fail as $f) echo "  - $f\n";

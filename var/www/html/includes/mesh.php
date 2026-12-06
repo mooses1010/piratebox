@@ -435,6 +435,16 @@ function piratebox_mesh_conn_label(array $st): array
     return ['text' => $t, 'tone' => $tone, 'detail' => $st['connection']['detail'] ?? null];
 }
 
+/** Battery for a node/radio record: Meshtastic's 101 % means "external
+ *  power" (no percentage), never shown as a number over 100. */
+function piratebox_mesh_battery_text(array $r): string
+{
+    if (!empty($r['ext_power']) || (isset($r['battery']) && (int) $r['battery'] > 100)) {
+        return 'external power';
+    }
+    return isset($r['battery']) ? (int) $r['battery'] . '%' : '';
+}
+
 function piratebox_mesh_ago(?int $ts, ?int $now = null): string
 {
     if (!$ts) return 'never';

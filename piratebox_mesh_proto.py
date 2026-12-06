@@ -31,6 +31,7 @@ import time
 #   {"type": "identity", "node_id", "name", "short", "firmware", "model", "region", "modem"}
 #   {"type": "channel", "index", "name", "role"}             (no keys, ever)
 #   {"type": "node", "node_id", "name", "short", "snr", "rssi", "hops", "last_heard",
+#    "via": "radio_db" (the radio's stored node list) | "live" (a packet heard now),
 #                    "battery", "voltage", "position": {"lat","lon"}|None, "kind"}
 #   {"type": "message", "scope": "channel"|"direct", "channel", "from", "to", "text",
 #                       "rx_time", "snr", "rssi", "hops", "packet_id", "mine": bool}
@@ -318,7 +319,7 @@ class Meshtastic:
         ev = [{"type": "node", "node_id": node_hex(num), "name": u["name"], "short": u["short"],
                "snr": _f32(_one(ni, 4)), "rssi": None, "hops": _one(ni, 9),
                "last_heard": _u32(_one(ni, 5)), "battery": _one(dm, 1), "voltage": _f32(_one(dm, 2)),
-               "position": position, "kind": "node"}]
+               "position": position, "kind": "node", "via": "radio_db"}]
         if num is not None and num == self.my_num:
             ev.append({"type": "identity", "name": u["name"], "short": u["short"]})
             ev.append({"type": "radio", "channel_util": _f32(_one(dm, 3)), "air_util_tx": _f32(_one(dm, 4)),
@@ -356,10 +357,10 @@ class Meshtastic:
             u = self._user(pb_decode(_one(data, 2, b"")))
             return [{"type": "node", "node_id": node_hex(frm), "name": u["name"], "short": u["short"],
                      "last_heard": common["rx_time"], "snr": common["snr"], "rssi": common["rssi"],
-                     "hops": hops, "kind": "node"}]
+                     "hops": hops, "kind": "node", "via": "live"}]
         if frm is not None:  # anything else: just "heard from"
             return [{"type": "node", "node_id": node_hex(frm), "last_heard": common["rx_time"],
-                     "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node"}]
+                     "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node", "via": "live"}]
         return []
 
 
@@ -488,7 +489,8 @@ class MeshCore:
             pos = {"lat": round(lat / 1e6, 5), "lon": round(lon / 1e6, 5)} if (lat or lon) else None
             return [{"type": "node", "node_id": p[1:7].hex(), "name": name, "short": None, "snr": None,
                      "rssi": None, "hops": None if path_len < 0 else path_len, "last_heard": last_adv,
-                     "position": pos, "kind": MC_ADV_TYPES.get(p[33], "node")}]
+                     "position": pos, "kind": MC_ADV_TYPES.get(p[33], "node"),
+                     "via": "radio_db" if code == RESP_CONTACT else "live"}]
         if code == RESP_END_CONTACTS:
             self.ready = True
             return [{"type": "ready"}]
@@ -534,7 +536,7 @@ class MeshCore:
             mv = struct.unpack("<H", p[1:3])[0]
             return [{"type": "radio", "voltage": round(mv / 1000, 2)}]
         if code in (PUSH_ADVERT, PUSH_PATH_UPDATED) and len(p) >= 7:
-            return [{"type": "node", "node_id": p[1:7].hex(), "last_heard": int(self.now()), "kind": "node"}]
+            return [{"type": "node", "node_id": p[1:7].hex(), "last_heard": int(self.now()), "kind": "node", "via": "live"}]
         return []
 
 
