@@ -1523,3 +1523,66 @@ battery >= 3.9 V, Ethernet + console reachable, never on a low pack):**
 Abort: the HAT's own power switch restores normal behaviour; the hook is
 inert without its marker.
 
+
+## 18. Blinking charge LED and supervised charger replug (2026-12-05 evening, read-only)
+
+**Operator observation:** at about 21:56 the HAT's blue charge LED was
+blinking. Waveshare's wiki only says it blinks when the product is "out of
+work"; for the related UPS Module Mini, Waveshare says blinking means an
+abnormal or missing battery. Neither page gives an exact definition for the
+HAT (D).
+
+**Confirmed from retained history** (5-minute samples, provisional
+0.01 ohm):
+- Charging restarted at about 13:40 from 3.36 V, after the full discharge
+  (§10h).
+- It then climbed steadily at a nearly constant 4-8 mV shunt (about
+  0.4-0.8 A). This was not a constant-voltage taper.
+- It then stopped abruptly:
+  `21:44 4.088 V -5.96 mV`, `21:49 4.076 V -7.05 mV`, `21:54 4.040 V -0.01 mV`.
+- The voltage relaxed to 4.04 V and the current went to zero, so the HAT
+  was idle on external power. The earlier full charge (12-04) reached
+  4.18-4.20 V and plateaued instead.
+- This was about **8 h 10 min after charging resumed**.
+- No undervoltage after 10:45 and no USB events except the radio replug
+  at 20:10.
+- No I2C errors in the last 3 h.
+- Enclosure probes 26-27 C, flat. There is no battery-cell probe.
+- The UPS telemetry gap 17:09-19:04 was the earlier pogo-pin/handling
+  outage.
+
+**Supervised charger replug** (recorder
+`~/piratebox-field-tests/chargerreplug-20261205-220103.log`, 2 s reads;
+nothing written to the MCU, no settings changed):
+
+| Time | Event |
+|---|---|
+| 22:01:33 | 4.040 V, shunt 0.00 mV (idle on external) |
+| 22:01:35 | charger unplugged: 3.916 V, +15.4 mV (discharging, about 1.5 A provisional, includes the USB-powered radio) |
+| 22:01:39-22:03:53 | **UPS INA219 stopped acknowledging on I2C** (68 samples of `no_ack`, Errno 5). Status showed UPS UNAVAILABLE and autoshutdown `no_data`. |
+| about 22:02 | charger reconnected; the operator saw a **solid blue LED** (blinking cleared) |
+| 22:03:55 | I2C back: 4.108 V, -6.74 mV, **charging about 0.67 A** |
+
+During the replug the Pi stayed up, with no new undervoltage events
+(still 139 since boot) and no USB changes.
+
+**Interpretation (not confirmed):**
+- The charger chip (ETA6953) stopped charging without tapering. A replug
+  restarted the charge and cleared the blink.
+- This fits a fast-charge **safety-timer expiry**: chargers in this class
+  report it with a blinking STAT pin, and an input replug resets the timer.
+- The ETA6953 timer length was not verified against its datasheet. Its
+  status is on the MCU's private bus, so PirateBox cannot read the fault
+  directly.
+- A charge from empty at about 0.5-0.8 A into 10.6 Ah needs more than 8 h,
+  so a long recharge from deep discharge can be expected to hit the timer.
+  Mitigation: a charger replug, done by the operator when convenient.
+- The I2C dropout at the moment of unplugging is a **separate finding**. It
+  repeats the pattern of the earlier pogo-pin outages: a power-path
+  transient or mechanical stress on the leaning stack interrupts the
+  INA219 link. It recovered on its own within about 2 minutes.
+- While the link is down, autoshutdown has no data and cannot protect the
+  battery. On external power this is harmless; during a real outage it is
+  a gap.
+- To do at the planned remount: reseat the stack and inspect the pogo pins
+  and the cell holder contacts.

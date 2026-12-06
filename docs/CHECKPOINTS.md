@@ -2162,3 +2162,9 @@ NetworkManager or SSH was changed on the box.
 - **Rollback:** `~/piratebox-backups/pre-mesh-ui-pre-20261205-205618`; revert `0215a98`.
 - Health 20:57: 0 failed units, mem avail 288 MB, swap 220 MB, CPU 47 C, throttled=0x50000 (historic), mesh RSS 16 MB, root 12 % used; UPS 4.03 V charging, auto-shutdown armed; FieldSync home profile, 45 sessions all complete, last 20:57, no retries pending.
 - Tests: full suite 0 failed (mesh daemon 52, mesh web 81).
+
+## 2026-12-05 22:05 - UPS blinking charge LED; supervised charger replug (docs only)
+
+- At 21:50, after about 8 h 10 min of charging from 3.36 V, charging stopped abruptly at 4.09 V without tapering, and the blue LED blinked. A charger replug at about 22:02 gave a solid LED, and charging resumed at about 0.67 A (provisional). This is likely a charger safety timer (unverified). Details are in `docs/POWER-UPS-DESIGN.md` section 18.
+- The UPS I2C (INA219) dropped out for 22:01:39-22:03:53 at the unplug and recovered on its own. This is the same pogo-pin/power-path pattern as before; check it at the remount.
+- Nothing was written to the MCU, and no power settings, calibration or autoshutdown settings were changed. No reboot.
