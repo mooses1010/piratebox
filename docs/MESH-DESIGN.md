@@ -330,6 +330,18 @@ The VID list only decides *which devices may be asked*; it never decides the fir
 
 **Validated on hardware (2026-12-05 20:10–20:12):** switching admin to Automatic identified the Meshnology Meshtastic radio (CP2102) in 1 s and connected in 4 s. Unplug at the radio end → "disconnected (radio unplugged)"; replug → identified in 1 s, but the board rebooted after answering, so the configuration completed on the 4th request (≈65 s after replug). The supervisor was never opened. MeshCore identification is fixture-tested only.
 
+**Safety review and tightening (2026-12-05 late, `0215a98`; daemon side needs `sudo ./setup_piratebox_mesh.sh`):**
+
+- *USB IDs identify the USB bridge, not the firmware or even that it is a radio.* A CP2102 or CH340 is also used by GPS modules, Arduino clones, 3D printers and serial consoles. So the VID list no longer authorises opening anything by itself.
+- **Known radios** (fingerprint `vid:pid:serial`, or `vid:pid:generic@<usb port path>` when the serial is generic - `0001`, all one character, shorter than 6, or a known default) reconnect automatically and receive **only their own protocol's** probe. Records from before fingerprints existed are migrated once by device name. Up to 30 fingerprints are remembered.
+- **New devices are not opened** in automatic mode. They are listed as "new device - not opened" with an **Identify** button (`selection.json` `approve: [fp]`). An operator can opt in to identifying new devices on mesh-radio USB chips without asking (`auto_identify_new`, default off).
+- **Approved new devices: listen first.** For 3 s PirateBox only reads. Meshtastic frames/log text → Meshtastic probe only; MeshCore console text (repeater, room server) → stop, never written to; NMEA/UBX GPS output → stop; silence or unknown → Meshtastic probe, then MeshCore.
+- **Probe bytes:** besides `<`, `>`, CR, LF, the wake + request bytes may not contain SLIP END (0xC0), a UBX sync (`B5 62`), an `AT` prefix in any case, or the STK500 sync `"0 "`. This lowers the chance that a non-radio peripheral treats the bytes as a command; it is not a guarantee for arbitrary hardware.
+- **Control lines:** Linux raises DTR and RTS when a port is opened, which resets many ESP32 / Arduino-style boards (that is the 'reboot after open' seen on the backpack radio). `HUPCL` is cleared so closing does not drop DTR again. Opening can still reset a board once, which is a further reason unknown devices are not opened without approval.
+- **Never:** the ESP32 supervisor (reserved by serial `5CBB028993`), ignored devices, or more than one device at a time. A device that fails identification is not retried until it is replugged.
+
+**Internal vs external radios (operator decision, 2026-12-05):** a future radio built into PirateBox (e.g. Seeed XIAO / Heltec) is configured by the operator, with the radio's own tools, as long name **PirateBox**, short name **PBOX**; it keeps its own node ID. Any plugged-in radio keeps its own identity, settings, channels and keys - **PirateBox never renames or reconfigures a radio.** The admin "Mark as PirateBox's internal radio" button only stores a label (`selection.json` `internal: [fp]`); the feed exposes `link.placement` so the UI can say which radio is being viewed and, later, which identity would transmit.
+
 **Multi-radio readiness:** devices, probe records (`probed`), known radios (`state["radios"]`, keyed by device id), channel approvals (`protocol:node_id:index:name`) and every stored message (`proto`, `radio`, `ckey`) are already per radio. The engine connects one radio at a time; running one `Mesh` engine per device, each with its own state file, is the planned extension. Meshtastic and MeshCore traffic is never bridged.
 
 ## 14. Public channel classification
@@ -353,7 +365,7 @@ Policy keys: `auto_public_standard` (default true), `public_channel_keys` (opera
 
 **Nodes:** visitors see (if enabled) only nodes PirateBox heard over the air in 24 h; the admin explorer lists everything with search, filters (heard by PirateBox / 15 min / radio's list only / with position) and sortable columns, and shows hardware model, role, MQTT origin, "position heard" vs stored.
 
-**Map:** uses the Live Display's local Natural Earth basemap (region layer when everything fits the Pacific Northwest box, world otherwise); SVG with pan/zoom; solid markers = position heard by PirateBox in 24 h, hollow = older record; PirateBox's configured location is a diamond. Positions are only what nodes broadcast, rounded by the privacy setting (10 km default); nothing is inferred from signal. Hidden unless the operator enables positions. Next steps: admin map with exact positions, position history tracks.
+**Map:** uses the Live Display's local Natural Earth basemap (region layer when everything fits the Pacific Northwest box, world otherwise); SVG with pan/zoom; solid markers = position heard by PirateBox in 24 h, hollow = older record; PirateBox's configured location is a diamond. Positions are only what nodes broadcast, rounded by the privacy setting (10 km default); nothing is inferred from signal. Hidden unless the operator enables positions. Operator map: see §16.
 
 **Storage** (`/var/lib/piratebox-mesh`, not web-readable):
 
@@ -365,3 +377,22 @@ Policy keys: `auto_public_standard` (default true), `public_channel_keys` (opera
 Writes are atomic (temp + rename). Dedupe: Meshtastic packet id + sender; MeshCore sender + text + channel within 2 s. Admin "Clear selected" writes `data/mesh/control.json` with a one-time id; the daemon applies it once.
 
 **Future transmission (design only — website TX stays OFF):** the existing outbox/approval/rate-limit path (§4–§6) remains the only route. Planned: per-channel permissions keyed by `ckey` (not index), admin-only sending first, then explicitly authorised guests with per-user, combined and airtime budgets, delivery/ack states, and the existing kill switch. No unrestricted visitor-to-LoRa gateway, no automatic protocol bridging.
+
+## 16. Application layout, operator map and preview (2026-12-05 late, `0215a98`)
+
+**Shell:** `includes/mesh_app.php` renders the shared page for `/mesh/` and the admin preview: header with a status strip (listening / quiet / starting up / disconnected / no radio / service not running, radio label, public channel, receive-only), eight tabs (4×2 grid on phones), and a boot JSON feed. `/mesh/mesh.js` renders the tabs; `/mesh/mesh-map.js` is the shared map.
+
+- **Overview:** 3-column dashboard - state card, public channel(s) with unread, nodes heard 15 min / 1 h / 24 h, packets/hour, public messages/24 h, channel use, link uptime, radio power, last 5 public messages, 24 h packet chart.
+- **Messages:** conversation list (grouped by radio, "earlier" channels kept from history), conversation header with live indicator, day separators, grouped consecutive messages, avatar initials, per-message details (path, SNR, RSSI, node ID if permitted), "New" divider, unread badges (viewer's localStorage), auto-scroll only when at the bottom, "N new messages ↓" jump button, listening/empty/disconnected states. Receive-only is one line; pass redemption and "your messages" are collapsible.
+- **Channels:** one card per channel (public standard / opened by operator / restricted), radio, reception, stored and unread counts, last message, website sending; "Open conversation". Frequency/preset card separate; the explanation is collapsible.
+- **Nodes:** if permitted - search, filters (15 min / 1 h / direct / with position), sort, table on desktop and cards on phones, expandable details, signal bars, "via internet" for MQTT. Only nodes PirateBox heard in 24 h. If not permitted - anonymous counts and a distinct-nodes chart.
+- **Telemetry / Activity:** metric cards, SVG charts with axis scale, time labels, unit, latest/avg/peak, hover/tap readout; hours PirateBox was not listening are hatched and never drawn as zero; 12 h / 24 h / 7 days, with 7 days disabled until more than 24 h is held (history is now 168 hourly rows). Public message counts only - private-channel message counts are not published.
+- **Radio:** link state, internal/external, protocol, name/model/firmware/region/preset (if permitted), uptime, how it connected, capability chips, a companion-app explanation.
+
+**Operator map** (`/admin/mesh-map.php`, behind `/admin/` auth, refused from the open Wi-Fi unless HTTPS): exact positions from `private.json`, solid = position heard by PirateBox in 24 h, dashed = older or radio-list only, clustering, fit/recenter, node list, details with distance from PirateBox, and each node's own bounded position history (≤24 points / 7 days, a point only after ~100 m movement or 30 min) as a toggleable track. No lines between different nodes, no inferred positions. JSON refresh every 60 s (`?fetch=nodes`, `no-store`).
+
+**Visitor map:** same module with `exact: false`; positions arrive already rounded by the daemon (`public_position`), so the browser never receives exact coordinates.
+
+**Preview** (`/admin/mesh-preview.php`): an in-memory sample status (names prefixed "Sample ·", a hostile-looking name, a very long message, a radio-less gap in history) passed through `piratebox_mesh_feed()`; preview mode does not poll and nothing is stored.
+
+**Not done / next:** browser visual review by the operator (no browser tool on the Pi); first real public message on hardware; simultaneous radios (one engine per device); MeshCore hardware test.

@@ -6,6 +6,26 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Unknown USB serial devices are not opened automatically; PirateBox never renames a radio (2026-12-05 late)
+
+- USB vendor/product IDs say which USB bridge chip is present, not which
+  firmware runs behind it (CP210x/CH34x are also GPS, Arduino and console
+  chips), and opening a port can reset a board. So automatic mode now
+  reconnects only radios PirateBox identified before (by fingerprint), and
+  lists new devices with an **Identify** button. Identify listens for 3 s
+  first and never writes to devices printing MeshCore console text or GPS
+  sentences. Opt-in "identify new mesh-radio USB devices automatically" is
+  off by default. This replaces the earlier "probe every radio-chip
+  device" default below. Details: MESH-DESIGN §13.
+- Internal radio identity: a radio built into PirateBox is named
+  PirateBox / PBOX by the operator with the radio's own tools and keeps its
+  node ID. External radios keep their identity. PirateBox only stores an
+  internal/external label; it never renames or reconfigures a radio.
+- Fictional messages never enter production history: layout is reviewed
+  with `/admin/mesh-preview.php` (in-memory sample data, operator only).
+- Exact node positions are operator-only (`/admin/mesh-map.php`); visitors
+  get positions only if enabled, rounded by the daemon before publication.
+
 ## Mesh radios are plug-and-play; standard public channel shown by default (2026-12-05)
 
 - Automatic mode is the default: PirateBox asks USB devices on known

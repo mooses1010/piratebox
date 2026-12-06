@@ -2152,3 +2152,13 @@ NetworkManager or SSH was changed on the box.
 - **Rollback:** `~/piratebox-backups/pre-mesh-comms-pre-20261205-200558`; revert `c54d655`; set admin mode to Off.
 - Health 20:13: all services active, 0 failed units, mem avail 242 MB, swap 169 MB, CPU 47 C, throttled=0x50000 (historic), mesh RSS 23 MB. UPS 3.99 V charging, auto-shutdown armed. FieldSync home profile: 19 automatic sessions this connection, 273 KB, no retries pending.
 - Tests: full suite 0 failed (mesh 48, mesh web 65, display 101, theme 434).
+
+## 2026-12-05 20:56 — Mesh app redesign, operator map, safer discovery (`0215a98`)
+
+- **Deployed (web):** `0215a98` at 20:56:24. `/mesh/` 8-tab redesign; `/mesh/mesh-map.js`; `/admin/mesh-map.php` (exact positions + tracks; 401 without login, refused over the open Wi-Fi unless HTTPS); `/admin/mesh-preview.php` (sample data in memory only). All pages 200, no PHP warnings.
+- **Awaiting operator install (daemon):** `sudo ./setup_piratebox_mesh.sh` - fingerprint-based reconnect, Identify/approval for new devices, 3 s passive listen, extra probe-byte exclusions, 168 h activity history with not-collected hours, public message counts only, position history, internal/external label. Until then the live feed shows `link` empty and 24 h history (web side handles both).
+- **Expected after install:** the backpack radio is migrated from its `radios` record to a known fingerprint and reconnects without Identify. Verify.
+- **Not validated:** browser rendering (no browser tool on the Pi - operator visual review needed, desktop + phone, a few themes); a real public LongFast message (0 public messages since 20:07); MeshCore hardware.
+- **Rollback:** `~/piratebox-backups/pre-mesh-ui-pre-20261205-205618`; revert `0215a98`.
+- Health 20:57: 0 failed units, mem avail 288 MB, swap 220 MB, CPU 47 C, throttled=0x50000 (historic), mesh RSS 16 MB, root 12 % used; UPS 4.03 V charging, auto-shutdown armed; FieldSync home profile, 45 sessions all complete, last 20:57, no retries pending.
+- Tests: full suite 0 failed (mesh daemon 52, mesh web 81).
