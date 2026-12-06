@@ -1080,3 +1080,6 @@ html[data-theme="christmas"] body.ld-emergency .ld-stage::after { opacity: .5; }
    start below the string of lights instead of underneath it. */
 html[data-theme="christmas"] body.ld::before { height: min(130px, 15vh); opacity: .5; }
 html[data-theme="christmas"] .ld-screen { top: 20px; }
+
+/* FieldSync schedule line (2026-12-05 scheduler) */
+.ld-fs-sched { margin: .35em 0 0; font-size: 1.05em; color: var(--text-muted); letter-spacing: .01em; }

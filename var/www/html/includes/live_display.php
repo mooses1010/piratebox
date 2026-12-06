@@ -79,6 +79,7 @@ if (!function_exists('piratebox_display_str')) {
         return ['name' => piratebox_display_str($p['name'] ?? $pid, 60), 'class' => $f['class'],
                 'age_s' => $f['age_s'], 'failing' => $f['failing'],
                 'enabled' => (bool) ($p['enabled'] ?? true),
+                'interval_min' => piratebox_display_int($p['interval_min'] ?? null),
                 'unavailable' => piratebox_display_str($p['unavailable'] ?? null, 120)];
     }
 
@@ -400,6 +401,26 @@ if (!function_exists('piratebox_display_str')) {
             'sessions_complete' => piratebox_display_int($stats['sessions_complete'] ?? null),
             'bytes_total' => piratebox_display_int($stats['bytes_total'] ?? null),
             'providers' => $prov,
+            // Schedule (2026-12-05): profile word, times and counts only.
+            'schedule' => piratebox_display_fs_schedule($st),
+        ];
+    }
+
+    function piratebox_display_fs_schedule(array $st): ?array
+    {
+        $sc = is_array($st['schedule'] ?? null) ? $st['schedule'] : null;
+        if (!$sc) {
+            return null;
+        }
+        $prof = (string) ($sc['profile'] ?? '');
+        return [
+            'profile' => in_array($prof, ['home', 'field', 'emergency', 'manual'], true) ? $prof : null,
+            'automatic' => (bool) ($sc['automatic'] ?? false),
+            'next_due_at' => piratebox_display_int($sc['next_due_at'] ?? null),
+            'online_since' => piratebox_display_int($sc['online_since'] ?? null),
+            'sessions_this_connection' => piratebox_display_int($sc['sessions_this_connection'] ?? null),
+            'bytes_this_connection' => piratebox_display_int($sc['bytes_this_connection'] ?? null),
+            'retries_pending' => piratebox_display_int($sc['retries_pending'] ?? null),
         ];
     }
 

@@ -1252,15 +1252,28 @@
     R.fieldsync = function () {
         var f = data.fieldsync, s = screenShell('fieldsync');
         var sum = f.summary;
-        var online = f.uplink === 'internet', syncing = sum.state === 'syncing';
+        var online = f.uplink === 'internet', syncing = sum.state === 'syncing', updating = sum.state === 'updating';
         var pipe = el('div', 'ld-fs-pipe ld-fs-' + (syncing ? 'sync' : online ? 'online' : 'offline'));
         var node = function (name, sub, cls, svg) { return add(el('div', 'ld-fs-node ' + cls), icon(svg, 'ld-fs-ico'), el('b', null, name), el('small', null, sub)); };
         add(pipe, node('Internet', online ? 'reachable over Ethernet' : f.uplink === 'captive' ? 'Ethernet: login page / restricted' : f.uplink === 'local_only' ? 'Ethernet: local network only' : f.uplink === 'no_address' || f.uplink === 'no_gateway' ? 'Ethernet: no address yet' : f.uplink === 'no_link' ? 'no cable plugged in' : 'not connected', 'ld-fs-net', IC.globe),
             el('div', 'ld-fs-link ld-fs-link1'),
-            node('PirateBox', syncing && f.session ? 'syncing ' + f.session.done + '/' + f.session.total : online ? 'connected' : 'offline', 'ld-fs-box', IC.sat),
+            node('PirateBox', updating ? 'refreshing in the background' : syncing && f.session ? 'syncing ' + f.session.done + '/' + f.session.total : online ? 'connected' : 'offline', 'ld-fs-box', IC.sat),
             el('div', 'ld-fs-link ld-fs-link2'),
             node('Offline cache', f.last_success ? 'saved ' + ago(f.last_success) : 'empty', 'ld-fs-cache', IC.cloud));
         add(s, add(el('div', 'ld-fs-status ld-tone-' + sum.tone), el('h1', null, sum.text), el('p', null, String(sum.detail || '').replace(/\s*Safe to disconnect\.?\s*$/i, '') + (f.safe_to_disconnect && online && !syncing ? ' Safe to unplug the Ethernet cable.' : syncing ? ' Keep the cable connected until this finishes.' : ''))), pipe);
+        var sc = f.schedule, PN = { home: 'Home', field: 'Travel / Field', emergency: 'Emergency', manual: 'Manual only' };
+        if (sc && sc.profile) {
+            var bits = [];
+            if (sc.profile === 'manual' || !sc.automatic) bits.push(sc.profile === 'manual' ? 'Automatic updates off' : 'Automatic updates off on this network');
+            else bits.push('Auto-updating · ' + PN[sc.profile] + ' profile');
+            if (online && sc.automatic && sc.next_due_at) {
+                var dn = sc.next_due_at - now();
+                bits.push(updating ? 'refreshing now' : dn <= 60 ? 'next check within a minute' : 'next in ' + dur(dn));
+            }
+            if (online && sc.online_since) bits.push('online ' + dur(now() - sc.online_since) + (sc.sessions_this_connection ? ' · ' + sc.sessions_this_connection + ' updates, ' + Math.round((sc.bytes_this_connection || 0) / 1024) + ' KB' : ''));
+            if (sc.retries_pending) bits.push(sc.retries_pending + ' retrying');
+            add(s, el('p', 'ld-fs-sched', bits.join('  ·  ')));
+        }
         if (syncing && f.session) add(s, add(el('div', 'ld-fs-prog'), bar(f.session.total ? f.session.done / f.session.total : 0, 'ld-bar-xp'), el('small', null, f.session.current ? 'now: ' + f.session.current : '')));
         var grid = el('ul', 'ld-fs-sources');
         var word = { fresh: 'Fresh', cached: 'Cached', stale: 'Stale', never: 'Never downloaded' };
@@ -1268,7 +1281,7 @@
             var age = p.age_s, frac = p.class === 'never' ? 0 : clamp(1 - (age || 0) / 86400, 0.04, 1);
             add(grid, add(el('li', 'ld-fs-src ld-fresh-' + p.class), add(el('div', 'ld-fs-src-top'), el('b', null, p.name), p.official ? el('span', 'ld-off', 'official') : el('span', 'ld-off ld-off-news', p.category === 'news' ? 'news' : '')),
                 bar(frac, 'ld-bar-' + p.class),
-                add(el('div', 'ld-fs-src-bot'), el('span', 'ld-fs-word', word[p.class] || p.class), el('small', null, p.class === 'never' ? (p.unavailable ? 'not available here' : (p.enabled === false ? 'turned off' : 'waiting for internet')) : (agoS(age) + (p.failing ? ' · last try failed, will retry' : ''))))));
+                add(el('div', 'ld-fs-src-bot'), el('span', 'ld-fs-word', word[p.class] || p.class), el('small', null, p.class === 'never' ? (p.unavailable ? 'not available here' : (p.enabled === false ? 'turned off' : 'waiting for internet')) : (agoS(age) + (p.interval_min ? ' · every ' + (p.interval_min >= 60 ? (p.interval_min / 60) + ' h' : p.interval_min + ' min') : '') + (p.failing ? ' · last try failed, will retry' : ''))))));
         });
         add(s, grid, add(el('div', 'ld-fs-legend'), el('span', null, 'Bar = how recent: full just after an update, empty after 24 h.'),
             add(el('span', 'ld-fresh ld-fresh-fresh'), document.createTextNode('Fresh: within its normal refresh')),
