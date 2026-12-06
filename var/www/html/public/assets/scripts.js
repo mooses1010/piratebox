@@ -617,9 +617,12 @@ document.addEventListener('DOMContentLoaded', function () {
         } catch (e) { console.error(e); }
     };
 
-    if (badgeMessages || badgeChat || badgeBulletin) {
+    // Not on the HTTPS admin site: it serves only /admin/ and /assets/, so these
+    // visitor endpoints would be redirected to plain HTTP and blocked as mixed
+    // content. Paused while the tab is hidden (Pi 3 B+ request budget).
+    if ((badgeMessages || badgeChat || badgeBulletin) && window.location.protocol !== 'https:') {
         updateBadges();
-        setInterval(updateBadges, 3000);
+        setInterval(() => { if (!document.hidden) updateBadges(); }, 3000);
     }
 
     // Homepage clock (2026-12-04, includes/home_clock.php). Advances
@@ -845,13 +848,22 @@ document.addEventListener('DOMContentLoaded', function () {
     // shared .radio-entry <details> component - no per-page wiring needed.
     // A no-op on any page without a matching id, and does nothing at all
     // if there's no fragment - plain in-page anchors still work normally.
-    if (window.location.hash) {
-        const target = document.getElementById(window.location.hash.slice(1));
-        if (target && target.classList.contains('radio-entry')) {
-            target.open = true;
-            target.scrollIntoView({ block: 'start' });
+    // Also on hashchange, so in-page links (the Emergency page's situation
+    // tiles) open their topic too; a filter that hid it is cleared first.
+    function openHashedEntry() {
+        if (!window.location.hash) return;
+        const target = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+        if (!target || !target.classList.contains('radio-entry')) return;
+        if (target.hidden && radioSearch && radioChips) {
+            radioSearch.value = '';
+            const all = radioChips.querySelector('[data-group="all"]');
+            if (all) all.click();
         }
+        target.open = true;
+        target.scrollIntoView({ block: 'start' });
     }
+    openHashedEntry();
+    window.addEventListener('hashchange', openHashedEntry);
 });
 // Map Library viewer (2026-12-04, public/utility/maps/library/view.php).
 // Zoom/pan for one large map image: wheel or pinch to zoom about the
@@ -1002,4 +1014,39 @@ document.addEventListener('DOMContentLoaded', function () {
     window.addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(refit, 100); });
     document.addEventListener('fullscreenchange', function () { setTimeout(doFit, 50); });
     doFit();
+});
+
+// Confirmation for destructive admin actions (2026-12-06): any submit button
+// or form with data-confirm asks first. Without JavaScript the action simply
+// runs, as before.
+document.addEventListener('submit', function (ev) {
+    const b = ev.submitter;
+    const msg = (b && b.dataset && b.dataset.confirm) || (ev.target.dataset && ev.target.dataset.confirm);
+    if (msg && !window.confirm(msg)) ev.preventDefault();
+});
+// Local Information editor: add/remove telephone rows. The server renders
+// existing numbers plus a blank row, so the form works without this.
+document.addEventListener('DOMContentLoaded', function () {
+    const box = document.querySelector('.li-phone-rows');
+    const addBtn = document.querySelector('.li-phone-add');
+    if (!box || !addBtn) return;
+    function wire(row) {
+        const rm = row.querySelector('.li-phone-remove');
+        rm.hidden = false;
+        rm.addEventListener('click', function () {
+            if (box.children.length > 1) row.remove();
+            else row.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+        });
+    }
+    Array.prototype.forEach.call(box.children, wire);
+    addBtn.hidden = false;
+    addBtn.addEventListener('click', function () {
+        if (box.children.length >= 12) return;
+        const row = box.lastElementChild.cloneNode(true);
+        row.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+        row.querySelector('select').value = 'info';
+        box.appendChild(row);
+        wire(row);
+        row.querySelector('input').focus();
+    });
 });

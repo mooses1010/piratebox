@@ -597,14 +597,27 @@ class Engine:
                                                                                             "failed": len(failed)}])[-20:]
         self.state["last_session"] = sess
         if todo:
+            # Accounting (2026-12-06): a "session" is a full resupply (connect,
+            # manual, stale data); a scheduled check of the few sources that
+            # happen to be due is a routine refresh. Both are logged in
+            # stats["sessions"] (all runs, as before); the per-connection
+            # figures keep them apart so displays never show one "session" a minute.
             c = self.conn
-            c["sessions"] = c.get("sessions", 0) + 1
+            if sess["prominent"]:
+                c["sessions"] = c.get("sessions", 0) + 1
+            else:
+                c["routine"] = c.get("routine", 0) + 1
             c["bytes"] = c.get("bytes", 0) + sess["bytes"]
         self.save_state()
         self.session = None
         self.phase = {"complete": "complete", "partial": "partial", "aborted": "partial",
                       "nothing_due": "complete"}.get(sess["result"], "idle")
-        self.log(f"session {sess['result']}: {updated} updated, {len(failed)} not, {sess['bytes'] // 1024} KB")
+        if sess["prominent"] or not todo:
+            if todo:
+                self.log(f"session {sess['result']} ({sess['trigger']}): {updated} updated, {len(failed)} not, {sess['bytes'] // 1024} KB")
+        elif updated or failed:
+            # routine refreshes log only when something changed or failed, keeping the journal small
+            self.log(f"refresh {', '.join(p.id for p in todo)}: {updated} updated, {len(failed)} not, {sess['bytes'] // 1024} KB")
         self.write_status()
         return sess
 
@@ -669,6 +682,7 @@ class Engine:
                 "next_due_at": int(min(nexts)) if (nexts and prof != "manual") else None,
                 "online_since": self.conn.get("online_since") if online else None,
                 "sessions_this_connection": self.conn.get("sessions", 0) if online else 0,
+                "routine_this_connection": self.conn.get("routine", 0) if online else 0,
                 "bytes_this_connection": self.conn.get("bytes", 0) if online else 0,
                 "retries_pending": retries}
 
@@ -704,7 +718,7 @@ class Engine:
         act = self.active_uplink()
         online = act.get("state") == "internet" and (car if act is self.uplink else bool(net.carrier(self.active_iface())))
         if online and not self.conn.get("online_since"):
-            self.conn = {"online_since": int(now), "sessions": 0, "bytes": 0, "initial_done": False}
+            self.conn = {"online_since": int(now), "sessions": 0, "routine": 0, "bytes": 0, "initial_done": False}
         elif not online and self.conn.get("online_since"):
             self.conn = {"online_since": None, "sessions": 0, "bytes": 0, "initial_done": False}
         if online:

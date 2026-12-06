@@ -20,7 +20,31 @@ require_once __DIR__ . '/../../../includes/library_links.php';
 
 $DATA_DIR = __DIR__ . '/../../../data/utility/emergency';
 // Cross-link to the Document Library - metadata-driven, see includes/library_links.php.
-$libraryLinksHtml = piratebox_render_library_links_html(piratebox_get_library_entries_for_page('/utility/emergency/'));
+$libraryEntries = piratebox_get_library_entries_for_page('/utility/emergency/');
+$libraryLinksHtml = piratebox_render_library_links_html($libraryEntries);
+$libraryCount = count($libraryEntries);
+
+// Page order (2026-12-06 redesign): act-now instructions, local numbers,
+// quick situation tiles, search, guidance - source documents last.
+require_once __DIR__ . '/../../../includes/local_info.php';
+$emNumber = '911';
+$emLocal = [];
+$lp = piratebox_local_load();
+if ($lp) {
+    foreach (piratebox_local_select($lp, 'essential') as $e) {
+        foreach ($e['phones'] ?? [] as $p) {
+            if ($p['type'] !== 'emergency' || preg_replace('/\D/', '', $p['number']) === '911' || count($emLocal) >= 4) continue;
+            $emLocal[] = ['n' => $p['number'], 'what' => preg_replace('/\s*\(.*$/', '', $e['title'])];
+        }
+    }
+}
+$quick = [
+    ['Power outage', '#power-outage', '&#128268;'], ['Earthquake', '#earthquake', '&#127755;'],
+    ['Wildfire & smoke', '#wildfire-smoke', '&#128293;'], ['Winter storm & cold', '#extreme-cold', '&#10052;'],
+    ['Flooding', '#flood', '&#127754;'], ['Extreme heat', '#extreme-heat', '&#9728;'],
+    ['Unsafe water', '#water-storage-safety', '&#128167;'], ['Medical emergency', '/utility/firstaid/', '&#9877;'],
+    ['Phones & internet down', '#communications-outage', '&#128225;'], ['Evacuation', '#evacuation', '&#128664;'],
+];
 
 function ref_load_json(string $path): array
 {
@@ -108,16 +132,41 @@ function ref_source_line(array $sources, ?string $sourceId, ?string $secondaryId
         <h1>Emergency / Outage Reference</h1>
         <p class="utility-breadcrumb"><a href="/utility/">&larr; Utility Library</a></p>
 
-        <p>Practical, skimmable guidance for power outages, severe weather, and other emergencies - works with no Internet connection. This is general preparedness information, not a substitute for official local alerts or instructions from emergency responders. <strong>Always follow official evacuation orders and instructions from local authorities</strong> - this reference is meant to help you act quickly, not override them.</p>
+        <section class="em-now" aria-labelledby="em-now-h">
+            <h2 id="em-now-h">If someone is in danger right now</h2>
+            <ul class="em-now-list">
+                <li><strong>Call <?= htmlspecialchars($emNumber) ?></strong> for fire, a medical emergency, a crime in progress or anyone in immediate danger. If a voice call will not go through, try texting <?= htmlspecialchars($emNumber) ?> where text-to-911 is available, or ask someone else to call.</li>
+                <li><strong>Get away from the hazard first:</strong> smoke, gas smell, rising water, downed power lines. Then call.</li>
+                <li><strong>Follow official instructions.</strong> Evacuation orders and instructions from emergency responders come first; this page helps you act quickly, it does not replace them.</li>
+            </ul>
+            <?php if ($emLocal): ?>
+                <p class="em-now-local"><?php foreach ($emLocal as $i => $c): ?><?= $i ? ' &middot; ' : '' ?><a href="<?= htmlspecialchars(piratebox_local_tel($c['n'])) ?>"><strong><?= htmlspecialchars($c['n']) ?></strong> <?= htmlspecialchars($c['what']) ?></a><?php endforeach; ?></p>
+            <?php endif; ?>
+            <p class="em-now-links">
+                <a class="button-link" href="/utility/local/#li-dial-h">Local emergency &amp; help numbers</a>
+                <a href="/situation/">Situation Room</a> <span class="muted">(last-synchronized alerts and weather - check their age)</span>
+                &middot; <a href="/utility/firstaid/">First Aid</a>
+                &middot; <a href="#international-emergency-numbers">Outside North America?</a>
+            </p>
+        </section>
+
+        <nav class="em-quick" aria-label="Common situations">
+            <h2>What's happening?</h2>
+            <ul class="em-quick-grid">
+                <?php foreach ($quick as [$label, $href, $icon]): ?>
+                    <li><a class="em-quick-tile" href="<?= htmlspecialchars($href) ?>"><span class="em-quick-icon" aria-hidden="true"><?= $icon ?></span><span><?= htmlspecialchars($label) ?></span></a></li>
+                <?php endforeach; ?>
+            </ul>
+        </nav>
+
+        <p class="muted sit-small">Everything on this page is static reference information stored on PirateBox and works with no internet. It is general guidance, not a live alert: for current conditions see the Situation Room, which shows when its information was last synchronized.</p>
 
         <?php if ($contentProfile !== 'general_community'): ?>
             <p class="muted">Showing <strong><?= htmlspecialchars(PIRATEBOX_CONTENT_PROFILES[$contentProfile]) ?></strong>-prioritized order, set by this device's operator - every topic below is still shown, just reordered within its section to surface what's most relevant first.</p>
         <?php endif; ?>
 
-        <?= $libraryLinksHtml ?>
-
         <div class="radio-search-bar">
-            <input type="text" id="radioSearch" placeholder="Search: flood, generator, water, hypothermia, evacuation..." aria-label="Search emergency reference">
+            <input type="search" id="radioSearch" placeholder="Search: flood, generator, water, hypothermia, evacuation..." aria-label="Search emergency reference">
             <div class="radio-chip-row" id="radioChips" role="group" aria-label="Filter by category">
                 <button type="button" class="radio-chip active" data-group="all">All</button>
                 <?php foreach ($groupLabels as $key => $label): ?>
@@ -138,7 +187,7 @@ function ref_source_line(array $sources, ?string $sourceId, ?string $secondaryId
                         <details class="radio-entry" id="<?= htmlspecialchars($t['id']) ?>" data-group="<?= htmlspecialchars($groupKey) ?>" data-search="<?= $search ?>">
                             <summary>
                                 <span class="radio-entry-name"><?= htmlspecialchars($t['title']) ?></span>
-                                <span class="radio-entry-mode-badge"><?= htmlspecialchars($t['summary']) ?></span>
+                                <span class="em-entry-summary"><?= htmlspecialchars($t['summary']) ?></span>
                             </summary>
                             <div class="radio-entry-detail">
                                 <?php if (!empty($t['quick_actions'])): ?>
@@ -206,6 +255,13 @@ function ref_source_line(array $sources, ?string $sourceId, ?string $secondaryId
                 </section>
             <?php endforeach; ?>
         </div>
+
+        <?php if ($libraryLinksHtml !== ''): ?>
+            <details class="em-sources" id="sources">
+                <summary>Original source documents (<?= (int) $libraryCount ?>) - full official guides stored offline, with provenance</summary>
+                <?= $libraryLinksHtml ?>
+            </details>
+        <?php endif; ?>
 
         <div class="hero-actions">
             <a href="/utility/">Utility Library</a>

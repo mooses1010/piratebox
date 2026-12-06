@@ -11952,3 +11952,8 @@ of scope here.
   stack later.
   - Until then: no battery or discharge tests.
   - Charger stays connected.
+- **Interface-quality phase (2026-12-06, docs/UI-FOUNDATION.md).**
+  - Validation: structural only. No browser is installed on PirateBox, and Claude is not connected to the operator's desktop browser (operator's decision). The operator reviews screenshots after deployment.
+  - Anything an HTTPS admin page loads must live under `/assets/` or `/admin/`, because the admin TLS vhost redirects everything else to HTTP (mixed content). This caused the blank admin mesh map.
+  - Decorations are drawn behind content (`z-index: -1`), and bottom scenery reserves `--scenery-h`. Component headings drop theme block ornaments; page titles keep them.
+  - FieldSync: "sessions" in displays means full syncs. Routine per-source checks are shown separately and are only logged when something changed.

@@ -119,3 +119,35 @@ Some entries are marked `confidence: low` and are flagged on the page:
   `tools/local_packs/`, or a JSON import through admin.
 - Per-entry radio and guide editing currently goes through the
   export → edit → import workflow.
+
+## Refinements (2026-12-06, interface-quality phase)
+
+Details are in UI-FOUNDATION.md section 3.
+
+- **Quick contacts** come in three tiers, decided by entry category and phone type:
+  - emergency (emergency-type numbers in the Emergency and Utilities categories);
+  - 24/7 crisis (medical entries with emergency or 24h lines);
+  - report/information.
+
+  Each organisation gets one card with up to 3 labelled numbers. Every label comes from the pack; nothing is guessed.
+- **Repeaters** never show a blank tone. "Not listed" means the ORRC record gives none, not that no tone is needed. Only o / e / l / t(...) of the published code are explained, because the ORRC page used as the source defines only those. Every other letter is shown exactly as published.
+- **Map positions** are marked "exact" when the coordinates were published (NOAA transmitters). Positions matched from a street address (Nominatim) are marked "approx" and drawn hollow.
+- **Admin edits** keep the overlay model: shipped packs are untouched, and edits and additions live in `state/edits/`. Phones are entered as structured rows, while the pack still stores `phones[]`. Radio entries can now be edited field by field. The published code, sponsor and power are carried over from the shipped entry.
+
+## 10. Shared higher-detail offline mapping: assessment (not built)
+
+**Today:** Local Information, the Mesh map and Live Display share `/assets/basemap.json`, which is 126 KB of Natural Earth data:
+- a world layer;
+- a Pacific Northwest region (land, states, lakes, rivers, places).
+
+That is enough to orient regional markers. At street level there is nothing to read.
+
+**Options, with cost on a Pi 3 B+ (1 GB RAM; 98 GB free on the SD card):**
+
+1. **Pre-rendered raster tiles**, z0-14, covering the pack region only. Portland metro plus NW Oregon at z14 is about 15-40k PNG tiles, roughly 300-900 MB. These would be served as static files by nginx with a tiny client tile layer (no framework). The cost is mostly SD space and a one-time download. The tiles must be rendered elsewhere: rendering on the Pi is too heavy.
+2. **Vector tiles (MBTiles/PMTiles) of OpenStreetMap**, region extract about 60-150 MB. One file, good detail, but it needs a client vector renderer. MapLibre GL is about 800 KB of JavaScript and is slow on old phones. That breaks the "lightweight, no framework" rule.
+3. **Selective vector overlays:** major roads, rail, rivers and city limits only, simplified to 1-3 MB of GeoJSON, drawn with the existing SVG code. This gives the most detail per byte, needs no new dependency, and works on every device.
+
+**Recommendation:** do option 3 first. Derive major roads, highways and city boundaries from an OSM extract (ODbL; credit "© OpenStreetMap contributors"), build them offline with a tool like `tools/build_display_basemap.py`, and keep the file per regional pack. That makes every existing map readable at town level. Consider option 1 only if the operator wants street navigation, and make it an opt-in download, sized and approved like the map library.
+
+Nothing was downloaded in this phase.

@@ -352,10 +352,11 @@ $alertsHtml = ob_get_clean();
             </div>
             <?php $stt = $fs['stats']; ?>
             <?php if (!empty($stt['sessions'])): ?>
-                <p class="muted sit-small"><?= (int) $stt['sessions'] ?> synchronization session<?= (int) $stt['sessions'] === 1 ? '' : 's' ?> so far &middot; <?= number_format(((int) ($stt['bytes_total'] ?? 0)) / 1048576, 1) ?> MB downloaded in total &middot; first <?= $h(piratebox_fs_ago((int) ($stt['first_sync_at'] ?? 0), $now)) ?>.</p>
+                <p class="muted sit-small"><?php $runs = (int) ($stt['supply_runs'] ?? 0); ?><?= $runs ?> full synchronization<?= $runs === 1 ? '' : 's' ?> so far, plus routine checks of individual sources while online &middot; <?= number_format(((int) ($stt['bytes_total'] ?? 0)) / 1048576, 1) ?> MB downloaded in total &middot; first <?= $h(piratebox_fs_ago((int) ($stt['first_sync_at'] ?? 0), $now)) ?>.</p>
             <?php endif; ?>
             <p class="muted sit-small">Sources: U.S. National Weather Service, U.S. Geological Survey, National Interagency Fire Center, NOAA (National Hurricane Center, Space Weather Prediction Center) and GDACS (UN / European Commission); news headlines from the named publishers. Times are shown in <?= $h($tz ?: date_default_timezone_get()) ?>.</p>
         </section>
+        <p class="pb-related muted sit-small">What to do, offline: <a href="/utility/emergency/">Emergency / Outage Reference</a> &middot; <a href="/utility/local/">Local emergency &amp; help numbers</a> &middot; <a href="/utility/firstaid/">First Aid</a></p>
     </div>
     <?php require_once __DIR__ . '/../../includes/footer.php'; ?>
 </body>

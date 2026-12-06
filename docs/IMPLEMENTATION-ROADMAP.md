@@ -1226,6 +1226,11 @@ order (each row's detail lives in its own doc):
 11. GPS integration (Travel Mode, location-aware FieldSync)
 12. Carefully selected regional information sources
 
+**Interface-quality phase (2026-12-06), done in software (UI-FOUNDATION.md).** Open follow-ups:
+- Operator screenshot review of the pages listed in CHECKPOINTS. Nothing has been visually verified yet.
+- Local Information map-based coordinate picker.
+- Shared higher-detail offline basemap, option 3 (selective OSM overlays, LOCAL-INFO-DESIGN §10). This needs a sized download approved first.
+
 ## 8. Travel Mode / privacy
 
 | Feature | Status | Evidence | Next action | Docs |

@@ -64,7 +64,7 @@ if ($format === 'json') {
 if ($format === 'csv') {
     header('Content-Type: text/csv; charset=utf-8');
     $disp('csv');
-    echo "\xEF\xBB\xBF" . piratebox_local_csv($entries);
+    echo "\xEF\xBB\xBF" . piratebox_local_csv($entries, $sheet === 'radio');
     exit;
 }
 
@@ -120,8 +120,9 @@ CSS;
 <?php if ($reps): ?>
 <h3 style="margin-top:1rem">Coordinated amateur repeaters (<?= count($reps) ?>)</h3>
 <p class="muted">Published ORRC coordinations (retrieved <?= $h($reps[0]['verified'] ?? '') ?>): a coordination does not prove the repeater is on the air today. Listen first.</p>
-<table><thead><tr><th>Listen MHz</th><th>Offset</th><th>Tone</th><th>Callsign</th><th>Near</th><th>Code</th></tr></thead><tbody>
-<?php foreach ($reps as $e): $r = $e['radio']; ?><tr class="li-entry-row" data-search="<?= $h(piratebox_local_search_blob($e)) ?>"><td class="li-freq"><?= $h(number_format((float) $r['listen_mhz'], 4)) ?></td><td><?= $h($r['offset'] ?? '') ?></td><td><?= $h($r['tone'] ?? '-') ?></td><td><?= $h($r['callsign'] ?? '') ?></td><td><?= $h($r['nearest_city'] ?? '') ?></td><td class="muted"><?= $h($r['arrl_code'] ?? '') ?></td></tr>
+<p class="muted">"Not listed" means the coordination record gives no value - not that none is needed.</p>
+<table><thead><tr><th>Listen MHz</th><th>Band</th><th>Offset</th><th>Tone</th><th>Callsign</th><th>Near</th><th>Code (as published)</th></tr></thead><tbody>
+<?php foreach ($reps as $e): $r = $e['radio']; ?><tr class="li-entry-row" data-search="<?= $h(piratebox_local_search_blob($e)) ?>"><td class="li-freq"><?= $h(number_format((float) $r['listen_mhz'], 4)) ?></td><td><?= $h(piratebox_local_band((float) $r['listen_mhz'])) ?></td><td><?= $h(($r['offset'] ?? '') !== '' ? $r['offset'] : 'not listed') ?></td><td><?= $h(($r['tone'] ?? '') !== '' ? $r['tone'] : 'not listed') ?></td><td><?= $h($r['callsign'] ?? '') ?></td><td><?= $h($r['nearest_city'] ?? '') ?></td><td class="muted"><?= $h($r['arrl_code'] ?? '') ?></td></tr>
 <?php endforeach; ?>
 </tbody></table>
 <?php endif; ?>

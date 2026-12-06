@@ -401,6 +401,41 @@ function piratebox_local_csv_rows(array $entries): array
     return $rows;
 }
 
+/** Amateur/other band name for a listen frequency (MHz), or ''. */
+function piratebox_local_band(?float $mhz): string
+{
+    if ($mhz === null) return '';
+    foreach ([[28, 29.7, '10 m'], [50, 54, '6 m'], [144, 148, '2 m'], [162.4, 162.55, 'NOAA WX'], [156, 162.1, 'Marine VHF'],
+              [219, 225, '1.25 m'], [420, 450, '70 cm'], [462.5, 467.8, 'GMRS/FRS'], [902, 928, '33 cm'], [1240, 1300, '23 cm']] as [$lo, $hi, $n]) {
+        if ($mhz >= $lo && $mhz <= $hi) return $n;
+    }
+    return '';
+}
+
+/**
+ * Radio-programming CSV (2026-12-06): one row per entry with a frequency.
+ * Unknown values are spelled out ("not listed") rather than left blank, so
+ * an empty tone cell is never mistaken for "no tone needed".
+ */
+function piratebox_local_radio_csv_rows(array $entries): array
+{
+    $rows = [['band', 'listen_mhz', 'transmit_mhz', 'offset_mhz', 'tone', 'mode', 'callsign', 'name', 'nearest_city',
+        'code_as_published', 'receive_only', 'licence', 'source', 'verified', 'confidence', 'id']];
+    foreach ($entries as $e) {
+        $r = $e['radio'] ?? [];
+        if (!isset($r['listen_mhz'])) continue;
+        $nl = 'not listed';
+        $rows[] = [piratebox_local_band((float) $r['listen_mhz']) ?: 'other', piratebox_local_freq((float) $r['listen_mhz']),
+            isset($r['transmit_mhz']) ? piratebox_local_freq((float) $r['transmit_mhz']) : (!empty($r['receive_only']) ? 'receive only' : $nl),
+            ($r['offset'] ?? '') !== '' ? $r['offset'] : (!empty($r['receive_only']) ? 'n/a' : $nl),
+            ($r['tone'] ?? '') !== '' ? $r['tone'] : (!empty($r['receive_only']) ? 'n/a' : $nl),
+            ($r['mode'] ?? '') !== '' ? $r['mode'] : $nl, $r['callsign'] ?? '', $e['title'], $r['nearest_city'] ?? ($e['area'] ?? ''),
+            $r['arrl_code'] ?? '', !empty($r['receive_only']) ? 'yes' : 'no', $r['licence'] ?? '',
+            $e['source'] ?? '', $e['verified'] ?? '', $e['confidence'] ?? '', $e['id']];
+    }
+    return $rows;
+}
+
 /** CSV cell that cannot be interpreted as a spreadsheet formula. */
 function piratebox_local_csv_cell($v): string
 {
@@ -409,10 +444,10 @@ function piratebox_local_csv_cell($v): string
     return '"' . str_replace('"', '""', $s) . '"';
 }
 
-function piratebox_local_csv(array $entries): string
+function piratebox_local_csv(array $entries, bool $radio = false): string
 {
     $out = '';
-    foreach (piratebox_local_csv_rows($entries) as $row) $out .= implode(',', array_map('piratebox_local_csv_cell', $row)) . "\r\n";
+    foreach (($radio ? piratebox_local_radio_csv_rows($entries) : piratebox_local_csv_rows($entries)) as $row) $out .= implode(',', array_map('piratebox_local_csv_cell', $row)) . "\r\n";
     return $out;
 }
 

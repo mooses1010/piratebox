@@ -350,3 +350,15 @@ FieldSync screen.
 Wi-Fi uplink:
 - The same scheduler runs on whichever uplink is active.
 - A Wi-Fi uplink is never trusted, so `auto` gives Field intervals there.
+
+## 15. Session accounting (2026-12-06)
+
+**Observation:** the journal showed "session complete" about once a minute, and the lifetime count was around 354.
+
+**Cause:** accounting, not over-fetching. Each scheduled run checks only the sources that are due (alerts every 5 min, earthquakes every 5 min, and so on, staggered), and every run was counted and logged as a "session". Most runs fetched 0-14 KB, and conditional requests returned "unchanged".
+
+**Change:**
+- The per-connection counters are split: `sessions_this_connection` counts full syncs only (on connect, Sync Now, or stale data, i.e. "prominent" sessions); `routine_this_connection` counts routine source checks.
+- `stats.sessions` keeps its old meaning (all runs) for continuity. Displays now show `supply_runs` (full syncs) next to "routine checks" (`sessions - supply_runs`), in admin, the Situation Room and Live Display (FieldSync screen, and Captain's Log "Word from shore").
+- Routine runs are logged only when something changed or failed. Full syncs log their trigger.
+- Intervals, conditional requests, back-off and alert freshness are unchanged. Achievements already used `supply_runs`, so they were not inflated.

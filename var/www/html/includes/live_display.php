@@ -399,6 +399,8 @@ if (!function_exists('piratebox_display_str')) {
             'offline_since' => piratebox_display_int($st['offline_since'] ?? null),
             'sessions' => piratebox_display_int($stats['sessions'] ?? null),
             'sessions_complete' => piratebox_display_int($stats['sessions_complete'] ?? null),
+            // full resupplies only (connect, Sync Now, stale data) - not routine per-source checks
+            'supply_runs' => piratebox_display_int($stats['supply_runs'] ?? null),
             'bytes_total' => piratebox_display_int($stats['bytes_total'] ?? null),
             'providers' => $prov,
             // Schedule (2026-12-05): profile word, times and counts only.
@@ -419,6 +421,7 @@ if (!function_exists('piratebox_display_str')) {
             'next_due_at' => piratebox_display_int($sc['next_due_at'] ?? null),
             'online_since' => piratebox_display_int($sc['online_since'] ?? null),
             'sessions_this_connection' => piratebox_display_int($sc['sessions_this_connection'] ?? null),
+            'routine_this_connection' => piratebox_display_int($sc['routine_this_connection'] ?? null),
             'bytes_this_connection' => piratebox_display_int($sc['bytes_this_connection'] ?? null),
             'retries_pending' => piratebox_display_int($sc['retries_pending'] ?? null),
         ];

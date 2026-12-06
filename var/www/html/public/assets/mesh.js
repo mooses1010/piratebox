@@ -279,13 +279,18 @@
 
     // ---------------------------------------------------------------- overview
     RENDER.overview = function () {
+        // Layout (2026-12-06): status + channel row, an auto-fitting metric
+        // strip (3-6 across on desktop, 2 on phones), then the conversation
+        // beside the activity chart. Each row is its own grid so a missing
+        // metric never leaves a hole or stretches a card.
         var s = clear(slot('overview')), a = A(), L = linkState(), r = readable();
-        var grid = add(s, el('div', 'mesh-grid'));
-        var hero = add(grid, card(null, null, 'mesh-span-2 mesh-hero mesh-hero-' + L.tone));
+        var top = add(s, el('div', 'mesh-ov-top'));
+        var hero = add(top, card(null, null, 'mesh-hero mesh-hero-' + L.tone));
         add(hero, add(el('div', 'mesh-hero-state'), live(L.key === 'active', true), el('h2', null, L.label)));
         add(hero, el('p', 'mesh-hero-text', L.text));
         if (feed.state === 'connected') add(hero, el('p', 'mesh-hero-sub', radioLabel() + (feed.since ? ' · connected ' + dur(nowS() - feed.since) : '')));
-        var ch = add(grid, card('Public channel', null));
+        add(hero, el('p', 'mesh-hero-sub', feed.web_tx_enabled ? 'Website sending is on for approved channels.' : 'Receive-only: PirateBox listens and does not send from this website.'));
+        var ch = add(top, card('Public channels', null));
         if (!feed.visibility.public_conversation) add(ch, none('The operator has not opened any channel to visitors.'));
         else if (!r.length) add(ch, none(feed.state === 'connected' ? 'Waiting for the radio\'s channel list…' : 'Connect a radio to see its public channel.'));
         else r.slice(0, 3).forEach(function (c) {
@@ -296,24 +301,28 @@
             if (u) add(row, el('span', 'mesh-badge', u));
             add(ch, row);
         });
+        var mx = add(s, el('div', 'mesh-metrics'));
+        mx.setAttribute('role', 'list');
+        function m(node) { node.setAttribute('role', 'listitem'); add(mx, node); }
         if (a.heard_15m !== undefined) {
-            add(grid, metric('Nodes heard · 15 min', String(a.heard_15m), a.heard_1h + ' in the last hour · ' + a.heard_24h + ' in 24 h', a.heard_15m ? 'ok' : null));
-            add(grid, metric('Packets · last hour', String(a.packets_1h || 0), (a.packets_24h || 0) + ' in 24 h · last ' + ago(a.last_packet_at)));
-            add(grid, metric('Public messages · 24 h', String(a.public_messages_24h || 0), messages.length + ' stored on PirateBox'));
-        } else add(grid, metric('Public messages', String(messages.length), 'stored on PirateBox'));
-        if (feed.radio && has(feed.radio.channel_util)) add(grid, metric('Channel use', feed.radio.channel_util + '%', 'airtime busy nearby, as the radio measures it'));
-        if (feed.state === 'connected' && feed.since) add(grid, metric('Link uptime', dur(nowS() - feed.since), 'connected since ' + clock(feed.since)));
-        if (feed.radio && feed.radio.power) add(grid, metric('Radio power', feed.radio.power === 'external' ? 'External' : (has(feed.radio.battery) ? feed.radio.battery + '%' : 'Battery'), feed.radio.power === 'external' ? 'plugged in' : 'on its own battery'));
+            m(metric('Nodes heard · 15 min', String(a.heard_15m), a.heard_1h + ' in 1 h · ' + a.heard_24h + ' in 24 h', a.heard_15m ? 'ok' : null));
+            m(metric('Packets · 1 h', String(a.packets_1h || 0), (a.packets_24h || 0) + ' in 24 h · last ' + ago(a.last_packet_at)));
+            m(metric('Public messages · 24 h', String(a.public_messages_24h || 0), messages.length + ' stored on PirateBox'));
+        } else m(metric('Public messages', String(messages.length), 'stored on PirateBox'));
+        if (feed.radio && has(feed.radio.channel_util)) m(metric('Channel use', feed.radio.channel_util + '%', 'airtime busy nearby, measured by the radio'));
+        if (feed.state === 'connected' && feed.since) m(metric('Link uptime', dur(nowS() - feed.since), 'since ' + clock(feed.since)));
+        if (feed.radio && feed.radio.power) m(metric('Radio power', feed.radio.power === 'external' ? 'External' : (has(feed.radio.battery) ? feed.radio.battery + '%' : 'Battery'), feed.radio.power === 'external' ? 'plugged in' : 'on its own battery'));
 
-        var conv = add(grid, card('Latest public messages', null, 'mesh-span-2'));
+        var low = add(s, el('div', 'mesh-ov-low'));
+        var conv = add(low, card('Latest public messages', null));
         var recent = messages.slice(-5);
         if (!recent.length) add(conv, listening());
         else {
             var ol = add(conv, el('ol', 'mesh-chat mesh-chat-compact'));
-            recent.forEach(function (m, i) { add(ol, msgItem(m, recent[i - 1], true)); });
+            recent.forEach(function (m2, i) { add(ol, msgItem(m2, recent[i - 1], true)); });
         }
         add(conv, link('Open the conversation →', '#messages', 'mesh-cta'));
-        var act = add(grid, card('Activity · 24 h', null));
+        var act = add(low, card('Activity · 24 h', null));
         if (a.history && a.history.length) add(act, chart(history(24), { idx: 1, label: 'Packets per hour' }));
         else add(act, none(a.heard_15m === undefined ? 'The operator keeps activity charts private.' : 'No activity history yet.'));
         add(act, link('Network activity →', '#activity', 'mesh-cta'));
