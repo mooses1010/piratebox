@@ -6,6 +6,32 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Session closeout: one locale per request, gzip for text assets, undervoltage treated as physical (2026-12-06)
+
+- **Locale cached per request.** `piratebox_get_locale()` runs for every
+  translated string. On a Spanish first visit (Accept-Language) or a `?lang=`
+  click, it re-sent the language cookie each time, and nginx returned 502
+  ("upstream sent too big header"). The result is now resolved once per
+  request. `tools/test_i18n_locale.py` runs the real pages under `php -S` and
+  counts the headers.
+- **gzip for CSS, JS, JSON and SVG** goes in as an nginx `conf.d` drop-in
+  rather than an edit to `nginx.conf`, so rollback is deleting one file.
+  - Level 5, minimum 1 KB. Measured: styles.css 253 KB to 54 KB; map pack
+    core and detail 654 KB to 183 KB; basemap 126 KB to 46 KB.
+  - The 507 KB detail file costs about 85 ms of one core per uncached request.
+  - Validated in a private nginx instance: output decompresses byte-identical,
+    clients without Accept-Encoding get plain files, and captive probes under
+    1 KB stay uncompressed. Installing it is an operator step (sudo).
+- **On-the-fly compression rather than `gzip_static`.** Pre-built `.gz` files
+  would go stale under the additive deploy (no `--delete`) and serve old
+  content.
+- **Rising undervoltage is recorded as a physical issue**
+  (POWER-INTEGRITY-DIAGNOSIS.md §18). Software shows no matching faults, and
+  nothing was changed in software for it.
+- **Installed deploy script drift:** the repo copy excludes `data/fieldsync/`
+  and `data/mesh/`; the installed copy does not. Nothing in the repo lives
+  there, so there is no present risk. Reinstall with `setup_claude_automation.sh`.
+
 ## Shared offline maps use public-domain TIGER/Line; bridge chips never auto-identified (2026-12-06)
 - **Maps:** every interactive map draws through `/assets/pb-geo.js` and the regional pack (OFFLINE-MAPS-DESIGN.md). This uses US Census TIGER/Line rather than OSM: it is public domain, small, and needs no new tooling. Source zips stay in `~/piratebox-geo-cache/`, outside the web root and Git.
 - **Wildfires:** incidents at 100% containment stay listed, grouped separately as "not yet declared out". The NIFC WFIGS Current layer keeps an incident until FireOutDateTime is set. On 2026-12-06, none of the listed Oregon incidents had a containment, control or out time.

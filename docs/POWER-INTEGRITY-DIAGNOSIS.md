@@ -1003,3 +1003,40 @@ on SCL did not hang the shared bus. The contact hypothesis (§15) is
 still supported by outcome only, not by a 5 V measurement. Still not
 covered: Wi-Fi client load and multi-hour soak (next tests:
 `docs/POWER-UPS-DESIGN.md` §10c).
+
+## 18. 2026-12-06: undervoltage returned and is rising (closeout review, read-only)
+
+**Context:** boot of 2026-12-04 14:13 PST (uptime 2 days at review). Since
+then the backpack radio was plugged and unplugged several times, cables were
+moved during the mesh tests, and the operator reported the Pi leaning under the
+weight of the USB and Ethernet cables. The charger stayed connected. Nothing was
+changed for this review; the counts come from `journalctl -k`.
+
+| Hour (PST) | Kernel `Undervoltage detected!` | Activity |
+|---|---|---|
+| 12-05 00:00-06:00 | 1-7 per hour | idle, overnight |
+| 12-05 07:00-10:00 | 18-26 per hour | development and tests |
+| 12-06 02:00-07:00 | 18-25 per hour | idle overnight (FieldSync checks only) |
+| 12-06 08:00-11:00 | **51-66 per hour** | heavy development: test suites, deploys |
+| 12-06 11:00-14:00 | 14-19 per hour | lighter development |
+
+There were 362 events in the 24 hours to 14:16 on 12-06. `get_throttled`
+reads `0x50000` (sticky since boot, not active at the moment of reading). The
+sampler's `undervoltage_daily` records 35 episodes for 12-06, because it
+debounces where the kernel counts each event.
+
+**Reading:**
+- The pattern is the load-correlated one from §15: events rise with CPU work.
+- The idle overnight rate is now about 20 per hour. On 12-05 it was about 5,
+  and after the §16/§17 reseat it was 0.
+- That trend fits a contact or mechanical cause getting worse (the pogo pins
+  and the leaning stack) better than a software cause. It is not proven:
+  there is still no 5 V measurement.
+- No resets, file-system errors or UPS telemetry losses came with it during
+  this boot. The ESP32 bridge dropped once (12-05 17:53, during radio cable
+  handling) and reconnected in 8 s.
+
+**Next:** the planned remount (separating the Pi and HAT, supporting the
+cables, cleaning and reseating the pogo pins), then repeat the §17 run with
+`tools/monitor_power_stability.py` and compare the idle rate. Until then, treat
+undervoltage as an open physical issue, not a software one.

@@ -35,6 +35,99 @@ design doc is):
 
 ---
 
+## 0. Session closeout status (2026-12-06, main after the closeout merge)
+
+This is a consolidated snapshot at the end of the November–December 2026
+development session. The rows in the sections below remain authoritative.
+Categories follow the evidence: something is listed as validated only if it was
+directly confirmed, not merely because the code exists.
+
+**Completed and validated**
+- Operator visual review on desktop, Christmas Harbor, at `1cdac25`:
+  - Live Display Clock;
+  - Mesh overview and the populated preview;
+  - admin Mesh map;
+  - Local Information colours and filters;
+  - Emergency contact cards;
+  - Situation Room current weather card.
+- Real-hardware Meshtastic receive-only integration with the backpack radio
+  (firmware 2.7.26):
+  - connection, node database (201 nodes) and admin status;
+  - unplug and replug reconnection;
+  - automatic discovery and reconnection without manual selection.
+- Automatic low-battery shutdown enabled and armed. The real discharge
+  baseline is 4.18 V to 3.27 V in about 6 h 42 min (POWER-UPS-DESIGN.md).
+- FieldSync automatic scheduling on the trusted home Ethernet. Production
+  logs show NWS alerts and USGS checks every 5 minutes, the broader set every
+  30 minutes, and conditional requests (unchanged sources are not
+  re-downloaded).
+- Closeout fix: Spanish visitors got a 502 on their first visit (repeated
+  language cookies). Live-verified over HTTP, regression test added.
+- Closeout crawl of the live site with no defects:
+  - Normal mode, 350 pages;
+  - Spanish, 300 pages;
+  - Emergency mode, 250 pages.
+  The crawl checked status codes, PHP errors, HTML nesting, duplicate ids,
+  broken internal links and assets, and external assets.
+
+**Implemented and deployed, awaiting operator visual validation**
+- Shared offline maps (OFFLINE-MAPS-DESIGN.md) on the Mesh map and the Local
+  Information map, and the admin coordinate picker.
+- Mesh 3x2 metrics, chart scales and chart key, the remaining Mesh tabs, and
+  the telemetry wording when disconnected.
+- Emergency: the 911 action, 2x2 crisis lines and label wrapping.
+- Local Information: category wrapping and quick-contact columns.
+- Situation Room: date-paired forecast rows, the unit note and wildfire
+  grouping.
+- Live Display panels 2–13, mobile and tablet layouts, and every theme other
+  than Christmas Harbor.
+
+**Physical hardware work**
+- Remount the Pi and UPS HAT: support the cables and reseat or clean the pogo
+  pins. Undervoltage is rising again (POWER-INTEGRITY-DIAGNOSIS.md §18).
+- Dedicated battery-cell temperature probe.
+- RTC oscillator-stop investigation.
+- UPS hardware output cutoff and automatic restart: plan only, no MCU writes
+  yet.
+- Verify the shunt calibration (0.01 Ω is provisional).
+- A second supervised discharge test.
+- MeshCore radio test (simulated only so far).
+- Long-duration multi-client ALFA access point test.
+- GPIO17 mode toggle and physical buttons; GPS.
+
+**Pending security deployment** (implemented, not enabled)
+- HTTPS-only admin enforcement: first enroll the phone and laptop, then run
+  `setup_piratebox_admin_tls.sh` in enforce mode.
+- Admin password rotation.
+- Production FieldSync firewall: supervised validation
+  (NETWORK-ISOLATION-VALIDATION.md).
+- Wi-Fi uplink activation.
+
+**Operator installs from the closeout**
+- nginx gzip drop-in `etc/nginx/conf.d/piratebox-gzip.conf`.
+- Reinstall the deploy script (`setup_claude_automation.sh`) to pick up the
+  `data/fieldsync/` and `data/mesh/` excludes. No repo files exist in those
+  directories today, so this is defence in depth.
+
+**Known limitations**
+- No browser rendering on PirateBox (operator decision). Layout checks are
+  structural, and the operator's screenshots are the visual record.
+- Unknown URLs return the homepage with HTTP 200 (`try_files … /index.php`).
+  This is the long-standing captive-portal catch-all, not a defect, but crawlers
+  see "soft 404s".
+- Battery percentage is estimated from voltage, after one discharge cycle.
+  Current and power are provisional.
+- One radio at a time. Website transmission is off by design.
+- One regional map pack (Pacific Northwest). Elsewhere the Natural Earth
+  basemap applies.
+
+**Future development opportunities** (not started)
+- Simultaneous multi-radio operation, then controlled outgoing messages
+  (foundations exist, disabled).
+- More regional information and map packs.
+- Wireless uplink after the firewall is validated.
+- GPS position and time.
+
 ## 1. Core PirateBox functionality
 
 | Feature | Status | Evidence / blocker | Next action | Docs |

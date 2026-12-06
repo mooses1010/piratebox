@@ -2228,3 +2228,12 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - Shared offline maps (OFFLINE-MAPS-DESIGN.md), the coordinate picker, Mesh metric grid and charts, Emergency 911 action and 2x2 lines, Local Information columns and wrapping, Situation Room date-paired forecast with a units note, wildfire grouping, the Mesh bridge-chip gate, and JS shadowing lint.
 - Tests: `tools/test_geo.php` (new), plus additions to `test_local_info.php` and `test_mesh.py`. All structural; nothing visually verified.
 - The mesh daemon change needs `sudo ./setup_piratebox_mesh.sh`.
+
+## 2026-12-06 - Session closeout (branch closeout)
+- **Fixed and live-verified:** 502 for Spanish first visits and `?lang=` links. Locale resolved once per request; `tools/test_i18n_locale.py` added.
+- **Prepared, not installed:** nginx gzip drop-in (measured 29% transfer for the map packs). Needs sudo; see the roadmap §0.
+- **Live crawl, no defects:** Normal (350 pages), Spanish (300), Emergency (250). Mode restored to normal.
+- **Checked against the repo:** installed scripts (33) and nginx sites match. The deploy script is behind by two defensive excludes.
+- 14 merged local branches deleted; no worktrees; snapshot `~/piratebox-backups/closeout-pre-pre-20261206-142859`.
+- Consolidated status: IMPLEMENTATION-ROADMAP.md §0. Undervoltage trend: POWER-INTEGRITY-DIAGNOSIS.md §18.
+- Not visually verified (no browser, by operator decision).
