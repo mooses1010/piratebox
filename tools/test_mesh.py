@@ -364,6 +364,84 @@ class Engine(unittest.TestCase):
         ev = mt._node_info({1: [0x1234], 5: [N]})
         self.assertEqual(ev[0]["via"], "radio_db")
 
+    def test_activity_counts_only_live_traffic(self):
+        for i in range(50):   # the radio's stored list: not activity
+            self.m.handle({"type": "node", "node_id": f"!db{i:06x}", "name": f"N{i}", "via": "radio_db",
+                           "last_heard": N - 99999})
+        self.m.handle({"type": "node", "node_id": "!00000001", "snr": 3.0, "via": "live", "pkt": "position"})
+        self.m.handle({"type": "node", "node_id": "!00000001", "via": "live"})
+        self.m.handle({"type": "node", "node_id": "!00000002", "via": "live"})
+        self.m.handle({"type": "message", "scope": "channel", "channel": 0, "from": "!00000003", "text": "hi",
+                       "packet_id": 9, "mine": False, "rx_time": N})
+        a = self.m.activity_summary()
+        self.assertEqual(a["known_nodes"], 53)
+        self.assertEqual((a["heard_1h"], a["heard_24h"], a["heard_ever"]), (3, 3, 3))
+        self.assertEqual((a["packets_1h"], a["messages_24h"]), (4, 1))
+        self.assertEqual(a["history"][-1][1:], [4, 1, 3])
+        self.assertEqual(len(a["history"]), 24)
+        self.assertNotIn("pkt", self.m.state["nodes"]["!00000001"])
+        # restart mid-hour: distinct-node count is not inflated by re-hearing
+        self.m._hour_nodes = None
+        self.m.handle({"type": "node", "node_id": "!00000002", "via": "live"})
+        self.assertEqual(self.m.activity_summary()["history"][-1][3], 3)
+
+    def test_public_view_respects_visibility_policy(self):
+        self.m.identity.update({"name": "Base", "region": "US", "modem": "LongFast"})
+        self.m.channels = {"0": {"index": 0, "name": "LongFast", "role": "primary"},
+                           "1": {"index": 1, "name": "Family", "role": "secondary"}}
+        self.m.handle({"type": "node", "node_id": "!0000beef", "name": "Old", "via": "radio_db",
+                       "position": {"lat": 45.51234, "lon": -122.43456}})
+        self.m.handle({"type": "node", "node_id": "!0000cafe", "name": "Live", "short": "LV", "via": "live",
+                       "position": {"lat": 45.51234, "lon": -122.43456}})
+        pp = pol.clean_policy({})
+        pub, priv = self.m.status(pp)
+        dump = json.dumps(pub)
+        self.assertEqual(pub["nodes"], [])
+        self.assertEqual(pub["radio_settings"], {})
+        self.assertEqual(pub["channels"], [])
+        self.assertEqual(pub["activity"]["heard_24h"], 1)            # anonymous counts on by default
+        self.assertIn("history", pub["activity"])
+        for secret in ("Base", "Live", "cafe", "Family", "45.5"):
+            self.assertNotIn(secret, dump)
+        self.assertEqual(priv["activity"]["known_nodes"], 2)
+        pp = pol.clean_policy({"show_nodes_public": True, "show_positions": True,
+                                   "show_channel_names_public": True, "show_radio_settings_public": True,
+                                   "show_stats_public": False, "show_history_public": False})
+        pub, _ = self.m.status(pp)
+        self.assertEqual([n["name"] for n in pub["nodes"]], ["Live"])  # never the stored list
+        self.assertNotIn("node_id", pub["nodes"][0])
+        self.assertEqual(pub["nodes"][0]["position"], {"lat": 45.5, "lon": -122.4, "precision": "area"})
+        self.assertEqual({c["name"]: c["readable"] for c in pub["channels"]}, {"LongFast": False, "Family": False})
+        self.assertEqual(pub["radio_settings"], {"region": "US", "modem": "LongFast"})
+        self.assertEqual(pub["activity"], {})
+        self.assertEqual(pub["radio"], {})
+        pp = pol.clean_policy({"show_nodes_public": True, "show_node_ids_public": True,
+                                   "show_positions": True, "position_precision": "approx"})
+        pub, _ = self.m.status(pp)
+        self.assertEqual(pub["nodes"][0]["node_id"], "!0000cafe")
+        self.assertEqual(pub["nodes"][0]["position"]["lat"], 45.51)
+        self.assertEqual(pol.clean_policy({"position_precision": "street"})["position_precision"], "area")
+
+    def test_live_position_and_telemetry_packets(self):
+        mt = P.ADAPTERS["meshtastic"]()
+        mt.my_num = 0x1111
+
+        def pkt(port, payload, frm=0x2222):
+            data = P.pb_field(1, port) + P.pb_field(2, payload, "bytes")
+            return P.pb_decode(P.pb_field(1, frm, "fixed32") + P.pb_field(2, P.MT_BROADCAST, "fixed32")
+                               + P.pb_field(4, data, "bytes") + P.pb_field(7, N, "fixed32"))
+        pos = P.pb_field(1, int(45.5 * 1e7), "fixed32") + P.pb_field(2, int(-122.4 * 1e7) & 0xFFFFFFFF, "fixed32")
+        ev = mt._packet(pkt(P.PORT_POSITION, pos))
+        self.assertEqual(ev[0]["position"], {"lat": 45.5, "lon": -122.4})
+        self.assertEqual(ev[0]["via"], "live")
+        dm = P.pb_field(1, 101) + P.pb_field(2, 4.1, "float") + P.pb_field(3, 7.5, "float")
+        ev = mt._packet(pkt(P.PORT_TELEMETRY, P.pb_field(2, dm, "bytes"), frm=0x1111))
+        self.assertEqual(ev[0]["battery"], 101)
+        self.assertEqual([e["type"] for e in ev], ["node", "radio"])
+        self.assertEqual(ev[1]["channel_util"], 7.5)
+        self.m.handle(ev[0])
+        self.assertTrue(self.m.state["nodes"][ev[0]["node_id"]]["ext_power"])
+
     def test_serial_cores_loaded_before_service(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         conf = open(os.path.join(root, "etc/modules-load.d/piratebox-mesh.conf")).read().split()

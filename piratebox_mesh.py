@@ -67,6 +67,7 @@ MAX_MESSAGES = 500
 MAX_DIRECT = 200
 MAX_NODES = 300
 MAX_TX = 300
+ACTIVITY_HOURS = 48
 HEARTBEAT_S = 60
 # Opening a CP210x/CH340 port can reset an ESP32 radio (DTR/RTS auto-reset
 # wiring), so the first configuration request may arrive while it is still
@@ -250,7 +251,9 @@ class Mesh:
         st = read_json(os.path.join(self.state_dir, "state.json"), {}) or {}
         return {"nodes": st.get("nodes") or {}, "messages": st.get("messages") or [],
                 "direct": st.get("direct") or [], "tx": st.get("tx") or {}, "history": st.get("history") or [],
-                "stats": st.get("stats") or {"rx": 0, "tx_sent": 0, "tx_refused": 0, "connections": 0}}
+                "stats": st.get("stats") or {"rx": 0, "tx_sent": 0, "tx_refused": 0, "connections": 0},
+                # Anonymous activity per hour: {hour_epoch: [packets, messages, distinct_nodes]}
+                "activity": st.get("activity") if isinstance(st.get("activity"), dict) else {}}
 
     def save_state(self, force=False):
         if not (self.dirty or force):
@@ -379,12 +382,18 @@ class Mesh:
                 # own clock), as opposed to an entry from the radio's stored
                 # node list, whose last_heard may predate PirateBox entirely.
                 n["heard_live"] = int(self.now())
+                n.pop("pkt", None)
+                self.note_activity(ev["node_id"])
             nodes[ev["node_id"]] = n
             if len(nodes) > MAX_NODES:
                 for k in sorted(nodes, key=lambda k: nodes[k].get("last_heard") or 0)[:len(nodes) - MAX_NODES]:
                     del nodes[k]
             self.dirty = True
         elif t == "message" and ev.get("text"):
+            if not ev.get("mine") and ev.get("from"):
+                n = self.state["nodes"].setdefault(ev["from"], {"node_id": ev["from"], "kind": "node"})
+                n["heard_live"] = int(self.now())
+                self.note_activity(ev["from"], message=True)
             m = {k: v for k, v in ev.items() if k != "type"}
             m["proto"] = self.identity.get("protocol")
             ch = m.get("channel")
@@ -486,10 +495,14 @@ class Mesh:
                 "protocol": self.identity.get("protocol"), "capabilities": caps,
                 "web_tx_enabled": pol["web_tx_enabled"], "policy": {k: pol[k] for k in (
                     "public_channels", "tx_channels", "show_nodes_public", "show_positions",
-                    "show_identity_public", "moderation_enabled")},
+                    "show_identity_public", "moderation_enabled", "show_stats_public", "show_history_public",
+                    "show_radio_settings_public", "show_channel_names_public", "show_node_ids_public",
+                    "position_precision")},
                 "limits": pol["limits"]}
         nodes = sorted(self.state["nodes"].values(), key=lambda n: -(n.get("last_heard") or 0))
+        summary = self.activity_summary()
         private = base | {
+            "activity": summary,
             "identity": self.identity, "device": self.conn.get("device"), "radio": self.radio,
             "channels": chans, "nodes": nodes[:MAX_NODES], "messages": self.state["messages"][-200:],
             "direct": self.state["direct"][-100:], "tx": self.state["tx"], "stats": self.state["stats"],
@@ -498,23 +511,86 @@ class Mesh:
         pub_ch = set(pol["public_channels"])
         pub_nodes = []
         if pol["show_nodes_public"]:
-            for n in nodes[:100]:
-                pub_nodes.append({k: n.get(k) for k in ("name", "short", "last_heard", "snr", "hops", "kind")}
-                                 | ({"position": n.get("position")} if pol["show_positions"] else {}))
+            # Only nodes PirateBox itself heard over the air in the last 24 h -
+            # never the radio's whole stored node list. "last_heard" here is
+            # PirateBox's own observation time.
+            now = int(self.now())
+            live = [n for n in self.state["nodes"].values() if (n.get("heard_live") or 0) >= now - 86400]
+            for n in sorted(live, key=lambda n: -n["heard_live"])[:100]:
+                pub_nodes.append({"name": n.get("name"), "short": n.get("short"), "last_heard": n["heard_live"],
+                                  "snr": n.get("snr"), "hops": n.get("hops"), "kind": n.get("kind")}
+                                 | ({"node_id": n.get("node_id")} if pol["show_node_ids_public"] else {})
+                                 | ({"position": policy_mod.public_position(n.get("position"), pol["position_precision"])}
+                                    if pol["show_positions"] else {}))
+        radio_pub = {}
+        if pol["show_stats_public"]:
+            radio_pub = {k: self.radio.get(k) for k in ("channel_util", "air_util_tx")}
+            radio_pub["power"] = ("external" if self.radio.get("ext_power") else
+                                  ("battery" if isinstance(self.radio.get("battery"), int) else None))
+            if isinstance(self.radio.get("battery"), int) and not self.radio.get("ext_power"):
+                radio_pub["battery"] = self.radio["battery"]
         public = base | {
             "identity": ({"name": self.identity.get("name"), "short": self.identity.get("short")}
                          if pol["show_identity_public"] else {}),
-            "channels": [{"index": c["index"], "name": c["name"]} for c in chans if c["index"] in pub_ch],
+            "channels": [{"index": c["index"], "name": c["name"], "readable": c["index"] in pub_ch}
+                         for c in chans if c["index"] in pub_ch or pol["show_channel_names_public"]],
             "nodes": pub_nodes,
+            "activity": ({k: v for k, v in summary.items() if k != "history"} if pol["show_stats_public"] else {})
+                        | ({"history": summary["history"]} if pol["show_history_public"] else {}),
+            "radio_settings": ({"region": self.identity.get("region"), "modem": self.identity.get("modem")}
+                               if pol["show_radio_settings_public"] else {}),
             "messages": [{k: m.get(k) for k in ("channel", "from", "text", "rx_time", "snr", "hops", "mine")}
                          | {"from": self.display_name(m.get("from"))}
                          for m in self.state["messages"][-150:] if m.get("channel") in pub_ch],
-            "radio": {"channel_util": self.radio.get("channel_util")} if caps.get("channel_utilization") else {},
+            "radio": radio_pub,
             # Delivery states by random outbox id, so a sender can follow their own
             # message without access to private.json. No text or recipients.
             "tx": {k: {f: v.get(f) for f in ("state", "detail", "at")} for k, v in self.state["tx"].items()},
         }
         return public, private
+
+    # -- anonymous activity (counts only)
+    def note_activity(self, node_id, message=False):
+        now = int(self.now())
+        hour = str(now - now % 3600)
+        act = self.state["activity"]
+        row = act.setdefault(hour, [0, 0, 0])
+        seen = getattr(self, "_hour_nodes", None)
+        if not seen or seen[0] != hour:
+            # (re)seed from heard_live so a restart mid-hour does not recount
+            seen = (hour, {k for k, n in self.state["nodes"].items() if (n.get("heard_live") or 0) >= int(hour)})
+            seen[1].discard(node_id)
+            self._hour_nodes = seen
+        row[0] += 1
+        if message:
+            row[1] += 1
+        if node_id not in seen[1]:
+            seen[1].add(node_id)
+            row[2] = len(seen[1])
+        st = self.state["stats"]
+        st["rx_packets"] = st.get("rx_packets", 0) + 1
+        st["last_packet_at"] = now
+        for k in sorted(act, key=int)[:-ACTIVITY_HOURS]:
+            del act[k]
+        self.dirty = True
+
+    def activity_summary(self):
+        now = int(self.now())
+        nodes = self.state["nodes"].values()
+        heard = lambda w: sum(1 for n in nodes if (n.get("heard_live") or 0) >= now - w)  # noqa: E731
+        act = self.state["activity"]
+        last = lambda w: [v for k, v in act.items() if int(k) >= now - w]  # noqa: E731
+        hour0 = now - now % 3600
+        return {
+            "known_nodes": len(self.state["nodes"]),
+            "heard_15m": heard(900), "heard_1h": heard(3600), "heard_24h": heard(86400),
+            "heard_ever": sum(1 for n in nodes if n.get("heard_live")),
+            "packets_1h": sum(v[0] for v in last(3600)), "packets_24h": sum(v[0] for v in last(86400)),
+            "messages_24h": sum(v[1] for v in last(86400)),
+            "last_packet_at": self.state["stats"].get("last_packet_at"),
+            "connected_since": self.conn["since"] if self.conn["state"] == "connected" else None,
+            "history": [[h, *(act.get(str(h)) or [0, 0, 0])] for h in range(hour0 - 23 * 3600, hour0 + 1, 3600)],
+        }
 
     def display_name(self, node_id):
         n = self.state["nodes"].get(node_id or "", {})

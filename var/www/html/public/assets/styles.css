@@ -4953,3 +4953,7 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
     background: color-mix(in srgb, var(--color-warning) 12%, transparent);
     color: var(--text-primary, inherit); line-height: 1.45;
 }
+
+/* Mesh activity histogram (visitor /mesh/, 2026-12-05) */
+.mesh-hist { display: flex; align-items: flex-end; gap: 2px; height: 4.5rem; margin-top: .6rem; border-bottom: 1px solid var(--border-subtle, currentColor); }
+.mesh-hist span { flex: 1; min-height: 1px; background: var(--accent, currentColor); opacity: .75; border-radius: 2px 2px 0 0; }

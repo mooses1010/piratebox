@@ -26,6 +26,16 @@ DEFAULT_POLICY = {
     "show_nodes_public": False,       # node list (names, last heard, signal) for visitors
     "show_positions": False,          # node positions - operator only unless enabled
     "show_identity_public": False,    # this radio's name for visitors
+    # 2026-12-05 visibility controls. Anonymous aggregates (counts, activity
+    # per hour, channel use) are not identifying, so they default ON;
+    # anything that names, locates or quotes someone stays OFF until the
+    # operator chooses otherwise.
+    "show_stats_public": True,        # counts: nodes heard, packets, channel use, airtime, link uptime
+    "show_history_public": True,      # packets / distinct nodes per hour, last 24 h (counts only)
+    "show_radio_settings_public": False,  # region and modem preset of this radio
+    "show_channel_names_public": False,   # names of all channels (messages still need public_channels)
+    "show_node_ids_public": False,    # node IDs (!xxxxxxxx) in the public node list
+    "position_precision": "area",     # when show_positions: area (~10 km) | approx (~1 km) | exact
     "moderation_enabled": True,       # visitors may submit messages for operator review
     "allow_operator_over_wifi": False,  # sensitive radio admin from the open Wi-Fi
     "limits": {
@@ -58,16 +68,31 @@ LIMIT_BOUNDS = {
 }
 
 
+BOOL_KEYS = ("web_tx_enabled", "show_nodes_public", "show_positions", "show_identity_public",
+             "moderation_enabled", "allow_operator_over_wifi", "show_stats_public", "show_history_public",
+             "show_radio_settings_public", "show_channel_names_public", "show_node_ids_public")
+# decimal places kept for a public position: 1 dp ~ 11 km, 2 dp ~ 1.1 km
+POSITION_PRECISION = {"area": 1, "approx": 2, "exact": 5}
+
+
+def public_position(pos, precision):
+    if not isinstance(pos, dict) or not isinstance(pos.get("lat"), (int, float)) or not isinstance(pos.get("lon"), (int, float)):
+        return None
+    dp = POSITION_PRECISION.get(precision, 1)
+    return {"lat": round(pos["lat"], dp), "lon": round(pos["lon"], dp), "precision": precision}
+
+
 def clean_policy(raw):
     """Merge operator policy onto defaults, clamping every limit. Unknown
     keys are dropped; anything malformed falls back to the safe default."""
     p = {k: (v if not isinstance(v, dict) else dict(v)) for k, v in DEFAULT_POLICY.items()}
     if not isinstance(raw, dict):
         return p
-    for k in ("web_tx_enabled", "show_nodes_public", "show_positions", "show_identity_public",
-              "moderation_enabled", "allow_operator_over_wifi"):
+    for k in BOOL_KEYS:
         if isinstance(raw.get(k), bool):
             p[k] = raw[k]
+    if raw.get("position_precision") in POSITION_PRECISION:
+        p["position_precision"] = raw["position_precision"]
     for k in ("public_channels", "tx_channels"):
         v = raw.get(k)
         if isinstance(v, list):

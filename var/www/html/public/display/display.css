@@ -1083,3 +1083,16 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 
 /* FieldSync schedule line (2026-12-05 scheduler) */
 .ld-fs-sched { margin: .35em 0 0; font-size: 1.05em; color: var(--text-muted); letter-spacing: .01em; }
+
+/* Mesh Watch live activity (2026-12-05) */
+.ld-mesh-grid.ld-mesh-grid3 { grid-template-columns: 1.25fr 1fr 1fr; }
+.ld-mesh-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8vw; }
+.ld-mesh-counts .ld-stat-big .ld-stat-value { font-size: 2.4em; color: var(--accent); }
+.ld-mesh-hist { display: flex; align-items: flex-end; gap: 2px; height: 9vh; min-height: 48px; margin-top: 1.2vh; padding-bottom: 2px; border-bottom: 1px solid var(--border-subtle); }
+.ld-mesh-hcol { flex: 1; background: color-mix(in srgb, var(--accent) 75%, transparent); border-radius: 2px 2px 0 0; min-height: 1px; }
+.ld-mesh-haxis { display: flex; justify-content: space-between; color: var(--text-muted); margin-top: .3em; }
+.ld-mesh-act .ld-fine { margin-top: 1vh; }
+@media (max-width: 1100px), (orientation: portrait) {
+    .ld-mesh-grid.ld-mesh-grid3 { grid-template-columns: 1fr; }
+    .ld-mesh-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

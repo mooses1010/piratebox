@@ -21,6 +21,10 @@ declare(strict_types=1);
 const PIRATEBOX_MESH_AP_PREFIX = '10.0.0.';     // visitor Wi-Fi (pb-ap), see EXTERNAL-AP-ARCHITECTURE-DESIGN.md
 const PIRATEBOX_MESH_WINDOW = 600;
 
+const PIRATEBOX_MESH_BOOL_KEYS = ['web_tx_enabled', 'show_nodes_public', 'show_positions', 'show_identity_public',
+    'moderation_enabled', 'allow_operator_over_wifi', 'show_stats_public', 'show_history_public',
+    'show_radio_settings_public', 'show_channel_names_public', 'show_node_ids_public'];
+
 const PIRATEBOX_MESH_DEFAULT_POLICY = [
     'web_tx_enabled' => false,
     'public_channels' => [],
@@ -28,6 +32,12 @@ const PIRATEBOX_MESH_DEFAULT_POLICY = [
     'show_nodes_public' => false,
     'show_positions' => false,
     'show_identity_public' => false,
+    'show_stats_public' => true,
+    'show_history_public' => true,
+    'show_radio_settings_public' => false,
+    'show_channel_names_public' => false,
+    'show_node_ids_public' => false,
+    'position_precision' => 'area',
     'moderation_enabled' => true,
     'allow_operator_over_wifi' => false,
     'limits' => [
@@ -106,8 +116,11 @@ function piratebox_mesh_clean_policy($raw): array
 {
     $p = PIRATEBOX_MESH_DEFAULT_POLICY;
     if (!is_array($raw)) return $p;
-    foreach (['web_tx_enabled', 'show_nodes_public', 'show_positions', 'show_identity_public', 'moderation_enabled', 'allow_operator_over_wifi'] as $k) {
+    foreach (PIRATEBOX_MESH_BOOL_KEYS as $k) {
         if (isset($raw[$k]) && is_bool($raw[$k])) $p[$k] = $raw[$k];
+    }
+    if (isset($raw['position_precision']) && in_array($raw['position_precision'], ['area', 'approx', 'exact'], true)) {
+        $p['position_precision'] = $raw['position_precision'];
     }
     foreach (['public_channels', 'tx_channels'] as $k) {
         if (isset($raw[$k]) && is_array($raw[$k])) {
