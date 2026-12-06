@@ -2168,3 +2168,16 @@ NetworkManager or SSH was changed on the box.
 - At 21:50, after about 8 h 10 min of charging from 3.36 V, charging stopped abruptly at 4.09 V without tapering, and the blue LED blinked. A charger replug at about 22:02 gave a solid LED, and charging resumed at about 0.67 A (provisional). This is likely a charger safety timer (unverified). Details are in `docs/POWER-UPS-DESIGN.md` section 18.
 - The UPS I2C (INA219) dropped out for 22:01:39-22:03:53 at the unplug and recovered on its own. This is the same pogo-pin/power-path pattern as before; check it at the remount.
 - Nothing was written to the MCU, and no power settings, calibration or autoshutdown settings were changed. No reboot.
+
+## 2026-12-06 08:43 - Local Information populated and deployed (dab5332, merge 3651883)
+
+- Regional pack `us-or-portland-metro`: 202 entries, each with a source and verified date of 2026-12-06. By category: emergency 19, medical 18, shelter 6, utilities 11, weather 3, radio 115 (99 ORRC repeaters, 8 NOAA NWR, 8 other), transport 6, community 11, preparedness 13. 39 entries have coordinates.
+- Live checks:
+  - `/utility/local/` returns 200 (331 KB, 55 KB gzipped).
+  - Exports return 200 for HTML, CSV and JSON.
+  - Search returns local entries.
+  - Admin redirects to HTTPS enrolment over HTTP, as designed.
+  - The basemap returns 200.
+- Full suite: all suites pass, including the new test_local_info (66 checks).
+- Rollback: snapshot `~/piratebox-backups/pre-local-info-pre-20261206-084253`. The deploy is additive, so remove the new files by hand if a rollback is needed.
+- Browser-level visual check NOT performed; there is no browser on the Pi. This is pending operator review.
