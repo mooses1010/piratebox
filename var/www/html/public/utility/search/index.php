@@ -37,6 +37,20 @@ function ref_load_json(string $path): array
 }
 
 $index = ref_load_json($DATA_DIR . '/search-index.json');
+// Local Information (2026-12-06): the static index only knows the shipped
+// pack; replace its 'local' rows with the ACTIVE pack, operator edits
+// included (Travel Mode filtering happens inside piratebox_local_load()).
+require_once __DIR__ . '/../../../includes/local_info.php';
+$index = array_values(array_filter($index, static fn($item) => ($item['section'] ?? null) !== 'local'));
+$localPack = piratebox_local_load();
+foreach ($localPack['entries'] ?? [] as $le) {
+    $kw = $le['tags'] ?? [];
+    foreach ($le['phones'] ?? [] as $lp) $kw[] = $lp['number'];
+    if (!empty($le['area'])) $kw[] = $le['area'];
+    $index[] = ['title' => $le['title'], 'section' => 'local', 'section_label' => 'Local Information', 'url' => '/utility/local/#e-' . $le['id'],
+        'snippet' => $le['summary'] ?? '', 'keywords' => $kw, 'universal' => !empty($le['universal']),
+        'freq' => isset($le['radio']['listen_mhz']) ? piratebox_local_freq((float) $le['radio']['listen_mhz']) . ' MHz' : null];
+}
 if ($travelMode) {
     // Exclude the whole 'local' section, plus any entry elsewhere
     // explicitly flagged 'regional' (e.g. the maps catalog, which
@@ -45,7 +59,7 @@ if ($travelMode) {
     // tools/build_search_index.py).
     $index = array_values(array_filter(
         $index,
-        fn($item) => ($item['section'] ?? null) !== 'local' && empty($item['regional'])
+        fn($item) => (($item['section'] ?? null) !== 'local' || !empty($item['universal'])) && empty($item['regional'])
     ));
 }
 

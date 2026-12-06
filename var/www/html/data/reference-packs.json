@@ -79,9 +79,9 @@
     "scope": "local",
     "section": "local",
     "url": "/utility/local/",
-    "data_file": "utility/local/info.json",
-    "license": "Operator-provided",
-    "note": "Deliberately ships empty except two universal numbers (911, Poison Control) - see docs/OPERATIONAL-DECISIONS.md, Stage 6. Adds usefulness when configured; PirateBox's other reference material does not depend on it."
+    "data_file": "utility/local/packs/us-or-portland-metro.json",
+    "license": "Summarised from public agency sources; each entry cites its source",
+    "note": "Shipped regional pack for Gresham / Portland metro / NW Oregon / SW Washington (researched 2026-12-06, docs/LOCAL-INFO-DESIGN.md). The operator can select, edit or import a different pack at Admin > Local Information. Count excludes nationwide numbers."
   },
   {
     "id": "library",

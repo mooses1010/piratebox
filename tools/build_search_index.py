@@ -209,37 +209,24 @@ if isinstance(_maplib, dict) and _maplib.get("maps"):
         ))
 
 # --- Local Information ------------------------------------------------
-local_info = load("local", "info.json")
-if isinstance(local_info, dict):
-    index.append(entry(
-        "Local Information", "local", "Local Information",
-        "/utility/local/",
-        "Emergency management, NWS office, hospitals, shelters, amateur repeaters, and other resources for this PirateBox's current location.",
-        ["local", "hospital", "shelter", "repeater", "emergency contact"],
-    ))
-    for n in local_info.get("emergency_numbers", []):
-        index.append(entry(
-            n.get("label", ""), "local", "Local Information",
-            "/utility/local/",
-            f"{n.get('number', '')} - {n.get('notes', '')}".strip(" -"),
-            [n.get("label", ""), n.get("number", "")],
-        ))
-    for h in local_info.get("hospitals", []):
-        index.append(entry(
-            h.get("name", ""), "local", "Local Information", "/utility/local/",
-            h.get("address", ""), ["hospital"],
-        ))
-    for s in local_info.get("shelters", []):
-        index.append(entry(
-            s.get("name", ""), "local", "Local Information", "/utility/local/",
-            s.get("address", ""), ["shelter"],
-        ))
-    for r in local_info.get("amateur_repeaters", []):
-        index.append(entry(
-            r.get("callsign", "Repeater"), "local", "Local Information", "/utility/local/",
-            f"{r.get('frequency', '')} - {r.get('location', '')}".strip(" -"),
-            ["repeater", "amateur radio"],
-        ))
+# The shipped default regional pack (data/utility/local/packs/, see
+# docs/LOCAL-INFO-DESIGN.md). The LIVE search page swaps these rows for the
+# operator's active pack + edits at request time; this static copy feeds the
+# exported offline Search page. Universal entries (911, 988, Poison Control)
+# carry universal=True so Travel Mode keeps them.
+LOCAL_DEFAULT_PACK = "us-or-portland-metro"
+local_pack = load("local", "packs", LOCAL_DEFAULT_PACK + ".json")
+if isinstance(local_pack, dict):
+    for le in local_pack.get("entries", []):
+        kw = list(le.get("tags", [])) + [p.get("number", "") for p in le.get("phones", [])]
+        if le.get("area"):
+            kw.append(le["area"])
+        mhz = (le.get("radio") or {}).get("listen_mhz")
+        e = entry(le.get("title", ""), "local", "Local Information", "/utility/local/#e-" + le.get("id", ""),
+                  le.get("summary", ""), kw, freq=(f"{mhz:g} MHz" if mhz else None))
+        if le.get("universal"):
+            e["universal"] = True
+        index.append(e)
 
 # --- Document Library ----------------------------------------------------
 # Search should find a library document by its source organization too
