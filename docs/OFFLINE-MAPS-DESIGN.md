@@ -73,7 +73,9 @@ Counties with hydrography: Multnomah, Clackamas, Washington, Columbia, Hood Rive
 
 ## 4. Resource notes
 
-- **nginx gzip:** only HTML is compressed (`gzip_types` is commented out in `/etc/nginx/nginx.conf`). That is why the pack is split: a phone loads 147 KB with any regional map, and the 507 KB detail file only when zoomed in. Turning on JSON gzip would cut transfer to roughly 30% (181 KB for both files). It is a system nginx change and was left for the operator.
+- **nginx gzip:** only HTML was compressed (`gzip_types` is commented out in `/etc/nginx/nginx.conf`). That is why the pack is split: a phone loads 147 KB with any regional map, and the 507 KB detail file only when zoomed in.
+  - The closeout added the drop-in `etc/nginx/conf.d/piratebox-gzip.conf` (operator install).
+  - Measured at level 5: core 146,721 to about 45 KB, detail 507,397 to 138,064 B, basemap 125,954 to about 46 KB. That is 29% of the original transfer.
 - **On the Pi:** static files only. No service, no extra RAM, about 0.8 MB of web-root disk (including the unchanged basemap).
 - **In the browser:** one SVG with roughly 30k path vertices at full detail. That is fine on phones from the last several years; older devices will feel it only when zoomed into the metro.
 
