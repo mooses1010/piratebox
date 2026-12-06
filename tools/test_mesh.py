@@ -306,6 +306,42 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.m.conn["state"], "error")
         self.assertIn("setup_piratebox_mesh.sh", self.m.conn["detail"])
 
+    def test_silent_radio_gets_bounded_handshake_retries(self):
+        # 2026-12-05: opening a CP2102 port rebooted the ESP32 radio, which lost
+        # the one want_config sent during its boot and stayed "connecting".
+        writes = []
+
+        class Silent:
+            def read(self):
+                return b""
+
+            def write(self, data):
+                writes.append(bytes(data))
+
+            def close(self):
+                pass
+        self.m.transport_factory = lambda sel, dev: Silent()
+        self.fake_device("usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0", "ttyUSB0", "0001", "10c4", "ea60")
+        self.put("selection.json", {"enabled": True, "protocol": "meshtastic",
+                                    "device": "usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0", "serial": "0001"})
+        self.run_ticks(1)
+        first = len(writes)
+        self.assertEqual(self.m.conn["state"], "connecting")
+        self.run_ticks(4, step=6)                    # 24 s later: one retry
+        self.assertEqual(len(writes), first * 2)
+        for _ in range(30):                          # gives up, bounded
+            self.run_ticks(1, step=6)
+            if self.m.conn["state"] == "error":
+                break
+        self.assertEqual(self.m.conn["state"], "error")
+        self.assertIn("did not answer", self.m.conn["detail"])
+        self.assertLessEqual(len(writes), first * mesh.HANDSHAKE_MAX_TRIES + 2)
+        # every retry is the same read-only request (want_config), nothing else
+        mt = mesh.proto.ADAPTERS["meshtastic"]()
+        wake = mt.handshake(nonce=1)[0]
+        for w in writes:   # wake bytes, want_config (field 3) or heartbeat (field 7)
+            self.assertTrue(w == wake or w[4:5] in (bytes([0x18]), bytes([0x3a])), w[:8])
+
     def test_serial_cores_loaded_before_service(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         conf = open(os.path.join(root, "etc/modules-load.d/piratebox-mesh.conf")).read().split()

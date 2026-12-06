@@ -68,6 +68,15 @@ MAX_DIRECT = 200
 MAX_NODES = 300
 MAX_TX = 300
 HEARTBEAT_S = 60
+# Opening a CP210x/CH340 port can reset an ESP32 radio (DTR/RTS auto-reset
+# wiring), so the first configuration request may arrive while it is still
+# booting and be lost. Repeat the same read-only request while "connecting".
+HANDSHAKE_RETRY_S = 20
+HANDSHAKE_MAX_TRIES = 6
+
+
+class _Handled(Exception):
+    """Internal: the tick already dealt with the transport (e.g. gave up)."""
 DISCOVER_S = 3
 STATE_SAVE_S = 60
 
@@ -320,6 +329,7 @@ class Mesh:
             self.disconnect("error", f"handshake write failed: {e}")
             return
         self.last_hb = self.now()
+        self.hs_at, self.hs_tries = self.now(), 1
         self.state["stats"]["connections"] = self.state["stats"].get("connections", 0) + 1
         self.backoff = 5
 
@@ -531,11 +541,23 @@ class Mesh:
                         break
                     for ev in self.adapter.feed(chunk):
                         self.handle(ev)
+                if self.conn["state"] == "connecting" and now - getattr(self, "hs_at", now) >= HANDSHAKE_RETRY_S:
+                    if self.hs_tries >= HANDSHAKE_MAX_TRIES:
+                        self.disconnect("error", "radio did not answer the configuration request "
+                                        "(wrong protocol selected, or the radio is busy/in another mode)")
+                        self.backoff_until = now + 60
+                        raise _Handled()
+                    for frame in self.adapter.handshake():
+                        self.transport.write(frame)
+                    self.hs_at, self.hs_tries = now, self.hs_tries + 1
+                    self.log(f"radio not configured yet - repeating the configuration request ({self.hs_tries}/{HANDSHAKE_MAX_TRIES})")
                 if now - self.last_hb > HEARTBEAT_S:
                     self.transport.write(self.adapter.heartbeat())
                     self.last_hb = now
                 if self.conn["state"] == "connected":
                     self.process_outbox(pol)
+            except _Handled:
+                pass
             except Exception as e:  # noqa: BLE001 - unplugged mid-read etc.
                 self.disconnect("disconnected", f"radio connection lost ({type(e).__name__})")
                 self.backoff_until = now + 3
