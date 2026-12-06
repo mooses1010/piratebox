@@ -174,7 +174,7 @@ $LIMIT_LABELS = [
                     <dt>Radio settings</dt><dd><?= $h(implode(' · ', array_filter([$id['region'] ?? null, $id['modem'] ?? null, isset($id['tx_power_dbm']) ? $id['tx_power_dbm'] . ' dBm' : null]))) ?: '&ndash;' ?> <span class="muted sit-small">(read only - PirateBox never changes these)</span></dd>
                     <?php if (isset($id['tx_enabled']) && !$id['tx_enabled']): ?><dt>Radio TX</dt><dd class="status-bad">The radio's own transmit setting is off.</dd><?php endif; ?>
                     <?php if (!empty($st['radio'])): $r = $st['radio']; ?><dt>Radio health</dt><dd><?= $h(implode(' · ', array_filter([
-                        isset($r['battery']) ? 'battery ' . $r['battery'] . '%' : null, isset($r['voltage']) ? $r['voltage'] . ' V' : null,
+                        piratebox_mesh_battery_text($r) !== '' ? 'battery ' . piratebox_mesh_battery_text($r) : null, isset($r['voltage']) ? $r['voltage'] . ' V' : null,
                         isset($r['channel_util']) ? 'channel use ' . $r['channel_util'] . '%' : null, isset($r['air_util_tx']) ? 'own airtime ' . $r['air_util_tx'] . '%' : null,
                         isset($r['queue_free']) ? 'TX queue free ' . $r['queue_free'] : null]))) ?></dd><?php endif; ?>
                     <dt>Supports</dt><dd><?= $h(implode(', ', array_keys(array_filter($caps, static fn($v) => $v === true)))) ?>; max <?= (int) ($caps['max_text_bytes'] ?? 0) ?> bytes</dd>
@@ -319,15 +319,18 @@ $LIMIT_LABELS = [
         </section>
 
         <section class="sit-card mesh-card">
-            <div class="sit-card-head"><h2>Nodes</h2><span class="muted sit-small"><?= count($st['nodes'] ?? []) ?> known</span></div>
+            <?php $liveN = count(array_filter($st['nodes'] ?? [], static fn($n) => !empty($n['heard_live']))); ?>
+            <div class="sit-card-head"><h2>Nodes</h2><span class="muted sit-small"><?= count($st['nodes'] ?? []) ?> known &middot; <?= $liveN ?> heard over the air by PirateBox</span></div>
+            <p class="muted sit-small">Most entries come from the radio's own stored node list ("Last heard" is the radio's record and may predate PirateBox). <strong>Heard by PirateBox</strong> is set only when a packet from that node arrives while PirateBox is connected.</p>
             <?php if (empty($st['nodes'])): ?><p class="sit-none">No nodes yet.</p><?php else: ?>
             <div class="table-wrapper"><table class="sit-table">
-                <thead><tr><th>Name</th><th>ID</th><th>Last heard</th><th>SNR</th><th>Hops</th><th>Battery</th><th>Position</th></tr></thead><tbody>
+                <thead><tr><th>Name</th><th>ID</th><th>Last heard</th><th>Heard by PirateBox</th><th>SNR</th><th>Hops</th><th>Battery</th><th>Position</th></tr></thead><tbody>
                 <?php foreach (array_slice($st['nodes'], 0, 150) as $n): ?>
                     <tr><td><?= $h($n['name'] ?? '?') ?><?= !empty($n['short']) ? ' <span class="muted">(' . $h($n['short']) . ')</span>' : '' ?></td><td class="sit-small"><?= $h($n['node_id']) ?></td>
                         <td><?= $h(piratebox_mesh_ago(isset($n['last_heard']) ? (int) $n['last_heard'] : null, $now)) ?></td>
+                        <td><?= !empty($n['heard_live']) ? $h(piratebox_mesh_ago((int) $n['heard_live'], $now)) : '<span class="muted">radio\'s list only</span>' ?></td>
                         <td><?= isset($n['snr']) ? $h($n['snr']) : '&ndash;' ?></td><td><?= isset($n['hops']) ? (int) $n['hops'] : '&ndash;' ?></td>
-                        <td><?= isset($n['battery']) ? (int) $n['battery'] . '%' : '&ndash;' ?></td>
+                        <td><?= piratebox_mesh_battery_text($n) !== '' ? $h(piratebox_mesh_battery_text($n)) : '&ndash;' ?></td>
                         <td class="sit-small"><?= !empty($n['position']) ? $h($n['position']['lat'] . ', ' . $n['position']['lon']) : '&ndash;' ?></td></tr>
                 <?php endforeach; ?></tbody></table></div>
             <?php endif; ?>

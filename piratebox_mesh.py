@@ -75,6 +75,18 @@ HANDSHAKE_RETRY_S = 20
 HANDSHAKE_MAX_TRIES = 6
 
 
+def _battery_flag(ev):
+    """Meshtastic reports battery_level 101 for 'on external power' (no
+    meaningful percentage). Store that as ext_power instead of a % > 100."""
+    b = ev.get("battery")
+    if isinstance(b, int) and b > 100:
+        ev["battery"] = None
+        ev["ext_power"] = True
+    elif isinstance(b, int):
+        ev["ext_power"] = False
+    return ev
+
+
 class _Handled(Exception):
     """Internal: the tick already dealt with the transport (e.g. gave up)."""
 DISCOVER_S = 3
@@ -352,13 +364,21 @@ class Mesh:
             for frame in self.adapter.handshake():
                 self.transport.write(frame)
         elif t == "radio":
+            ev = _battery_flag(dict(ev))
             self.radio.update({k: v for k, v in ev.items() if k != "type" and v is not None})
         elif t == "more" and isinstance(self.adapter, proto.MeshCore):
             self.transport.write(self.adapter.sync_next())
         elif t == "node" and ev.get("node_id"):
+            ev = _battery_flag(dict(ev))
+            via = ev.pop("via", None)
             nodes = self.state["nodes"]
             n = nodes.get(ev["node_id"], {})
             n.update({k: v for k, v in ev.items() if k != "type" and v is not None})
+            if via == "live":
+                # Heard over the air while PirateBox was connected (PirateBox's
+                # own clock), as opposed to an entry from the radio's stored
+                # node list, whose last_heard may predate PirateBox entirely.
+                n["heard_live"] = int(self.now())
             nodes[ev["node_id"]] = n
             if len(nodes) > MAX_NODES:
                 for k in sorted(nodes, key=lambda k: nodes[k].get("last_heard") or 0)[:len(nodes) - MAX_NODES]:

@@ -342,6 +342,28 @@ class Engine(unittest.TestCase):
         for w in writes:   # wake bytes, want_config (field 3) or heartbeat (field 7)
             self.assertTrue(w == wake or w[4:5] in (bytes([0x18]), bytes([0x3a])), w[:8])
 
+    def test_cached_vs_live_nodes_and_external_power(self):
+        # 2026-12-05 physical test: 201 nodes arrive from the radio's stored
+        # NodeDB on connect; several report battery 101 (= external power).
+        self.m.handle({"type": "node", "node_id": "!0000abcd", "name": "Old", "battery": 101,
+                       "last_heard": N - 86400 * 9, "via": "radio_db"})
+        n = self.m.state["nodes"]["!0000abcd"]
+        self.assertNotIn("heard_live", n)
+        self.assertNotIn("via", n)
+        self.assertTrue(n["ext_power"])
+        self.assertNotEqual(n.get("battery"), 101)
+        self.m.handle({"type": "node", "node_id": "!0000abcd", "snr": 4.5, "via": "live"})
+        self.assertEqual(n["heard_live"], self.t[0])
+        self.m.handle({"type": "node", "node_id": "!0000abcd", "battery": 76, "via": "live"})
+        self.assertEqual((n["battery"], n["ext_power"]), (76, False))
+        self.m.handle({"type": "radio", "battery": 101, "channel_util": 2.0})
+        self.assertTrue(self.m.radio["ext_power"])
+        self.assertNotIn("battery", self.m.radio)
+        # the protocol layer tags the source
+        mt = P.ADAPTERS["meshtastic"]()
+        ev = mt._node_info({1: [0x1234], 5: [N]})
+        self.assertEqual(ev[0]["via"], "radio_db")
+
     def test_serial_cores_loaded_before_service(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         conf = open(os.path.join(root, "etc/modules-load.d/piratebox-mesh.conf")).read().split()
