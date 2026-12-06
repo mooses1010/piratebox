@@ -5684,3 +5684,5 @@ span.li-dot { background: var(--c, var(--accent)); }
 .sit-subh { font-size: .95rem; margin: .4rem 0 .2rem; }
 .sit-held { margin-top: .5rem; }
 .sit-held summary { cursor: pointer; }
+/* Open water reads as water on every shared map (the land layers sit on top). */
+.mesh-map, .li-map-svg { background: var(--bg-page); background: color-mix(in srgb, var(--bg-page) 55%, #1d5f9a 45%); }
