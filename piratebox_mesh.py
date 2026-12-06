@@ -94,7 +94,10 @@ MAX_DIRECT, DIRECT_AGE = 100, 7 * 86400
 MSG_SAVE_S = 20
 MAX_NODES = 300
 MAX_TX = 300
-ACTIVITY_HOURS = 48
+ACTIVITY_HOURS = 168          # 7 days of hourly counts (~10 KB)
+PASSIVE_S = 3                 # listen-only window before any byte is sent to a NEW device
+TRACK_MAX, TRACK_AGE = 24, 7 * 86400   # admin-only position history per node
+GENERIC_SERIALS = {"0001", "0000", "1234", "12345678", "123456789", "0123456789", "1234567890", "abcdef", "none"}
 HEARTBEAT_S = 60
 # Opening a CP210x/CH340 port can reset an ESP32 radio (DTR/RTS auto-reset
 # wiring), so the first configuration request may arrive while it is still
@@ -167,7 +170,22 @@ def _sysfs_usb(tty_name, sys_root="/sys"):
             return None
     return {"vid": rd("idVendor"), "pid": rd("idProduct"), "serial": rd("serial"),
             "manufacturer": rd("manufacturer"), "product": rd("product"),
-            "usbdev": f"{rd('busnum')}-{rd('devnum')}"}
+            "usbdev": f"{rd('busnum')}-{rd('devnum')}", "port": os.path.basename(dev)}
+
+
+def generic_serial(serial):
+    """USB serial numbers shared by many units (CP210x/CH34x defaults, none)."""
+    s = (serial or "").strip().lower()
+    return len(s) < 6 or s in GENERIC_SERIALS or len(set(s)) == 1
+
+
+def fingerprint(usb, serial):
+    """Identity of one physical radio for 'known radio' decisions. A generic
+    serial number is not unique, so it is tied to the physical USB port."""
+    base = f"{usb.get('vid')}:{usb.get('pid')}"
+    if generic_serial(serial):
+        return f"{base}:generic@{usb.get('port')}"
+    return f"{base}:{serial}"
 
 
 def hint_for(vid, pid):
@@ -192,6 +210,7 @@ def discover(by_id=BY_ID, sys_root="/sys", excluded=EXCLUDED_SERIALS):
             "reserved_reason": "ESP32-S3 hardware supervisor - never used for mesh" if reserved else None,
             "hint": None if reserved else hint_for(usb.get("vid"), usb.get("pid")),
             "probe_ok": not reserved and (usb.get("vid") or "") in PROBE_VENDORS,
+            "port": usb.get("port"), "fp": fingerprint(usb, serial),
             # changes on every re-plug (new USB device number), so a device that
             # failed identification is retried only after it is plugged in again
             "key": f"{name}@{usb.get('usbdev')}",
@@ -322,6 +341,9 @@ class Mesh:
                # Anonymous activity per hour: {hour_epoch: [packets, messages, distinct_nodes, ch_util, air_tx]}
                "activity": st.get("activity") if isinstance(st.get("activity"), dict) else {},
                "conn_log": st.get("conn_log") or [], "radios": st.get("radios") or {},
+               # Probe outcomes are in memory only; this is the persistent "known radio" list:
+               # {fingerprint: {"protocol", "dev_id", "first_seen", "last_seen"}}
+               "fingerprints": st.get("fingerprints") if isinstance(st.get("fingerprints"), dict) else {},
                "control_done": st.get("control_done")}
         for m in out["messages"] + out["direct"]:
             if "seq" not in m:
@@ -420,20 +442,59 @@ class Mesh:
                 return d
         return None
 
+    def known_protocol(self, dev):
+        """Protocol of a radio PirateBox identified before (by fingerprint).
+        Records from before fingerprints existed match by device name once."""
+        fps = self.state["fingerprints"]
+        rec = fps.get(dev.get("fp") or "")
+        if rec:
+            return rec.get("protocol")
+        old = (self.state.get("radios") or {}).get(dev["id"])
+        if old and not old.get("fp") and old.get("protocol") in proto.ADAPTERS and dev.get("fp"):
+            fps[dev["fp"]] = {"protocol": old["protocol"], "dev_id": dev["id"], "first_seen": old.get("last_seen"),
+                              "last_seen": old.get("last_seen"), "migrated": True}
+            old["fp"] = dev["fp"]
+            self.dirty = True
+            return old["protocol"]
+        return None
+
+    def remember(self, dev, protocol):
+        if not dev or not dev.get("fp") or protocol not in proto.ADAPTERS:
+            return
+        fps = self.state["fingerprints"]
+        rec = fps.setdefault(dev["fp"], {"protocol": protocol, "dev_id": dev.get("id"), "first_seen": int(self.now())})
+        rec.update(protocol=protocol, dev_id=dev.get("id"), last_seen=int(self.now()))
+        if len(fps) > 30:
+            for k in sorted(fps, key=lambda k: fps[k].get("last_seen") or 0)[:len(fps) - 30]:
+                del fps[k]
+        self.dirty = True
+
     def auto_candidate(self, sel):
+        """Automatic mode opens a device only when it is (a) a radio PirateBox
+        identified before, (b) approved once by the operator ('Identify'), or
+        (c) on a mesh-radio USB chip while 'identify new devices' is on.
+        Anything else is listed and left closed."""
         ignored = set(sel.get("ignored") or [])
+        approved = set(sel.get("approve") or [])
         now = self.now()
         cands = []
         for d in self.devices:
-            if d["reserved"] or d["id"] in ignored or not d.get("probe_ok"):
+            if d["reserved"] or d["id"] in ignored:
                 continue
             pr = self.probed.get(d["key"])
             if pr and (pr["state"] == "unidentified" or now < pr.get("retry_at", 0)):
                 continue
-            cands.append(d)
-        last = (self.state.get("radios") or {})
-        cands.sort(key=lambda d: (d["id"] not in last, d["id"]))
-        return cands[0] if cands else None
+            known = self.known_protocol(d)
+            ok = known or d.get("fp") in approved or (sel.get("auto_identify_new") and d.get("probe_ok"))
+            if not ok:
+                if not pr:
+                    self.probed[d["key"]] = {"state": "awaiting_approval", "at": int(now), "detail": (
+                        "new device - not opened. Choose 'Identify' to check it once (read-only)" if d.get("probe_ok") else
+                        "not a typical mesh-radio USB chip - not opened. Choose 'Identify' if it is a radio")}
+                continue
+            cands.append((0 if known else 1, d["id"], d))
+        cands.sort(key=lambda c: c[:2])
+        return cands[0][2] if cands else None
 
     def set_conn(self, state, detail=None, device=None):
         if state != self.conn["state"]:
@@ -464,7 +525,7 @@ class Mesh:
         self.set_conn(state, detail)
 
     def _devinfo(self, dev, how):
-        return {k: dev.get(k) for k in ("id", "vid", "pid", "product", "simulated", "key")} | {"how": how}
+        return {k: dev.get(k) for k in ("id", "vid", "pid", "product", "simulated", "key", "fp")} | {"how": how}
 
     def _adopt(self, protocol, adapter, transport, dev, how):
         self.transport, self.adapter = transport, adapter
@@ -518,13 +579,30 @@ class Mesh:
             self.probed[dev["key"]] = {"state": "busy", "detail": self._open_error(e), "at": int(now),
                                        "retry_at": now + BUSY_RETRY_S}
             return
-        known = (self.state.get("radios") or {}).get(dev["id"], {}).get("protocol")
-        order = ["meshcore", "meshtastic"] if known == "meshcore" else ["meshtastic", "meshcore"]
+        known = self.known_protocol(dev)
+        # A known radio gets only its own protocol's request. A new device is
+        # first only LISTENED to; what it says decides which (if any) request
+        # it receives - see passive_verdict().
+        order = [known] if known else ["passive", "meshtastic", "meshcore"]
         mt, mc = proto.Meshtastic(self.now), proto.MeshCore(self.now)
         self.probe = {"dev": dev, "how": how, "t": t, "t0": now, "order": order, "stage": 0, "stage_t0": now,
                       "sent": 0, "raw": bytearray(), "mt": mt, "mc": mc, "mt_frames": mt.handshake(),
                       "events": []}
         self.set_conn("identifying", f"checking {dev.get('product') or dev['id']} (read-only)", self._devinfo(dev, how))
+
+    @staticmethod
+    def passive_verdict(raw):
+        """What a new device printed by itself, before PirateBox sent anything.
+        Returns (protocol order to continue with, or None to stop, reason)."""
+        low = bytes(raw).lower()
+        if b"\x94\xc3" in raw or any(m in raw for m in (b"DEBUG |", b"INFO  |", b"WARN  |", b"ERROR |")):
+            return ["meshtastic"], "Meshtastic output heard"
+        if b"meshcore" in low:
+            return None, ("MeshCore firmware without the USB companion interface (e.g. repeater, room server, or a "
+                          "Bluetooth-only companion). PirateBox needs MeshCore's 'Companion radio (USB serial)' firmware")
+        if any(m in raw for m in (b"$GP", b"$GN", b"$GL", b"$GA", b"$BD")) or b"\xb5\x62" in raw:
+            return None, "GPS receiver output (NMEA/UBX) - not a mesh radio"
+        return ["meshtastic", "meshcore"], "silent" if not raw else "unrecognised output"
 
     def _probe_frames(self, name):
         p = self.probe
@@ -534,8 +612,8 @@ class Mesh:
         p = self.probe
         now = self.now()
         name = p["order"][p["stage"]]
-        sends = PROBE_MT_SENDS if name == "meshtastic" else PROBE_MC_SENDS
-        length = PROBE_MT_S if name == "meshtastic" else PROBE_MC_S
+        sends = () if name == "passive" else (PROBE_MT_SENDS if name == "meshtastic" else PROBE_MC_SENDS)
+        length = PASSIVE_S if name == "passive" else (PROBE_MT_S if name == "meshtastic" else PROBE_MC_S)
         try:
             if p["sent"] < len(sends) and now - p["stage_t0"] >= sends[p["sent"]]:
                 for f in self._probe_frames(name):
@@ -546,6 +624,8 @@ class Mesh:
                 if not chunk:
                     break
                 p["raw"] = (p["raw"] + chunk)[-4096:]
+                if name == "passive":
+                    continue
                 if name == "meshtastic":
                     evs = p["mt"].feed(chunk)
                     p["events"].extend(evs)
@@ -564,6 +644,12 @@ class Mesh:
             self.set_conn("no_radio", "device went away during identification")
             return
         if now - p["stage_t0"] >= length:
+            if name == "passive":
+                nxt, why = self.passive_verdict(p["raw"])
+                p["passive"] = why
+                if nxt is None:
+                    return self._probe_fail(why, final=True)
+                p["order"] = ["passive"] + nxt
             p["stage"] += 1
             p["stage_t0"], p["sent"] = now, 0
             if p["stage"] >= len(p["order"]):
@@ -574,6 +660,7 @@ class Mesh:
         self.probe = None
         adapter = p["mt"] if protocol == "meshtastic" else p["mc"]
         self._adopt(protocol, adapter, p["t"], p["dev"], p["how"])
+        self.remember(p["dev"], protocol)
         self.probed[p["dev"]["key"]] = {"state": "identified", "protocol": protocol, "at": int(self.now()),
                                         "detail": f"{protocol} after {int(self.now() - p['t0'])} s"}
         self.log(f"identified {p['dev']['id']} as {protocol}")
@@ -583,13 +670,15 @@ class Mesh:
         for ev in p["events"]:
             self.handle(ev)
 
-    def _probe_fail(self):
+    def _probe_fail(self, why=None, final=False):
         p = self.probe
         self.probe = None
         p["t"].close()
         raw = bytes(p["raw"])
         low = raw.lower()
-        if not raw:
+        if why:
+            pass
+        elif not raw:
             why = "no reply at all - not a radio, a charge-only cable, or firmware with the USB console switched off"
         elif b"meshcore" in low:
             why = ("MeshCore firmware without the USB companion interface (e.g. repeater, room server, or a "
@@ -602,7 +691,7 @@ class Mesh:
         prev = self.probed.get(p["dev"]["key"]) or {}
         attempts = prev.get("attempts", 0) + 1
         rec = {"state": "unidentified", "detail": why, "at": int(self.now()), "attempts": attempts}
-        if attempts < PROBE_ATTEMPTS:
+        if attempts < PROBE_ATTEMPTS and not final:
             rec.update(state="retry", retry_at=self.now() + PROBE_RETRY_S)
         self.probed[p["dev"]["key"]] = rec
         self.log(f"could not identify {p['dev']['id']} (attempt {attempts}): {why}")
@@ -639,8 +728,11 @@ class Mesh:
                 radios = self.state["radios"]
                 dev = (self.conn.get("device") or {}).get("id")
                 if dev:
+                    cd = self.conn.get("device") or {}
                     radios[dev] = {"protocol": self.identity.get("protocol"), "node_id": ev["node_id"],
-                                   "last_seen": int(self.now())}
+                                   "last_seen": int(self.now()), "fp": cd.get("fp")}
+                    if cd.get("how") == "manual" and self.identity.get("protocol"):
+                        self.remember(cd, self.identity.get("protocol"))
                     if len(radios) > 20:
                         for k in sorted(radios, key=lambda k: radios[k].get("last_seen", 0))[:len(radios) - 20]:
                             del radios[k]
@@ -683,7 +775,7 @@ class Mesh:
             ev = _battery_flag(dict(ev))
             via = ev.pop("via", None)
             pkt = ev.pop("pkt", None)
-            ev.pop("route", None)
+            route = ev.pop("route", None)
             nodes = self.state["nodes"]
             n = nodes.get(ev["node_id"], {})
             n.update({k: v for k, v in ev.items() if k != "type" and v is not None})
@@ -696,8 +788,12 @@ class Mesh:
                     n["live_hops"] = ev["hops"]
                 if ev.get("snr") is not None:
                     n["live_snr"] = ev["snr"]
+                if ev.get("rssi") is not None:
+                    n["live_rssi"] = ev["rssi"]
+                n["live_route"] = route
                 if pkt == "position" and ev.get("position"):
                     n["pos_at"] = int(self.now())
+                    self._track(n, ev["position"])
                 n.pop("pkt", None)
                 self.note_activity(ev["node_id"])
             nodes[ev["node_id"]] = n
@@ -877,7 +973,14 @@ class Mesh:
         caps = dict(self.adapter.CAPABILITIES) if self.adapter else {}
         chans = self.channel_view()
         now = int(self.now())
+        sel = self.selection()
+        cdev = self.conn.get("device") or {}
+        # Internal = the operator's dedicated radio built into PirateBox
+        # (selection.json "internal": [fingerprints]); everything else is an
+        # external plug-and-play radio whose identity PirateBox never changes.
+        placement = ("internal" if cdev.get("fp") and cdev["fp"] in (sel.get("internal") or []) else "external") if cdev else None
         base = {"schema": 2, "version": VERSION, "updated_at": now,
+                "link": {"mode": sel["mode"], "placement": placement, "how": cdev.get("how")},
                 "connection": {k: self.conn[k] for k in ("state", "since", "detail")},
                 "protocol": self.identity.get("protocol"), "capabilities": caps,
                 "web_tx_enabled": pol["web_tx_enabled"], "policy": {k: pol[k] for k in (
@@ -888,15 +991,16 @@ class Mesh:
                 "limits": pol["limits"]}
         nodes = sorted(self.state["nodes"].values(), key=lambda n: -max(n.get("last_heard") or 0, n.get("heard_live") or 0))
         summary = self.activity_summary()
-        sel = self.selection()
         pr = self.probe
         private = base | {
             "activity": summary,
             "identity": self.identity, "device": self.conn.get("device"), "radio": self.radio,
             "channels": chans, "nodes": nodes[:MAX_NODES], "messages": self.state["messages"][-300:],
             "direct": self.state["direct"][-100:], "tx": self.state["tx"], "stats": self.state["stats"],
-            "devices": [d | {"probe": self.probed.get(d["key"])} for d in self.devices],
+            "devices": [d | {"probe": self.probed.get(d["key"]), "known": self.known_protocol(d)} for d in self.devices],
             "discovery": {"mode": sel["mode"], "ignored": sel.get("ignored") or [],
+                          "approve": sel.get("approve") or [], "auto_identify_new": bool(sel.get("auto_identify_new")),
+                          "internal": sel.get("internal") or [], "fingerprints": self.state["fingerprints"],
                           "probing": ({"device": pr["dev"]["id"], "stage": pr["order"][pr["stage"]],
                                        "elapsed": int(now - pr["t0"])} if pr else None),
                           "radios": self.state.get("radios") or {}},
@@ -915,8 +1019,10 @@ class Mesh:
                 pos = policy_mod.public_position(n.get("position"), pol["position_precision"]) if pol["show_positions"] else None
                 pub_nodes.append({"name": n.get("name"), "short": n.get("short"), "last_heard": n["heard_live"],
                                   "snr": n.get("live_snr", n.get("snr")), "hops": n.get("live_hops", n.get("hops")),
-                                  "kind": n.get("kind"), "hw_model": n.get("hw_model"), "role": n.get("role")}
+                                  "kind": n.get("kind"), "hw_model": n.get("hw_model"), "role": n.get("role"),
+                                  "rssi": n.get("live_rssi"), "route": n.get("live_route")}
                                  | ({"battery": n.get("battery")} if isinstance(n.get("battery"), int) else {})
+                                 | ({"voltage": round(n["voltage"], 2)} if isinstance(n.get("voltage"), float) and n["voltage"] > 0 else {})
                                  | ({"ext_power": True} if n.get("ext_power") else {})
                                  | ({"node_id": n.get("node_id")} if pol["show_node_ids_public"] else {})
                                  | ({"position": pos, "pos_at": n.get("pos_at")} if pol["show_positions"] else {}))
@@ -927,6 +1033,8 @@ class Mesh:
                                   ("battery" if isinstance(self.radio.get("battery"), int) else None))
             if isinstance(self.radio.get("battery"), int) and not self.radio.get("ext_power"):
                 radio_pub["battery"] = self.radio["battery"]
+            if isinstance(self.radio.get("voltage"), float) and self.radio["voltage"] > 0:
+                radio_pub["voltage"] = round(self.radio["voltage"], 2)
         pub_idx = {c["index"] for c in chans if (c["standard"] and pol["auto_public_standard"])
                    or c["ckey"] in pol["public_channel_keys"]}
         pub_msgs = []
@@ -945,9 +1053,8 @@ class Mesh:
                           "standard": c["standard"]}
                          for c in chans if c["index"] in pub_idx or pol["show_channel_names_public"]],
             "nodes": pub_nodes,
-            "activity": ({k: v for k, v in summary.items() if k != "history"} if pol["show_stats_public"] else {})
-                        | ({"history": summary["history"]} if pol["show_history_public"] else {}),
-            "radio_settings": ({"region": self.identity.get("region"), "modem": self.identity.get("modem")}
+            "activity": self._public_activity(summary, pub_msgs, pol),
+            "radio_settings": ({k: self.identity[k] for k in ("region", "modem", "firmware", "model") if self.identity.get(k)}
                                if pol["show_radio_settings_public"] else {}),
             "messages": pub_msgs[-300:],
             "radio": radio_pub,
@@ -957,14 +1064,57 @@ class Mesh:
         }
         return public, private
 
+    def _public_activity(self, summary, pub_msgs, pol):
+        """Visitors get packet/node counts, but message counts only for
+        messages they can read: private-channel and DM activity never shows
+        up as a number or a bump in a chart."""
+        out = {}
+        if pol["show_stats_public"]:
+            out = {k: v for k, v in summary.items() if k not in ("history", "messages_24h")}
+            now = int(self.now())
+            out["public_messages_24h"] = sum(1 for m in pub_msgs if (m.get("rx_time") or 0) >= now - 86400)
+        if pol["show_history_public"]:
+            per = {}
+            for m in pub_msgs:
+                t = m.get("rx_time") or 0
+                per[t - t % 3600] = per.get(t - t % 3600, 0) + 1
+            out["history"] = [[r[0], r[1], (per.get(r[0], 0) if r[1] is not None else None), *r[3:]] for r in summary["history"]]
+        return out
+
+    def _track(self, n, pos):
+        """Admin-only position history: a point when the node moved >~100 m or
+        30 min passed. Exact coordinates; never part of public.json."""
+        if not isinstance(pos.get("lat"), (int, float)) or not isinstance(pos.get("lon"), (int, float)):
+            return
+        now = int(self.now())
+        tr = [x for x in (n.get("track") or []) if now - x[0] < TRACK_AGE]
+        if tr:
+            t0, la, lo = tr[-1]
+            if abs(la - pos["lat"]) < 0.001 and abs(lo - pos["lon"]) < 0.0013 and now - t0 < 1800:
+                n["track"] = tr
+                return
+        n["track"] = (tr + [[now, round(pos["lat"], 6), round(pos["lon"], 6)]])[-TRACK_MAX:]
+
     # -- anonymous activity (counts only)
     def _hour_row(self):
         now = int(self.now())
         hour = str(now - now % 3600)
-        row = self.state["activity"].setdefault(hour, [0, 0, 0, None, None])
-        while len(row) < 5:
+        # [packets, messages (all channels - admin only), distinct nodes, ch_util,
+        #  air_tx, minutes connected (None = row from before coverage was kept)]
+        row = self.state["activity"].setdefault(hour, [0, 0, 0, None, None, 0])
+        while len(row) < 6:
             row.append(None)
         return row
+
+    def note_coverage(self):
+        """Count minutes with a connected radio, so 'no packets' (listening,
+        quiet mesh) is distinguishable from 'not collecting' (no row/0 min)."""
+        minute = int(self.now()) // 60
+        if minute != getattr(self, "_cov_minute", None):
+            self._cov_minute = minute
+            row = self._hour_row()
+            row[5] = min(60, (row[5] or 0) + 1)
+            self.dirty = True
 
     def note_activity(self, node_id, message=False):
         now = int(self.now())
@@ -1005,8 +1155,10 @@ class Mesh:
             "messages_24h": sum(v[1] for v in last(86400)),
             "last_packet_at": self.state["stats"].get("last_packet_at"),
             "connected_since": self.conn["since"] if self.conn["state"] == "connected" else None,
-            "history": [[h, *((act.get(str(h)) or [0, 0, 0, None, None]) + [None, None])[:5]]
-                        for h in range(hour0 - 23 * 3600, hour0 + 1, 3600)],
+            # 7 days; an hour with no row was not collected at all (radio not
+            # connected / PirateBox off): all values None, never a fake zero.
+            "history": [[h, *(list(act[str(h)]) + [None] * 6)[:6]] if str(h) in act else [h, None, None, None, None, None, 0]
+                        for h in range(hour0 - (ACTIVITY_HOURS - 1) * 3600, hour0 + 1, 3600)],
         }
 
     def display_name(self, node_id):
@@ -1030,7 +1182,7 @@ class Mesh:
             self.last_discover = now
         self.process_control()
         sel = self.selection()
-        self.mode = sel["mode"]
+        self.mode, self.sel = sel["mode"], sel
         present = {d["key"] for d in self.devices}
         if self.probe and (sel["mode"] == "off" or self.probe["dev"]["key"] not in present):
             self.probe["t"].close()
@@ -1074,6 +1226,8 @@ class Mesh:
                         self.set_conn("disconnected", reason)
                 elif now >= self.backoff_until:
                     self.connect(sel, dev)
+        if self.transport and self.conn["state"] == "connected":
+            self.note_coverage()
         if self.transport:
             try:
                 for _ in range(20):

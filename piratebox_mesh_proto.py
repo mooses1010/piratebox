@@ -50,11 +50,19 @@ import time
 # Bytes a probe must never contain (docs/MESH-DESIGN.md §13): '<' / '>' start
 # MeshCore frames, CR / LF would make a line-oriented console (MeshCore
 # repeater/room-server CLI, AT-command devices) execute what it has buffered.
-PROBE_UNSAFE = frozenset(b"<>\r\n")
+PROBE_UNSAFE = frozenset(b"<>\r\n\xc0")
+# Byte pairs that start a command in other common serial protocols:
+# u-blox UBX (B5 62), Hayes modem "AT", Arduino STK500 sync "0 ".
+PROBE_UNSAFE_SEQ = (b"\xb5\x62", b"AT", b"at", b"aT", b"At", b"0 ")
 
 
 def probe_safe(frames):
-    return all(not (set(f) & PROBE_UNSAFE) for f in frames)
+    """True when the Meshtastic identification bytes avoid every framing or
+    command start we know of in other serial firmware (MeshCore '<', line
+    consoles CR/LF, SLIP 0xC0 used by ESP ROM loaders, UBX, AT, STK500).
+    This lowers risk; it cannot prove that arbitrary firmware ignores them."""
+    joined = b"".join(frames)
+    return not (set(joined) & PROBE_UNSAFE) and not any(q in joined for q in PROBE_UNSAFE_SEQ)
 
 
 class ProtocolError(Exception):
@@ -239,11 +247,11 @@ class Meshtastic:
         CR/LF ever arrives) cannot interpret it as a command."""
         cid = nonce if nonce is not None else int(self.now()) & 0x7FFFFFFF
         frame = self._guard(pb_field(3, cid))
-        while nonce is None and not probe_safe([frame]):
+        wake = bytes([MT_START2]) * 32  # documented wake sequence; ignored by an awake radio
+        while nonce is None and not probe_safe([wake, frame]):
             cid = (cid * 1103515245 + 12345) & 0x7FFFFFFF
             frame = self._guard(pb_field(3, cid))
         self.config_id = cid
-        wake = bytes([MT_START2]) * 32  # documented wake sequence; ignored by an awake radio
         return [wake, frame]
 
     def heartbeat(self):

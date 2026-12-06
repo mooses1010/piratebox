@@ -21,6 +21,13 @@ $pol = piratebox_mesh_policy();
 $netOk = piratebox_mesh_operator_net_ok($pol);
 $result = null;
 $newCode = null;
+// Discovery settings that survive every rewrite of selection.json.
+$keepSel = static function (array $d): array {
+    $out = [];
+    foreach (['ignored', 'approve', 'internal'] as $k) $out[$k] = array_values(array_filter(is_array($d[$k] ?? null) ? $d[$k] : [], 'is_string'));
+    $out['auto_identify_new'] = !empty($d['auto_identify_new']);
+    return $out;
+};
 
 $savePolicy = static function (array $p): array {
     return piratebox_mesh_update('policy', static function (array &$d) use ($p) {
@@ -49,12 +56,37 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             case 'mode':
                 $mode = (string) ($_POST['mode'] ?? '');
                 if (!in_array($mode, ['auto', 'off'], true)) { $result = ['ok' => false, 'msg' => 'Unknown mode.']; break; }
-                $result = piratebox_mesh_update('selection', static function (array &$d) use ($mode) {
-                    $ign = is_array($d['ignored'] ?? null) ? $d['ignored'] : [];
-                    $d = ['mode' => $mode, 'ignored' => $ign, 'changed_at' => time()];
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($mode, $keepSel) {
+                    $d = ['mode' => $mode, 'changed_at' => time()] + $keepSel($d);
                     return ['write' => true, 'msg' => $mode === 'auto'
-                        ? 'Automatic: PirateBox identifies a plugged-in Meshtastic or MeshCore radio by itself (read-only) and connects to it.'
+                        ? 'Automatic: PirateBox reconnects radios it has identified before, and devices you approve with "Identify". Other devices stay closed.'
                         : 'Mesh radio off: PirateBox has closed any radio connection and opens nothing.'];
+                });
+                break;
+            case 'identify': case 'internal': case 'external':
+                $fp = (string) ($_POST['fp'] ?? '');
+                if ($fp === '' || strlen($fp) > 120) { $result = ['ok' => false, 'msg' => 'Unknown device.']; break; }
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($fp, $action, $keepSel) {
+                    $d = array_merge($d, $keepSel($d));
+                    if ($action === 'identify') {
+                        $d['approve'] = array_slice(array_values(array_unique(array_merge($d['approve'], [$fp]))), -20);
+                        if (($d['mode'] ?? 'auto') === 'off') $d['mode'] = 'auto';
+                        return ['write' => true, 'msg' => 'PirateBox will check that device once (it listens first, then sends one read-only identification request) and connect if it is a supported radio. Nothing on the radio is changed.'];
+                    }
+                    $d['internal'] = $action === 'internal' ? array_slice(array_values(array_unique(array_merge($d['internal'], [$fp]))), -10) : array_values(array_diff($d['internal'], [$fp]));
+                    return ['write' => true, 'msg' => $action === 'internal'
+                        ? 'Marked as PirateBox\'s own internal radio. This is only a label: PirateBox does not rename or reconfigure it - give it its name (e.g. PirateBox / PBOX) with the radio\'s own app.'
+                        : 'Marked as an external (plugged-in) radio.'];
+                });
+                break;
+            case 'auto_new':
+                $on = ($_POST['on'] ?? '') === '1';
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($on, $keepSel) {
+                    $d = array_merge($d, $keepSel($d));
+                    $d['auto_identify_new'] = $on;
+                    return ['write' => true, 'msg' => $on
+                        ? 'New devices on typical mesh-radio USB chips will be identified without asking (listen first, then read-only requests). Opening a port can reset some boards.'
+                        : 'New devices stay closed until you choose "Identify". Radios identified before still reconnect automatically.'];
                 });
                 break;
             case 'ignore': case 'unignore':
@@ -89,11 +121,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     break;
                 }
                 $sel = ['mode' => 'manual', 'enabled' => true, 'protocol' => $proto, 'device' => str_starts_with($proto, 'mock-') ? null : $dev,
-                        'serial' => $found['serial'] ?? null, 'selected_at' => time(), 'ignored' => piratebox_mesh_read('selection')['ignored'] ?? []];
+                        'serial' => $found['serial'] ?? null, 'selected_at' => time()] + $keepSel(piratebox_mesh_read('selection'));
                 $result = piratebox_mesh_update('selection', static function (array &$d) use ($sel) { $d = $sel; return ['write' => true, 'msg' => 'Radio selected. The mesh service connects within a few seconds; it only reads the radio and never changes its settings.']; });
                 break;
             case 'deselect':
-                $result = piratebox_mesh_update('selection', static function (array &$d) { $d = ['mode' => 'off', 'enabled' => false, 'ignored' => $d['ignored'] ?? []]; return ['write' => true, 'msg' => 'Radio released (mode: off). PirateBox has closed its connection.']; });
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($keepSel) { $d = ['mode' => 'off', 'enabled' => false] + $keepSel($d); return ['write' => true, 'msg' => 'Radio released (mode: off). PirateBox has closed its connection.']; });
                 break;
             case 'save_policy':
                 $tx = array_map('intval', (array) ($_POST['tx'] ?? []));
@@ -178,6 +210,7 @@ $LIMIT_LABELS = [
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; Mesh Communications</p>
         <h1>Mesh Communications</h1>
         <?= piratebox_admin_channel_banner() ?>
+        <p class="sit-small"><a href="/mesh/">Visitor page</a> &middot; <a href="/admin/mesh-map.php">Private map (exact positions)</a> &middot; <a href="/admin/mesh-preview.php">Layout preview with sample data</a></p>
 
         <?php if ($result): ?><p class="<?= !empty($result['ok']) ? 'status-ok' : 'status-bad' ?>" role="status"><strong><?= $h($result['msg'] ?? '') ?></strong></p><?php endif; ?>
         <?php if ($newCode): ?><p class="mesh-code">Pass code: <strong><?= $h($newCode) ?></strong> <span class="muted sit-small">- the person enters it on <a href="/mesh/">/mesh/</a>. It works only from the device that redeems it.</span></p><?php endif; ?>
@@ -211,6 +244,10 @@ $LIMIT_LABELS = [
                         piratebox_mesh_battery_text($r) !== '' ? 'battery ' . piratebox_mesh_battery_text($r) : null, isset($r['voltage']) ? $r['voltage'] . ' V' : null,
                         isset($r['channel_util']) ? 'channel use ' . $r['channel_util'] . '%' : null, isset($r['air_util_tx']) ? 'own airtime ' . $r['air_util_tx'] . '%' : null,
                         isset($r['queue_free']) ? 'TX queue free ' . $r['queue_free'] : null]))) ?></dd><?php endif; ?>
+                    <?php $cfp = $st['device']['fp'] ?? null; $isInt = $cfp && in_array($cfp, $sel['internal'] ?? [], true); ?>
+                    <dt>Placement</dt><dd><?= $isInt ? 'PirateBox\'s own internal radio' : 'External radio (plugged in)' ?>
+                        <?= $cfp ? $form($isInt ? 'external' : 'internal', '<input type="hidden" name="fp" value="' . $h($cfp) . '"><button type="submit" class="sit-small">' . ($isInt ? 'Mark as external' : 'Mark as PirateBox\'s internal radio') . '</button>') : '' ?>
+                        <br><span class="muted sit-small">A label only. PirateBox never renames a radio: an internal radio is named (e.g. PirateBox / PBOX) with its own app; a plugged-in radio keeps its own identity.</span></dd>
                     <dt>Supports</dt><dd><?= $h(implode(', ', array_keys(array_filter($caps, static fn($v) => $v === true)))) ?>; max <?= (int) ($caps['max_text_bytes'] ?? 0) ?> bytes</dd>
                 </dl>
             <?php endif; ?>
@@ -220,7 +257,10 @@ $LIMIT_LABELS = [
                     <?php if (!empty($disc['probing'])): ?><span class="muted"> &middot; identifying <?= $h($disc['probing']['device']) ?> (<?= $h($disc['probing']['stage']) ?> check, <?= (int) $disc['probing']['elapsed'] ?> s)</span><?php endif; ?></p>
                 <?= $mode !== 'auto' ? $form('mode', '<input type="hidden" name="mode" value="auto"><button type="submit">Use automatic mode</button>') : '' ?>
                 <?= $mode !== 'off' ? $form('mode', '<input type="hidden" name="mode" value="off"><button type="submit">Turn mesh radio off</button>') : '' ?>
-                <p class="muted sit-small"><strong>Automatic</strong> (default): a radio plugged into USB is identified with two read-only questions - the Meshtastic "send me your configuration" request, then MeshCore's device query - and connected to whichever answers. Only USB chips used on mesh radios are tried (Espressif, nRF52/Adafruit, Silicon Labs CP210x, WCH CH34x, RP2040, Seeed); the probes contain no line endings, so a text console never runs them. A device that answers neither is left alone until it is unplugged and plugged in again. Nothing is ever flashed, reset or reconfigured.</p>
+                <p class="muted sit-small"><strong>Automatic</strong> (default) reconnects, without asking, a radio PirateBox has identified before (recognised by its USB chip, serial number and - for generic serial numbers - its USB port), and asks it only its own protocol's read-only question. A <strong>new</strong> device is listed but not opened until you choose <strong>Identify</strong>: PirateBox then listens for 3 seconds without sending anything, and only if the device looks like a radio (or stays silent) sends one read-only identification request - Meshtastic's "send me your configuration", then MeshCore's device query. Devices that print MeshCore console text or GPS sentences are never written to. Opening a USB serial port can reset some boards (that is how Arduino-style boards work); that is why unknown devices are not opened automatically. Nothing is ever flashed, renamed or reconfigured. This is careful, not a guarantee for arbitrary USB serial hardware.</p>
+                <p class="sit-small"><?= !empty($disc['auto_identify_new'])
+                    ? 'New devices on mesh-radio USB chips: <strong>identified automatically</strong>. ' . $form('auto_new', '<input type="hidden" name="on" value="0"><button type="submit" class="sit-small">Ask me first instead</button>')
+                    : 'New devices: <strong>wait for you to choose Identify</strong>. ' . $form('auto_new', '<input type="hidden" name="on" value="1"><button type="submit" class="sit-small">Identify new mesh-radio USB devices automatically</button>') ?></p>
 
                 <h3>USB devices</h3>
                 <p class="muted sit-small">Listed without opening them. The hardware supervisor's port is reserved and can never be chosen. Pick a device below to connect to it manually (for a radio on an unusual USB chip, choose "Identify automatically").</p>
@@ -239,8 +279,9 @@ $LIMIT_LABELS = [
                                     if (!empty($d['reserved'])) echo 'never opened';
                                     elseif ($curDev === $d['id'] && in_array($st['connection']['state'] ?? '', ['connected', 'connecting'], true)) echo '<span class="status-ok">connected</span> (' . $h($st['protocol'] ?? '') . ')';
                                     elseif ($isIgn) echo 'ignored by you';
-                                    elseif (empty($d['probe_ok'])) echo 'not tried (not a radio USB chip) - choose manually';
-                                    elseif ($pr) echo $h(['identified' => 'identified as ' . ($pr['protocol'] ?? '?'), 'unidentified' => 'not identified', 'retry' => 'not identified yet - one more try', 'busy' => 'in use by another program'][$pr['state']] ?? $pr['state']) . (!empty($pr['detail']) && $pr['state'] !== 'identified' ? '<br><span class="muted">' . $h($pr['detail']) . '</span>' : '');
+                                    elseif (!empty($d['known'])) echo 'known radio (' . $h($d['known']) . ') - reconnects automatically';
+                                    elseif ($pr && $pr['state'] === 'awaiting_approval') echo 'new device - not opened' . (!empty($d['fp']) ? '<br><button type="submit" form="mesh-identify" name="fp" value="' . $h($d['fp']) . '" class="sit-small">Identify</button>' : '');
+                                    elseif ($pr) echo $h(['identified' => 'identified as ' . ($pr['protocol'] ?? '?'), 'unidentified' => 'not identified', 'retry' => 'not identified yet - one more try', 'busy' => 'in use by another program', 'awaiting_approval' => 'not opened'][$pr['state']] ?? $pr['state']) . (!empty($pr['detail']) && $pr['state'] !== 'identified' ? '<br><span class="muted">' . $h($pr['detail']) . '</span>' : '');
                                     else echo 'will be tried';
                                 ?></td>
                                 <td class="sit-small"><?= $h($d['reserved_reason'] ?? $d['hint'] ?? 'Unknown device') ?></td></tr>
@@ -255,6 +296,7 @@ $LIMIT_LABELS = [
                     </fieldset>
                     <button type="submit">Connect manually</button>
                 </form>
+                <form method="post" id="mesh-identify" hidden><input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="identify"></form>
                 <?php $nonRes = array_filter($st['devices'] ?? [], static fn($d) => empty($d['reserved'])); ?>
                 <?php if ($nonRes): ?><p class="sit-small">Automatic mode exceptions:
                     <?php foreach ($nonRes as $d): $isIgn = in_array($d['id'], $ignored, true); ?>

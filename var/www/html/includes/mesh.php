@@ -530,7 +530,8 @@ if (!function_exists('piratebox_mesh_feed')) {
             $o = ['name' => $str($n['name'] ?? null, 40), 'short' => $str($n['short'] ?? null, 8), 'last_heard' => $int($n['last_heard'] ?? null),
                   'snr' => $num($n['snr'] ?? null), 'hops' => $int($n['hops'] ?? null), 'kind' => $str($n['kind'] ?? null, 12),
                   'hw_model' => $str($n['hw_model'] ?? null, 30), 'role' => $str($n['role'] ?? null, 20),
-                  'battery' => $int($n['battery'] ?? null), 'ext_power' => !empty($n['ext_power'])];
+                  'battery' => $int($n['battery'] ?? null), 'ext_power' => !empty($n['ext_power']),
+                  'voltage' => $num($n['voltage'] ?? null, 2), 'rssi' => $int($n['rssi'] ?? null), 'route' => in_array($n['route'] ?? null, ['direct', 'relayed', 'mqtt'], true) ? $n['route'] : null];
             if (isset($n['node_id'])) $o['node_id'] = $str($n['node_id'], 16);
             if (array_key_exists('position', $n)) {
                 $p = is_array($n['position']) ? $n['position'] : null;
@@ -543,16 +544,20 @@ if (!function_exists('piratebox_mesh_feed')) {
         }
         $act = is_array($st['activity'] ?? null) ? $st['activity'] : [];
         $activity = [];
-        foreach (['known_nodes', 'heard_15m', 'heard_1h', 'heard_24h', 'heard_ever', 'packets_1h', 'packets_24h', 'messages_24h', 'last_packet_at', 'connected_since'] as $k) {
+        // messages_24h (all channels) is deliberately NOT passed: visitors only get
+        // counts of messages they can read (public_messages_24h).
+        foreach (['known_nodes', 'heard_15m', 'heard_1h', 'heard_24h', 'heard_ever', 'packets_1h', 'packets_24h', 'public_messages_24h', 'last_packet_at', 'connected_since'] as $k) {
             if (array_key_exists($k, $act)) $activity[$k] = $int($act[$k]);
         }
         if (isset($act['history']) && is_array($act['history'])) {
             $activity['history'] = [];
-            foreach (array_slice($act['history'], -24) as $row) {
+            // [hour, packets, public messages, distinct nodes, ch_util %, air_tx %, minutes listening].
+            // null counts = PirateBox was not collecting that hour (never shown as zero).
+            foreach (array_slice($act['history'], -168) as $row) {
                 if (!is_array($row) || count($row) < 4) continue;
                 $row = array_values($row);
-                $activity['history'][] = [(int) $row[0], (int) ($row[1] ?? 0), (int) ($row[2] ?? 0), (int) ($row[3] ?? 0),
-                                          $num($row[4] ?? null), $num($row[5] ?? null, 2)];
+                $activity['history'][] = [(int) $row[0], $int($row[1] ?? null), $int($row[2] ?? null), $int($row[3] ?? null),
+                                          $num($row[4] ?? null), $num($row[5] ?? null, 2), $int($row[6] ?? null)];
             }
         }
         $r = is_array($st['radio'] ?? null) ? $st['radio'] : [];
@@ -565,10 +570,14 @@ if (!function_exists('piratebox_mesh_feed')) {
             'since' => $int($conn['since'] ?? null), 'protocol' => in_array($st['protocol'] ?? null, ['meshtastic', 'meshcore'], true) ? $st['protocol'] : null,
             'web_tx_enabled' => !empty($st['web_tx_enabled']),
             'identity' => array_filter(['name' => $str($id['name'] ?? null, 40), 'short' => $str($id['short'] ?? null, 8)]),
-            'radio_settings' => array_filter(['region' => $str($rs['region'] ?? null, 20), 'modem' => $str($rs['modem'] ?? null, 40)]),
+            'radio_settings' => array_filter(['region' => $str($rs['region'] ?? null, 20), 'modem' => $str($rs['modem'] ?? null, 40),
+                                              'firmware' => $str($rs['firmware'] ?? null, 32), 'model' => $str($rs['model'] ?? null, 40)]),
+            'link' => ['mode' => in_array($st['link']['mode'] ?? null, ['auto', 'manual', 'off'], true) ? $st['link']['mode'] : null,
+                       'placement' => in_array($st['link']['placement'] ?? null, ['internal', 'external'], true) ? $st['link']['placement'] : null],
             'radio' => array_filter(['channel_util' => $num($r['channel_util'] ?? null), 'air_util_tx' => $num($r['air_util_tx'] ?? null, 2),
                                      'power' => in_array($r['power'] ?? null, ['external', 'battery'], true) ? $r['power'] : null,
-                                     'battery' => $int($r['battery'] ?? null)], static fn($v) => $v !== null),
+                                     'battery' => $int($r['battery'] ?? null), 'voltage' => $num($r['voltage'] ?? null, 2)], static fn($v) => $v !== null),
+            'tx_channels' => !empty($st['web_tx_enabled']) ? array_values(array_filter(array_map($int, is_array($pol['tx_channels'] ?? null) ? $pol['tx_channels'] : []), static fn($v) => $v !== null)) : [],
             'capabilities' => $caps, 'channels' => $channels, 'messages' => array_slice($messages, -300),
             'nodes' => $nodes, 'activity' => $activity,
             'visibility' => [
