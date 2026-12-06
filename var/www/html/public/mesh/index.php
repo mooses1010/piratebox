@@ -7,7 +7,10 @@ declare(strict_types=1);
 // optionally node names/signal) and can, if the operator allows it, submit
 // a message for review - which never transmits by itself. A guest/trusted
 // pass from the operator unlocks sending, within server-enforced limits.
-// Direct messages, private channels, keys and positions never appear here.
+// Direct messages, private channel messages and keys never appear here.
+// Anonymous activity counts are shown by default; node names, IDs, rounded
+// positions, channel names and radio settings only if the operator enables
+// them (admin Mesh page, "Visibility"; docs/MESH-DESIGN.md).
 
 require_once __DIR__ . '/../../includes/config.php';
 require_once __DIR__ . '/../../includes/mode.php';
@@ -40,7 +43,8 @@ $pol = piratebox_mesh_policy();
 $who = piratebox_mesh_principal();
 $conn = piratebox_mesh_conn_label($st);
 $caps = $st['capabilities'] ?? [];
-$channels = $st['channels'] ?? [];
+// Readable (public) channels only; name-only channels are listed separately below.
+$channels = array_values(array_filter($st['channels'] ?? [], static fn($c) => ($c['readable'] ?? true) !== false));
 $chanName = [];
 foreach ($channels as $c) $chanName[(int) $c['index']] = $c['name'];
 $txChannels = $pol['tx_channels'];
@@ -158,16 +162,42 @@ $maxBytes = min($pol['limits']['max_text_bytes'], (int) (($caps['max_text_bytes'
             <?php endif; ?>
         </section>
 
+        <?php $act = is_array($st['activity'] ?? null) ? $st['activity'] : []; ?>
+        <?php if (isset($act['heard_24h'])): ?>
+            <section class="sit-card mesh-card" aria-labelledby="mesh-act-h">
+                <div class="sit-card-head"><h2 id="mesh-act-h">Mesh activity</h2><span class="muted sit-small">counts only - what PirateBox itself heard</span></div>
+                <dl class="sit-facts">
+                    <dt>Nodes heard</dt><dd><?= (int) ($act['heard_15m'] ?? 0) ?> in the last 15 min &middot; <?= (int) ($act['heard_1h'] ?? 0) ?> in the last hour &middot; <?= (int) $act['heard_24h'] ?> in 24 h</dd>
+                    <dt>Packets heard</dt><dd><?= (int) ($act['packets_1h'] ?? 0) ?> in the last hour &middot; <?= (int) ($act['packets_24h'] ?? 0) ?> in 24 h</dd>
+                    <dt>Last packet</dt><dd><?= $h(piratebox_mesh_ago(isset($act['last_packet_at']) ? (int) $act['last_packet_at'] : null, $now)) ?></dd>
+                    <?php if (isset($act['known_nodes'])): ?><dt>Radio's stored list</dt><dd><?= (int) $act['known_nodes'] ?> nodes <span class="muted sit-small">(everything the radio has ever heard - not who is active or reachable now)</span></dd><?php endif; ?>
+                    <?php if (!empty($st['radio']['air_util_tx'])): ?><dt>This radio's airtime</dt><dd><?= $h($st['radio']['air_util_tx']) ?>% <span class="muted sit-small">(its own firmware's transmissions)</span></dd><?php endif; ?>
+                    <?php if (!empty($st['radio']['power'])): ?><dt>Radio power</dt><dd><?= $st['radio']['power'] === 'external' ? 'External power' : 'Its own battery' . (isset($st['radio']['battery']) ? ' (' . (int) $st['radio']['battery'] . '%)' : '') ?></dd><?php endif; ?>
+                    <?php $rs = is_array($st['radio_settings'] ?? null) ? array_filter($st['radio_settings']) : []; ?>
+                    <?php if ($rs): ?><dt>Radio settings</dt><dd><?= $h(implode(' · ', $rs)) ?></dd><?php endif; ?>
+                </dl>
+                <?php if (!empty($act['history'])): $mx = max(1, ...array_map(static fn($r) => (int) ($r[1] ?? 0), $act['history'])); ?>
+                    <div class="mesh-hist" role="img" aria-label="Packets heard per hour over the last 24 hours, peak <?= (int) $mx ?>">
+                        <?php foreach ($act['history'] as $r): ?><span style="height:<?= max(((int) $r[1]) ? 4 : 1, (int) round(((int) $r[1]) / $mx * 100)) ?>%" title="<?= (int) $r[1] ?> packets, <?= (int) ($r[3] ?? 0) ?> nodes"></span><?php endforeach; ?>
+                    </div>
+                    <p class="muted sit-small">Packets heard per hour, last 24 hours (peak <?= (int) $mx ?>).</p>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
+
         <?php if (!empty($st['nodes'])): ?>
             <section class="sit-card mesh-card" aria-labelledby="mesh-nodes-h">
-                <div class="sit-card-head"><h2 id="mesh-nodes-h">Nodes heard</h2><span class="muted sit-small"><?= count($st['nodes']) ?> known</span></div>
+                <div class="sit-card-head"><h2 id="mesh-nodes-h">Nodes heard</h2><span class="muted sit-small"><?= count($st['nodes']) ?> heard by PirateBox in the last 24 h</span></div>
                 <div class="table-wrapper"><table class="sit-table">
-                    <thead><tr><th>Name</th><th>Last heard</th><?php if (!empty($caps['snr'])): ?><th>SNR</th><?php endif; ?><?php if (!empty($caps['hops'])): ?><th>Hops</th><?php endif; ?></tr></thead>
+                    <?php $showId = !empty($st['nodes'][0]['node_id']); $showPos = array_key_exists('position', $st['nodes'][0]); ?>
+                    <thead><tr><th>Name</th><?php if ($showId): ?><th>ID</th><?php endif; ?><th>Last heard</th><?php if (!empty($caps['snr'])): ?><th>SNR</th><?php endif; ?><?php if (!empty($caps['hops'])): ?><th>Hops</th><?php endif; ?><?php if ($showPos): ?><th>Position</th><?php endif; ?></tr></thead>
                     <tbody><?php foreach (array_slice($st['nodes'], 0, 50) as $n): ?>
                         <tr><td><?= $h($n['name'] ?? $n['short'] ?? '?') ?><?= !empty($n['kind']) && $n['kind'] !== 'node' && $n['kind'] !== 'chat' ? ' <span class="muted sit-small">(' . $h($n['kind']) . ')</span>' : '' ?></td>
+                            <?php if ($showId): ?><td class="sit-small"><?= $h($n['node_id'] ?? '') ?></td><?php endif; ?>
                             <td><?= $h(piratebox_mesh_ago(isset($n['last_heard']) ? (int) $n['last_heard'] : null, $now)) ?></td>
                             <?php if (!empty($caps['snr'])): ?><td><?= isset($n['snr']) ? $h($n['snr']) . ' dB' : '&ndash;' ?></td><?php endif; ?>
-                            <?php if (!empty($caps['hops'])): ?><td><?= isset($n['hops']) ? (int) $n['hops'] : '&ndash;' ?></td><?php endif; ?></tr>
+                            <?php if (!empty($caps['hops'])): ?><td><?= isset($n['hops']) ? (int) $n['hops'] : '&ndash;' ?></td><?php endif; ?>
+                            <?php if ($showPos): ?><td class="sit-small"><?= !empty($n['position']) ? $h($n['position']['lat'] . ', ' . $n['position']['lon']) . ' <span class="muted">(' . $h(['area' => '~10 km', 'approx' => '~1 km', 'exact' => 'exact'][$n['position']['precision'] ?? 'area'] ?? '') . ')</span>' : '&ndash;' ?></td><?php endif; ?></tr>
                     <?php endforeach; ?></tbody>
                 </table></div>
             </section>
@@ -177,6 +207,8 @@ $maxBytes = min($pol['limits']['max_text_bytes'], (int) (($caps['max_text_bytes'
             <div class="sit-card-head"><h2 id="mesh-about-h">About this radio link</h2></div>
             <dl class="sit-facts">
                 <dt>Website sending</dt><dd><?= $pol['web_tx_enabled'] ? 'On, within limits set by the operator' : 'Off' ?></dd>
+                <?php $named = array_filter($st['channels'] ?? [], static fn($c) => empty($c['readable'])); ?>
+                <?php if ($named): ?><dt>Other channels</dt><dd><?= $h(implode(', ', array_map(static fn($c) => $c['name'] ?? ('#' . (int) $c['index']), $named))) ?> <span class="muted sit-small">(names only - their messages are private)</span></dd><?php endif; ?>
                 <?php if (!empty($st['radio']['channel_util'])): ?><dt>Channel use</dt><dd><?= $h($st['radio']['channel_util']) ?>% (as reported by the radio)</dd><?php endif; ?>
                 <dt>Capabilities</dt><dd><?= $caps ? $h(implode(', ', array_keys(array_filter($caps, static fn($v) => $v === true)))) : 'unknown until a radio is connected' ?></dd>
             </dl>

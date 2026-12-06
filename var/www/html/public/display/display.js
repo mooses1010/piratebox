@@ -1011,32 +1011,58 @@
                     el('p', 'ld-note', 'Live Display only listens. It never transmits, and never shows direct messages, private channels or keys.'))));
             return s;
         }
+        var a = m.activity || {}, nowS = now();
         var head = el('div', 'ld-mesh-head');
-        add(head, stat('Protocol', m.protocol ? m.protocol.replace(/^mesh/, 'Mesh') : '—', m.since ? 'connected ' + ago(m.since) : null),
-            stat('Radio', (m.identity && (m.identity.name || m.identity.short)) || 'Name hidden', null),
-            stat('Public channels', m.channels.length ? m.channels.map(function (c) { return c.name || ('#' + c.index); }).join(', ') : 'none yet', null),
-            m.channel_util !== null ? add(stat('Channel use', m.channel_util + '%', 'airtime on the mesh'), bar(m.channel_util / 100, m.channel_util > 25 ? 'ld-bar-warn' : '')) : null,
-            stat('Nodes heard', String(m.nodes.length), null));
+        var rset = m.radio_settings || {};
+        add(head, stat('Protocol', m.protocol ? m.protocol.replace(/^mesh/, 'Mesh') : '—', m.since ? 'link up ' + dur(nowS - m.since) : null),
+            stat('Radio', (m.identity && (m.identity.name || m.identity.short)) || 'Name hidden', rset.region || rset.modem ? [rset.region, rset.modem].filter(Boolean).join(' · ') : null),
+            m.channel_util !== null ? add(stat('Channel use', m.channel_util + '%', 'all traffic the radio hears'), bar(m.channel_util / 100, m.channel_util > 25 ? 'ld-bar-warn' : '')) : null,
+            m.air_util_tx !== null && m.air_util_tx !== undefined ? stat('Own airtime', m.air_util_tx + '%', 'this radio’s transmissions, last hour') : null,
+            m.radio_power ? stat('Radio power', m.radio_power === 'external' ? 'External' : (m.radio_battery !== null ? m.radio_battery + '%' : 'Battery'), m.radio_power === 'external' ? 'plugged in / USB' : 'on its own battery') : null);
+        // Live activity: what PirateBox itself heard - never the radio's stored node list.
+        var act = panel('Live activity', 'ld-mesh-act');
+        if (a.heard_24h !== undefined) {
+            add(act, add(el('div', 'ld-mesh-counts'),
+                stat('Heard now', String(a.heard_15m || 0), 'nodes, last 15 min', 'ld-stat-big'),
+                stat('Last hour', String(a.heard_1h || 0), (a.packets_1h || 0) + ' packets'),
+                stat('Last 24 h', String(a.heard_24h || 0), (a.packets_24h || 0) + ' packets'),
+                stat('Last packet', a.last_packet_at ? ago(a.last_packet_at) : 'none yet', null)));
+            if (a.history && a.history.length) {
+                var mx = Math.max.apply(null, a.history.map(function (r) { return r[1]; }).concat([1]));
+                var hist = el('div', 'ld-mesh-hist');
+                a.history.forEach(function (r) {
+                    var col = el('span', 'ld-mesh-hcol');
+                    col.style.height = Math.max(r[1] ? 4 : 1, Math.round(r[1] / mx * 100)) + '%';
+                    col.title = fmtTime(r[0], { hour: 'numeric' }) + ': ' + r[1] + ' packets from ' + r[3] + ' nodes';
+                    add(hist, col);
+                });
+                add(act, hist, add(el('div', 'ld-mesh-haxis'), el('small', null, '24 h ago'), el('small', null, 'packets heard per hour (peak ' + mx + ')'), el('small', null, 'now')));
+            }
+            if (a.known_nodes !== undefined) add(act, el('p', 'ld-fine', a.known_nodes + ' nodes are in the radio’s stored list - a record of everything it has ever heard, not who is active or reachable now.'));
+        } else add(act, empty('Activity not shared publicly', null, 'ld-empty-sm'));
         var msgs = panel('Public messages', 'ld-mesh-msgs');
         if (m.messages.length) {
             var ul = el('ul', 'ld-chat');
-            m.messages.slice(0, 7).forEach(function (x) {
+            m.messages.slice(0, 6).forEach(function (x) {
                 add(ul, add(el('li'), add(el('div', 'ld-chat-meta'), el('b', null, x.from || 'unknown'), el('small', null, ago(x.rx_time) + (x.snr !== null ? ' · SNR ' + x.snr + ' dB' : '') + (x.hops !== null ? ' · ' + x.hops + ' hop' + (x.hops === 1 ? '' : 's') : ''))),
                     el('p', null, x.text || '')));
             });
             add(msgs, ul);
-        } else add(msgs, empty(m.channels.length ? 'Nothing heard on public channels yet' : 'No channel has been made public', null, 'ld-empty-sm'));
-        var nodes = panel('Nodes', 'ld-mesh-nodes');
+        } else {
+            var readable = m.channels.filter(function (c) { return c.readable !== false; });
+            add(msgs, empty(readable.length ? 'Nothing heard on public channels yet' : 'No channel has been made public', readable.length ? 'Listening on ' + readable.map(function (c) { return c.name || ('#' + c.index); }).join(', ') : null, 'ld-empty-sm'));
+        }
+        var nodes = panel('Heard by PirateBox', 'ld-mesh-nodes');
         if (m.nodes.length) {
             var t = el('ul', 'ld-nodes');
-            m.nodes.slice(0, 10).forEach(function (n) {
+            m.nodes.slice(0, 8).forEach(function (n) {
                 var q = n.snr === null ? 0 : clamp((n.snr + 20) / 30, 0, 1);
                 add(t, add(el('li'), el('span', 'ld-node-short', n.short || '·'), add(el('span', 'ld-li-main'), el('b', null, n.name || n.short || 'unnamed'), el('small', null, (n.last_heard ? ago(n.last_heard) : '') + (n.hops !== null ? ' · ' + n.hops + ' hop' + (n.hops === 1 ? '' : 's') : ''))),
                     add(el('span', 'ld-signal'), bar(q, q > .6 ? 'ld-bar-ok' : q > .3 ? '' : 'ld-bar-warn'), el('small', null, n.snr !== null ? n.snr + ' dB' : '—'))));
             });
             add(nodes, t);
-        } else add(nodes, empty('Node list not shared publicly', null, 'ld-empty-sm'));
-        add(s, head, add(el('div', 'ld-mesh-grid'), msgs, nodes), el('p', 'ld-note', 'Receive-only view. The radio\'s own firmware may relay and beacon on its own; that is not controlled from this display.'));
+        } else add(nodes, empty('Node names not shared publicly', 'The operator can choose to show nodes PirateBox has heard.', 'ld-empty-sm'));
+        add(s, head, add(el('div', 'ld-mesh-grid ld-mesh-grid3'), act, msgs, nodes), el('p', 'ld-note', 'Receive-only view. PirateBox never transmits from this display. The radio’s own firmware relays other people’s packets and sends its own beacons on its own.'));
         return s;
     };
 

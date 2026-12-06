@@ -304,18 +304,21 @@ class Meshtastic:
     def _user(self, u):
         return {"name": _str(_one(u, 2), 40), "short": _str(_one(u, 3), 8), "user_id": _str(_one(u, 1), 16)}
 
-    def _node_info(self, ni):
-        num = _one(ni, 1)
-        u = self._user(pb_decode(_one(ni, 2, b"")))
-        dm = pb_decode(_one(ni, 6, b""))
-        pos = pb_decode(_one(ni, 3, b""))
-        position = None
+    @staticmethod
+    def _position(pos):
         if 1 in pos and 2 in pos:
             lat, lon = _u32(_one(pos, 1)), _u32(_one(pos, 2))
             lat = (lat - (1 << 32) if lat >= 1 << 31 else lat) / 1e7
             lon = (lon - (1 << 32) if lon >= 1 << 31 else lon) / 1e7
-            if lat or lon:
-                position = {"lat": round(lat, 5), "lon": round(lon, 5)}
+            if (lat or lon) and -90 <= lat <= 90 and -180 <= lon <= 180:
+                return {"lat": round(lat, 5), "lon": round(lon, 5)}
+        return None
+
+    def _node_info(self, ni):
+        num = _one(ni, 1)
+        u = self._user(pb_decode(_one(ni, 2, b"")))
+        dm = pb_decode(_one(ni, 6, b""))
+        position = self._position(pb_decode(_one(ni, 3, b"")))
         ev = [{"type": "node", "node_id": node_hex(num), "name": u["name"], "short": u["short"],
                "snr": _f32(_one(ni, 4)), "rssi": None, "hops": _one(ni, 9),
                "last_heard": _u32(_one(ni, 5)), "battery": _one(dm, 1), "voltage": _f32(_one(dm, 2)),
@@ -358,6 +361,21 @@ class Meshtastic:
             return [{"type": "node", "node_id": node_hex(frm), "name": u["name"], "short": u["short"],
                      "last_heard": common["rx_time"], "snr": common["snr"], "rssi": common["rssi"],
                      "hops": hops, "kind": "node", "via": "live"}]
+        if port == PORT_POSITION and frm is not None:
+            pos = self._position(pb_decode(_one(data, 2, b"")))
+            return [{"type": "node", "node_id": node_hex(frm), "last_heard": common["rx_time"],
+                     "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node", "via": "live",
+                     "position": pos, "pkt": "position"}]
+        if port == PORT_TELEMETRY and frm is not None:
+            tm = pb_decode(_one(data, 2, b""))
+            dm = pb_decode(_one(tm, 2, b""))     # device_metrics only; environment etc. ignored
+            ev = [{"type": "node", "node_id": node_hex(frm), "last_heard": common["rx_time"],
+                   "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node", "via": "live",
+                   "battery": _one(dm, 1), "voltage": _f32(_one(dm, 2)), "pkt": "telemetry"}]
+            if frm == self.my_num and dm:
+                ev.append({"type": "radio", "channel_util": _f32(_one(dm, 3)), "air_util_tx": _f32(_one(dm, 4)),
+                           "battery": _one(dm, 1), "voltage": _f32(_one(dm, 2))})
+            return ev
         if frm is not None:  # anything else: just "heard from"
             return [{"type": "node", "node_id": node_hex(frm), "last_heard": common["rx_time"],
                      "snr": common["snr"], "rssi": common["rssi"], "hops": hops, "kind": "node", "via": "live"}]

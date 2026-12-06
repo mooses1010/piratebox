@@ -21,13 +21,16 @@ $_SERVER['REMOTE_ADDR'] = '10.0.0.23';
 // ------------------------------------------------ policy parity with the daemon
 $py = shell_exec('cd ' . escapeshellarg(__DIR__ . '/..') . ' && python3 -I -c ' . escapeshellarg(
     'import sys,json;sys.path.insert(0,".");import piratebox_mesh_policy as p;'
-    . 'print(json.dumps([p.DEFAULT_POLICY,p.LIMIT_BOUNDS,p.clean_policy({"web_tx_enabled":True,"tx_channels":[0,3,99,True],"limits":{"guest_per_window":50,"spacing_s":1,"channel_util_guest_max":7}})]))'));
-[$pyDef, $pyBounds, $pyClean] = json_decode((string) $py, true);
+    . 'print(json.dumps([p.DEFAULT_POLICY,p.LIMIT_BOUNDS,p.clean_policy({"web_tx_enabled":True,"tx_channels":[0,3,99,True],"show_stats_public":False,"show_node_ids_public":True,"position_precision":"approx","limits":{"guest_per_window":50,"spacing_s":1,"channel_util_guest_max":7}}),p.clean_policy({"position_precision":"street","show_history_public":"yes"})]))'));
+[$pyDef, $pyBounds, $pyClean, $pyClean2] = json_decode((string) $py, true);
 $norm = static function ($a) { return json_decode(json_encode($a, JSON_PRESERVE_ZERO_FRACTION), true); };
 t('default policy identical to daemon', $norm(PIRATEBOX_MESH_DEFAULT_POLICY) == $pyDef);
 t('limit bounds identical to daemon', array_map(fn($b) => array_map('floatval', $b), PIRATEBOX_MESH_LIMIT_BOUNDS) == array_map(fn($b) => array_map('floatval', $b), $pyBounds));
-$phpClean = piratebox_mesh_clean_policy(['web_tx_enabled' => true, 'tx_channels' => [0, 3, 99, true], 'limits' => ['guest_per_window' => 50, 'spacing_s' => 1, 'channel_util_guest_max' => 7]]);
+$phpClean = piratebox_mesh_clean_policy(['web_tx_enabled' => true, 'tx_channels' => [0, 3, 99, true], 'show_stats_public' => false, 'show_node_ids_public' => true, 'position_precision' => 'approx', 'limits' => ['guest_per_window' => 50, 'spacing_s' => 1, 'channel_util_guest_max' => 7]]);
 t('clean_policy identical to daemon', $norm($phpClean) == $pyClean);
+t('clean_policy rejects bad visibility values like the daemon', $norm(piratebox_mesh_clean_policy(['position_precision' => 'street', 'show_history_public' => 'yes'])) == $pyClean2);
+t('defaults: anonymous counts on, identifying off', PIRATEBOX_MESH_DEFAULT_POLICY['show_stats_public'] && PIRATEBOX_MESH_DEFAULT_POLICY['show_history_public']
+    && !PIRATEBOX_MESH_DEFAULT_POLICY['show_node_ids_public'] && !PIRATEBOX_MESH_DEFAULT_POLICY['show_channel_names_public'] && !PIRATEBOX_MESH_DEFAULT_POLICY['show_nodes_public']);
 t('defaults: transmission off, nothing public', !piratebox_mesh_policy()['web_tx_enabled'] && piratebox_mesh_policy()['public_channels'] === []);
 
 // ------------------------------------------------ operator network gate
@@ -131,6 +134,19 @@ t('admin over visitor Wi-Fi hides DMs and radio admin', !str_contains($admWifi, 
 $admLan = $render('admin/mesh.php', '192.168.1.14');
 t('admin from management LAN renders', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $admLan) && str_contains($admLan, 'SECRET DM'));
 t('reserved supervisor port cannot be selected', (bool) preg_match('/value="usb-1a86_USB_Single_Serial_5CBB028993-if00" disabled/', $admLan));
+// activity, name-only channels, node IDs and rounded positions (2026-12-05)
+put("$root/run/public.json", $common + ['identity' => [], 'channels' => [['index' => 0, 'name' => 'LongFast', 'readable' => true], ['index' => 1, 'name' => 'Family', 'readable' => false]],
+    'messages' => [], 'tx' => [], 'radio' => ['channel_util' => 4.2, 'air_util_tx' => 0.4, 'power' => 'external'],
+    'activity' => ['known_nodes' => 201, 'heard_15m' => 2, 'heard_1h' => 5, 'heard_24h' => 9, 'packets_1h' => 40, 'packets_24h' => 300,
+                   'last_packet_at' => $now - 20, 'history' => array_map(fn($i) => [$now - (23 - $i) * 3600, $i * 2, 0, $i % 5], range(0, 23))],
+    'nodes' => [['name' => 'Hilltop', 'short' => 'HILL', 'last_heard' => $now - 60, 'snr' => 4.0, 'hops' => 1, 'node_id' => '!0badc0de', 'position' => ['lat' => 45.5, 'lon' => -122.4, 'precision' => 'area']]]]);
+$pub2 = $render('mesh/index.php', '10.0.0.70');
+t('activity card renders counts and chart', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $pub2) && str_contains($pub2, 'Mesh activity') && str_contains($pub2, 'class="mesh-hist"') && str_contains($pub2, '201 nodes'));
+t('stored list is not presented as active', str_contains($pub2, 'not who is active or reachable now'));
+t('name-only channel listed apart from readable ones', str_contains($pub2, 'Family') && str_contains($pub2, 'names only'));
+t('node id and rounded position shown only when present', str_contains($pub2, '!0badc0de') && str_contains($pub2, '~10 km'));
+t('radio on external power shown', str_contains($pub2, 'External power'));
+
 rmrf("$root/run");
 $empty = $render('mesh/index.php', '10.0.0.70');
 t('no daemon: page still renders, honest state', !preg_match('/(Warning|Notice|Fatal):/', $empty) && str_contains($empty, 'Mesh service not running'));

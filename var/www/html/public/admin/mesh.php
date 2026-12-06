@@ -73,7 +73,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $raw = $pol;
                 $raw['public_channels'] = $pub;
                 $raw['tx_channels'] = $tx;
-                foreach (['show_nodes_public', 'show_positions', 'show_identity_public', 'moderation_enabled', 'allow_operator_over_wifi'] as $k) $raw[$k] = !empty($_POST[$k]);
+                foreach (['show_nodes_public', 'show_positions', 'show_identity_public', 'moderation_enabled', 'allow_operator_over_wifi',
+                          'show_stats_public', 'show_history_public', 'show_radio_settings_public', 'show_channel_names_public', 'show_node_ids_public'] as $k) $raw[$k] = !empty($_POST[$k]);
+                $raw['position_precision'] = (string) ($_POST['position_precision'] ?? 'area');
                 foreach (PIRATEBOX_MESH_LIMIT_BOUNDS as $k => [$lo]) {
                     if (isset($_POST['lim'][$k]) && is_numeric($_POST['lim'][$k])) $raw['limits'][$k] = is_float($lo) ? (float) $_POST['lim'][$k] : (int) $_POST['lim'][$k];
                 }
@@ -265,9 +267,26 @@ $LIMIT_LABELS = [
                     </tbody>
                 </table></div>
                 <p class="muted sit-small">Only mark a channel public if its traffic is already public (e.g. the default Meshtastic/MeshCore public channel). Private channels' messages stay operator-only.</p>
-                <label><input type="checkbox" name="show_nodes_public"<?= $pol['show_nodes_public'] ? ' checked' : '' ?>> Visitors can see the list of nodes heard (names, last heard, signal)</label><br>
-                <label><input type="checkbox" name="show_positions"<?= $pol['show_positions'] ? ' checked' : '' ?>> &hellip;including node positions</label><br>
-                <label><input type="checkbox" name="show_identity_public"<?= $pol['show_identity_public'] ? ' checked' : '' ?>> Visitors can see this radio's name</label><br>
+                <fieldset class="mesh-vis"><legend>What visitors and Live Display can see</legend>
+                    <?php $vis = static function (string $k, string $label, string $exposes, bool $identifying) use ($pol, $h): string {
+                        return '<label><input type="checkbox" name="' . $h($k) . '"' . (!empty($pol[$k]) ? ' checked' : '') . '> <strong>' . $h($label) . '</strong>'
+                            . ($identifying ? ' <span class="status-bad sit-small">identifying</span>' : ' <span class="muted sit-small">anonymous</span>')
+                            . '<br><span class="muted sit-small">' . $h($exposes) . '</span></label><br>';
+                    }; ?>
+                    <?= $vis('show_stats_public', 'Activity counts', 'How many nodes PirateBox heard (15 min / 1 h / 24 h), packets heard, last packet time, channel use, this radio\'s airtime and power source. Numbers only - no names or IDs.', false) ?>
+                    <?= $vis('show_history_public', 'Activity history', 'Packets and distinct nodes per hour for the last 24 hours (a bar chart). Numbers only.', false) ?>
+                    <?= $vis('show_radio_settings_public', 'Radio settings', 'This radio\'s region and modem preset (e.g. "US · LongFast"). Never channels or keys.', false) ?>
+                    <?= $vis('show_channel_names_public', 'Channel names', 'The names of all channels on the radio. Messages on them stay private unless the channel is ticked "Visitors can read" above.', true) ?>
+                    <?= $vis('show_identity_public', 'This radio\'s name', 'The node name of PirateBox\'s radio (e.g. "Meshtastic 180b").', true) ?>
+                    <?= $vis('show_nodes_public', 'Nodes heard recently', 'Names, last heard, signal and hops of nodes PirateBox itself heard over the air in the last 24 hours. Never the radio\'s whole stored list.', true) ?>
+                    <?= $vis('show_node_ids_public', '...with node IDs', 'Adds each node\'s permanent ID (!xxxxxxxx) to that list. IDs can be looked up on public mesh maps.', true) ?>
+                    <?= $vis('show_positions', '...with positions', 'Adds the last position each node broadcast, rounded as set below. Live Display never shows positions.', true) ?>
+                    <label>Position precision <select name="position_precision">
+                        <?php foreach (['area' => 'Area - rounded to ~10 km', 'approx' => 'Approximate - rounded to ~1 km', 'exact' => 'Exact - as broadcast (not recommended)'] as $v => $l): ?>
+                            <option value="<?= $h($v) ?>"<?= ($pol['position_precision'] ?? 'area') === $v ? ' selected' : '' ?>><?= $h($l) ?></option>
+                        <?php endforeach; ?></select></label>
+                    <p class="muted sit-small">Defaults: anonymous counts and history on; everything identifying off. Direct messages, private channel messages and keys are never shown to visitors, whatever is ticked here.</p>
+                </fieldset>
                 <label><input type="checkbox" name="moderation_enabled"<?= $pol['moderation_enabled'] ? ' checked' : '' ?>> Visitors without a pass may submit messages for review</label><br>
                 <label><input type="checkbox" name="allow_operator_over_wifi"<?= $pol['allow_operator_over_wifi'] ? ' checked' : '' ?>> Allow radio administration from the visitor Wi-Fi <span class="status-bad sit-small">(not recommended: the admin login is unencrypted there)</span></label>
                 <h3>Limits</h3>
@@ -321,6 +340,8 @@ $LIMIT_LABELS = [
         <section class="sit-card mesh-card">
             <?php $liveN = count(array_filter($st['nodes'] ?? [], static fn($n) => !empty($n['heard_live']))); ?>
             <div class="sit-card-head"><h2>Nodes</h2><span class="muted sit-small"><?= count($st['nodes'] ?? []) ?> known &middot; <?= $liveN ?> heard over the air by PirateBox</span></div>
+            <?php $aa = is_array($st['activity'] ?? null) ? $st['activity'] : []; ?>
+            <?php if ($aa): ?><p><strong>Heard by PirateBox:</strong> <?= (int) ($aa['heard_15m'] ?? 0) ?> nodes in 15 min &middot; <?= (int) ($aa['heard_1h'] ?? 0) ?> in 1 h &middot; <?= (int) ($aa['heard_24h'] ?? 0) ?> in 24 h &middot; <?= (int) ($aa['heard_ever'] ?? 0) ?> ever &middot; <?= (int) ($aa['packets_1h'] ?? 0) ?> packets in the last hour, <?= (int) ($aa['packets_24h'] ?? 0) ?> in 24 h &middot; last packet <?= $h(piratebox_mesh_ago(isset($aa['last_packet_at']) ? (int) $aa['last_packet_at'] : null, $now)) ?></p><?php endif; ?>
             <p class="muted sit-small">Most entries come from the radio's own stored node list ("Last heard" is the radio's record and may predate PirateBox). <strong>Heard by PirateBox</strong> is set only when a packet from that node arrives while PirateBox is connected.</p>
             <?php if (empty($st['nodes'])): ?><p class="sit-none">No nodes yet.</p><?php else: ?>
             <div class="table-wrapper"><table class="sit-table">

@@ -596,11 +596,29 @@ if (!function_exists('piratebox_display_str')) {
         }
         $pubCh = array_map('intval', is_array($m['policy']['public_channels'] ?? null) ? $m['policy']['public_channels'] : []);
         $channels = [];
+        $pol = is_array($m['policy'] ?? null) ? $m['policy'] : [];
         foreach (is_array($m['channels'] ?? null) ? $m['channels'] : [] as $c) {
-            if (in_array((int) ($c['index'] ?? -1), $pubCh, true)) {
-                $channels[] = ['index' => (int) $c['index'], 'name' => piratebox_display_str($c['name'] ?? null, 30)];
+            $readable = in_array((int) ($c['index'] ?? -1), $pubCh, true);
+            if ($readable || !empty($pol['show_channel_names_public'])) {
+                $channels[] = ['index' => (int) $c['index'], 'name' => piratebox_display_str($c['name'] ?? null, 30), 'readable' => $readable];
             }
         }
+        // Anonymous activity (policy: show_stats_public / show_history_public) - counts only.
+        $act = is_array($m['activity'] ?? null) ? $m['activity'] : [];
+        $activity = [];
+        foreach (['known_nodes', 'heard_15m', 'heard_1h', 'heard_24h', 'heard_ever', 'packets_1h', 'packets_24h', 'messages_24h', 'last_packet_at', 'connected_since'] as $k) {
+            if (array_key_exists($k, $act)) $activity[$k] = piratebox_display_int($act[$k]);
+        }
+        if (isset($act['history']) && is_array($act['history'])) {
+            $activity['history'] = [];
+            foreach (array_slice($act['history'], -24) as $row) {
+                if (is_array($row) && count($row) >= 4) {
+                    $activity['history'][] = array_map(static fn($v) => piratebox_display_int($v) ?? 0, array_slice(array_values($row), 0, 4));
+                }
+            }
+        }
+        $r = is_array($m['radio'] ?? null) ? $m['radio'] : [];
+        $rs = is_array($m['radio_settings'] ?? null) ? $m['radio_settings'] : [];
         $msgs = [];
         foreach (array_slice(is_array($m['messages'] ?? null) ? $m['messages'] : [], -20) as $x) {
             if (!in_array((int) ($x['channel'] ?? -1), $pubCh, true)) continue;   // belt and braces
@@ -624,7 +642,12 @@ if (!function_exists('piratebox_display_str')) {
             'protocol' => piratebox_display_str($m['protocol'] ?? null, 20),
             'identity' => ['name' => piratebox_display_str($id['name'] ?? null, 40), 'short' => piratebox_display_str($id['short'] ?? null, 8)],
             'capabilities' => $caps, 'channels' => $channels, 'messages' => array_reverse($msgs), 'nodes' => $nodes,
-            'channel_util' => piratebox_display_num($m['radio']['channel_util'] ?? null, 1),
+            'channel_util' => piratebox_display_num($r['channel_util'] ?? null, 1),
+            'air_util_tx' => piratebox_display_num($r['air_util_tx'] ?? null, 2),
+            'radio_power' => in_array($r['power'] ?? null, ['external', 'battery'], true) ? $r['power'] : null,
+            'radio_battery' => piratebox_display_int($r['battery'] ?? null),
+            'radio_settings' => ['region' => piratebox_display_str($rs['region'] ?? null, 20), 'modem' => piratebox_display_str($rs['modem'] ?? null, 40)],
+            'activity' => $activity,
             'web_tx_enabled' => (bool) ($m['web_tx_enabled'] ?? false),
         ];
     }
