@@ -104,10 +104,12 @@ class Proto(unittest.TestCase):
 class Policy(unittest.TestCase):
     def setUp(self):
         self.p = pol.clean_policy({"web_tx_enabled": True, "tx_channels": [0], "limits": {"spacing_s": 5, "cooldown_s": 0}})
-        self.radio = {"connected": True, "ready": True, "max_text_bytes": 200, "channel_util": 5.0, "direct_messages": True}
+        self.radio = {"connected": True, "ready": True, "max_text_bytes": 200, "channel_util": 5.0, "direct_messages": True,
+                      "radio_id": "meshtastic:!0000abcd", "connected_at": N - 3600}
 
     def e(self, kind="guest", principal="g1", text="hi", **kw):
-        return {"id": "x", "kind": kind, "principal": principal, "channel": 0, "dest": None, "text": text, "created": N} | kw
+        return {"id": "x", "kind": kind, "principal": principal, "channel": 0, "dest": None, "text": text, "created": N,
+                "radio": "meshtastic:!0000abcd"} | kw
 
     def hist(self, n, kind="guest", principal="g1", ago=100):
         return [{"at": N - ago - i * 6, "kind": kind, "principal": principal, "hash": f"h{i}{principal}", "airtime": 0.9} for i in range(n)]
@@ -152,6 +154,18 @@ class Policy(unittest.TestCase):
         self.assertEqual(pol.decide(self.e(dest="!0badc0de"), [], self.p, self.radio, N)[0], "fail")
         self.assertEqual(pol.decide(self.e(dest="!0badc0de", pass_limits={"dm": True}), [], self.p, self.radio, N)[0], "send")
         self.assertEqual(pol.decide(self.e(kind="operator", channel=3), [], self.p, self.radio, N)[0], "send")
+
+    def test_radio_binding_fails_closed(self):
+        r = self.radio | {"radio_id": "meshtastic:!aaaa0001", "connected_at": N - 60}
+        ok = self.e(radio="meshtastic:!aaaa0001", approved_at=N - 10)
+        self.assertEqual(pol.decide(ok, [], self.p, r, N)[0], "send")
+        self.assertEqual(pol.decide(self.e(approved_at=N - 10), [], self.p, r, N)[0], "fail")  # unbound
+        other = self.e(radio="meshcore:abcdef012345", approved_at=N - 10)
+        self.assertIn("different radio", pol.decide(other, [], self.p, r, N)[1])
+        stale = self.e(radio="meshtastic:!aaaa0001", approved_at=N - 120)  # approved before this connection
+        self.assertIn("not released", pol.decide(stale, [], self.p, r, N)[1])
+        # while disconnected it waits (and will then fail on reconnect, never replay)
+        self.assertEqual(pol.decide(ok, [], self.p, {"connected": False}, N)[0], "wait")
 
     def test_expiry_and_no_radio(self):
         self.assertEqual(pol.decide(self.e(created=N - 7200), [], self.p, self.radio, N)[0], "fail")
@@ -235,10 +249,13 @@ class Engine(unittest.TestCase):
     def test_full_flow_mock_and_tx_off_by_default(self):
         self.put("selection.json", {"enabled": True, "protocol": "mock-meshtastic"})
         self.put("policy.json", {"tx_channels": [0]})  # channel open, but website transmission left at its default (off)
-        self.put("outbox.json", {"items": [{"id": "m1", "kind": "guest", "principal": "g1", "channel": 0, "dest": None,
-                                            "text": "hello", "status": "approved", "created": N}]})
         self.run_ticks(3)
         self.assertEqual(self.m.conn["state"], "connected")
+        rid = self.m.radio_view()["radio_id"]
+        self.assertTrue(rid and rid.startswith("meshtastic:"))
+        self.put("outbox.json", {"items": [{"id": "m1", "kind": "guest", "principal": "g1", "channel": 0, "dest": None,
+                                            "text": "hello", "status": "approved", "created": N, "radio": rid}]})
+        self.run_ticks(2)
         self.assertEqual(self.m.state["tx"]["m1"]["state"], "queued")  # policy default: channel closed / tx off
         sent = [f for f in self.radios["r"].received if f[:2] == b"\x94\xc3" and P.pb_decode(f[4:]).get(1)]
         self.assertEqual(sent, [])
@@ -477,8 +494,10 @@ class Engine(unittest.TestCase):
     def test_unplug_reports_unknown_not_failed(self):
         self.put("selection.json", {"enabled": True, "protocol": "mock-meshtastic"})
         self.put("policy.json", {"web_tx_enabled": True, "tx_channels": [0]})
-        self.put("outbox.json", {"items": [{"id": "m1", "kind": "operator", "principal": "op", "channel": 0, "text": "x", "status": "approved", "created": N}]})
         self.run_ticks(3)
+        self.put("outbox.json", {"items": [{"id": "m1", "kind": "operator", "principal": "op", "channel": 0, "text": "x", "status": "approved",
+                                            "created": N, "radio": self.m.radio_view()["radio_id"]}]})
+        self.run_ticks(2)
         self.m.inflight["fake"] = "m1"
         self.m.disconnect("disconnected")
         rec = self.m.state["tx"]["m1"]

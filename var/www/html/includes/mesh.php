@@ -358,8 +358,12 @@ function piratebox_mesh_submit(array $principal, int $channel, ?string $dest, st
     if ($kind === 'visitor' && (!$pol['moderation_enabled'] || $lim['visitor_submissions_per_hour'] === 0)) {
         return ['ok' => false, 'msg' => 'Message submissions are closed right now.'];
     }
+    // Bind to the radio connected right now (2026-12-06). No radio, no queue:
+    // the daemon refuses entries bound to another radio and never redirects.
+    $radioId = piratebox_mesh_radio_id($radioStatus);
+    if ($radioId === null) return ['ok' => false, 'msg' => 'No radio is connected, so nothing was queued.'];
     $entry = [
-        'id' => bin2hex(random_bytes(8)), 'kind' => $kind, 'principal' => $principal['id'], 'label' => $principal['label'],
+        'id' => bin2hex(random_bytes(8)), 'radio' => $radioId, 'kind' => $kind, 'principal' => $principal['id'], 'label' => $principal['label'],
         'channel' => $channel, 'dest' => $dest, 'text' => $text, 'created' => $now,
         'status' => $kind === 'visitor' ? 'pending_review' : 'approved',
         'approved_at' => $kind === 'visitor' ? null : $now,
@@ -386,6 +390,16 @@ function piratebox_mesh_submit(array $principal, int $channel, ?string $dest, st
             : 'Queued. PirateBox will hand it to the radio when the transmission rules allow.';
         return ['write' => true, 'ok' => true, 'msg' => $msg, 'id' => $entry['id']];
     });
+}
+
+/** "<protocol>:<node id>" of the radio connected now (private status), or null. */
+function piratebox_mesh_radio_id(?array $st): ?string
+{
+    if (!$st || (($st['connection']['state'] ?? '') !== 'connected')) return null;
+    $proto = (string) ($st['protocol'] ?? '');
+    $nid = (string) ($st['identity']['node_id'] ?? '');
+    if ($proto === '' || $nid === '' || !preg_match('/^[A-Za-z0-9!:_-]{1,80}$/', $proto . $nid)) return null;
+    return $proto . ':' . $nid;
 }
 
 /** Expire old pending entries, cap history. */
