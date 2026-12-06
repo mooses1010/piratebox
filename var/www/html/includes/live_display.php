@@ -594,11 +594,13 @@ if (!function_exists('piratebox_display_str')) {
         foreach (is_array($m['capabilities'] ?? null) ? $m['capabilities'] : [] as $k => $v) {
             if (is_bool($v)) $caps[piratebox_display_str($k, 40) ?? 'x'] = $v;
         }
-        $pubCh = array_map('intval', is_array($m['policy']['public_channels'] ?? null) ? $m['policy']['public_channels'] : []);
+        // The daemon decides what is public (standard public channel, or an
+        // operator approval bound to this radio) and public.json holds nothing
+        // else; the "readable" flag is its verdict.
         $channels = [];
         $pol = is_array($m['policy'] ?? null) ? $m['policy'] : [];
         foreach (is_array($m['channels'] ?? null) ? $m['channels'] : [] as $c) {
-            $readable = in_array((int) ($c['index'] ?? -1), $pubCh, true);
+            $readable = ($c['readable'] ?? false) === true;
             if ($readable || !empty($pol['show_channel_names_public'])) {
                 $channels[] = ['index' => (int) $c['index'], 'name' => piratebox_display_str($c['name'] ?? null, 30), 'readable' => $readable];
             }
@@ -621,8 +623,10 @@ if (!function_exists('piratebox_display_str')) {
         $rs = is_array($m['radio_settings'] ?? null) ? $m['radio_settings'] : [];
         $msgs = [];
         foreach (array_slice(is_array($m['messages'] ?? null) ? $m['messages'] : [], -20) as $x) {
-            if (!in_array((int) ($x['channel'] ?? -1), $pubCh, true)) continue;   // belt and braces
-            $msgs[] = ['channel' => (int) $x['channel'], 'from' => piratebox_display_str($x['from'] ?? null, 30),
+            if (!is_array($x) || ($x['public'] ?? false) !== true) continue;   // daemon's explicit verdict, fail closed
+            $from = is_array($x['from'] ?? null) ? ($x['from']['name'] ?? null) : ($x['from'] ?? null);
+            $msgs[] = ['channel' => (int) ($x['channel'] ?? 0), 'channel_name' => piratebox_display_str($x['channel_name'] ?? null, 30),
+                       'from' => piratebox_display_str($from, 30), 'route' => in_array($x['route'] ?? null, ['direct', 'relayed', 'mqtt'], true) ? $x['route'] : null,
                        'text' => piratebox_display_str($x['text'] ?? null, 240), 'rx_time' => piratebox_display_int($x['rx_time'] ?? null),
                        'snr' => piratebox_display_num($x['snr'] ?? null, 1), 'hops' => piratebox_display_int($x['hops'] ?? null)];
         }

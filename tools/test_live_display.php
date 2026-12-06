@@ -88,10 +88,10 @@ put("$root/mesh/run/public.json", [
     'capabilities' => ['channel_utilization' => true, 'max_text_bytes' => 200],
     'policy' => ['public_channels' => [0]], 'web_tx_enabled' => false, 'limits' => ['guest_per_window' => 3],
     'identity' => ['name' => 'Backpack', 'short' => 'BKPK', 'node_id' => '!a1b2c3d4'],
-    'channels' => [['index' => 0, 'name' => 'LongFast'], ['index' => 1, 'name' => 'FamilyPrivate']],
+    'channels' => [['index' => 0, 'name' => 'LongFast', 'readable' => true], ['index' => 1, 'name' => 'FamilyPrivate', 'readable' => false]],
     'nodes' => [['name' => 'Ridge', 'short' => 'RDG', 'last_heard' => $now - 30, 'snr' => 6.5, 'hops' => 1, 'position' => ['lat' => 45.111, 'lon' => -122.222]]],
     'messages' => [
-        ['channel' => 0, 'from' => 'RDG', 'text' => 'hello mesh', 'rx_time' => $now - 20, 'snr' => 6.5, 'hops' => 1, 'mine' => false],
+        ['channel' => 0, 'from' => ['name' => 'RDG'], 'text' => 'hello mesh', 'rx_time' => $now - 20, 'snr' => 6.5, 'hops' => 1, 'mine' => false, 'public' => true, 'route' => 'relayed'],
         ['channel' => 1, 'from' => 'MOM', 'text' => 'PRIVATE-FAMILY-TEXT', 'rx_time' => $now - 10],
     ],
     'tx' => ['abc123' => ['state' => 'queued', 'detail' => null, 'at' => $now]],
@@ -220,6 +220,7 @@ t('bulk providers not listed', !in_array('Bulk maps', array_column($p['fieldsync
 t('mesh connected', $p['mesh']['state'] === 'connected');
 t('only public channels', array_column($p['mesh']['channels'], 'name') === ['LongFast']);
 t('only public-channel messages', count($p['mesh']['messages']) === 1 && $p['mesh']['messages'][0]['text'] === 'hello mesh');
+t('sender name and route passed', $p['mesh']['messages'][0]['from'] === 'RDG' && $p['mesh']['messages'][0]['route'] === 'relayed');
 t('no positions for nodes', !isset($p['mesh']['nodes'][0]['position']) && !isset($p['mesh']['nodes'][0]['lat']));
 t('web tx flag passed through as false', $p['mesh']['web_tx_enabled'] === false);
 t('channel utilisation', $p['mesh']['channel_util'] === 7.3 || $p['mesh']['channel_util'] === 7.2);

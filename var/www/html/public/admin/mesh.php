@@ -46,10 +46,38 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $result = $savePolicy($pol);
                 if ($result['ok']) $result['msg'] = 'Website transmission is ON, within the limits below.';
                 break;
+            case 'mode':
+                $mode = (string) ($_POST['mode'] ?? '');
+                if (!in_array($mode, ['auto', 'off'], true)) { $result = ['ok' => false, 'msg' => 'Unknown mode.']; break; }
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($mode) {
+                    $ign = is_array($d['ignored'] ?? null) ? $d['ignored'] : [];
+                    $d = ['mode' => $mode, 'ignored' => $ign, 'changed_at' => time()];
+                    return ['write' => true, 'msg' => $mode === 'auto'
+                        ? 'Automatic: PirateBox identifies a plugged-in Meshtastic or MeshCore radio by itself (read-only) and connects to it.'
+                        : 'Mesh radio off: PirateBox has closed any radio connection and opens nothing.'];
+                });
+                break;
+            case 'ignore': case 'unignore':
+                $dev = (string) ($_POST['device'] ?? '');
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($dev, $action) {
+                    $ign = array_values(array_filter(is_array($d['ignored'] ?? null) ? $d['ignored'] : [], 'is_string'));
+                    $ign = $action === 'ignore' ? array_values(array_unique(array_merge($ign, [$dev]))) : array_values(array_diff($ign, [$dev]));
+                    $d['ignored'] = array_slice($ign, -20);
+                    return ['write' => true, 'msg' => $action === 'ignore' ? 'Automatic mode will not touch that device.' : 'Automatic mode may try that device again.'];
+                });
+                break;
+            case 'clear':
+                $what = array_values(array_intersect((array) ($_POST['what'] ?? []), ['messages', 'direct', 'nodes', 'activity']));
+                if (!$what) { $result = ['ok' => false, 'msg' => 'Choose what to clear.']; break; }
+                $result = piratebox_mesh_update('control', static function (array &$d) use ($what) {
+                    $d = ['id' => bin2hex(random_bytes(8)), 'clear' => $what, 'at' => time()];
+                    return ['write' => true, 'msg' => 'Cleared within a few seconds: ' . implode(', ', $what) . '.'];
+                });
+                break;
             case 'select':
                 $proto = (string) ($_POST['protocol'] ?? '');
                 $dev = (string) ($_POST['device'] ?? '');
-                if (!in_array($proto, ['meshtastic', 'meshcore', 'mock-meshtastic', 'mock-meshcore'], true)) {
+                if (!in_array($proto, ['auto', 'meshtastic', 'meshcore', 'mock-meshtastic', 'mock-meshcore'], true)) {
                     $result = ['ok' => false, 'msg' => 'Choose a protocol.'];
                     break;
                 }
@@ -60,21 +88,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $result = ['ok' => false, 'msg' => 'That device is not available (it may be reserved for the hardware supervisor).'];
                     break;
                 }
-                $sel = ['enabled' => true, 'protocol' => $proto, 'device' => str_starts_with($proto, 'mock-') ? null : $dev,
-                        'serial' => $found['serial'] ?? null, 'selected_at' => time()];
+                $sel = ['mode' => 'manual', 'enabled' => true, 'protocol' => $proto, 'device' => str_starts_with($proto, 'mock-') ? null : $dev,
+                        'serial' => $found['serial'] ?? null, 'selected_at' => time(), 'ignored' => piratebox_mesh_read('selection')['ignored'] ?? []];
                 $result = piratebox_mesh_update('selection', static function (array &$d) use ($sel) { $d = $sel; return ['write' => true, 'msg' => 'Radio selected. The mesh service connects within a few seconds; it only reads the radio and never changes its settings.']; });
                 break;
             case 'deselect':
-                $result = piratebox_mesh_update('selection', static function (array &$d) { $d = ['enabled' => false]; return ['write' => true, 'msg' => 'Radio released. PirateBox has closed its connection.']; });
+                $result = piratebox_mesh_update('selection', static function (array &$d) { $d = ['mode' => 'off', 'enabled' => false, 'ignored' => $d['ignored'] ?? []]; return ['write' => true, 'msg' => 'Radio released (mode: off). PirateBox has closed its connection.']; });
                 break;
             case 'save_policy':
-                $pub = array_map('intval', (array) ($_POST['public'] ?? []));
                 $tx = array_map('intval', (array) ($_POST['tx'] ?? []));
                 $raw = $pol;
-                $raw['public_channels'] = $pub;
+                // Approvals are per radio + channel index + name. Keys for channels
+                // not on the current radio are kept unless explicitly unticked here.
+                $shown = array_map('strval', (array) ($_POST['ckey_shown'] ?? []));
+                $ticked = array_map('strval', (array) ($_POST['pub_key'] ?? []));
+                $raw['public_channel_keys'] = array_values(array_unique(array_merge(array_diff($pol['public_channel_keys'], $shown), array_intersect($ticked, $shown))));
                 $raw['tx_channels'] = $tx;
                 foreach (['show_nodes_public', 'show_positions', 'show_identity_public', 'moderation_enabled', 'allow_operator_over_wifi',
-                          'show_stats_public', 'show_history_public', 'show_radio_settings_public', 'show_channel_names_public', 'show_node_ids_public'] as $k) $raw[$k] = !empty($_POST[$k]);
+                          'show_stats_public', 'show_history_public', 'show_radio_settings_public', 'show_channel_names_public', 'show_node_ids_public',
+                          'auto_public_standard', 'show_sender_names_public'] as $k) $raw[$k] = !empty($_POST[$k]);
                 $raw['position_precision'] = (string) ($_POST['position_precision'] ?? 'area');
                 foreach (PIRATEBOX_MESH_LIMIT_BOUNDS as $k => [$lo]) {
                     if (isset($_POST['lim'][$k]) && is_numeric($_POST['lim'][$k])) $raw['limits'][$k] = is_float($lo) ? (float) $_POST['lim'][$k] : (int) $_POST['lim'][$k];
@@ -182,32 +214,58 @@ $LIMIT_LABELS = [
                     <dt>Supports</dt><dd><?= $h(implode(', ', array_keys(array_filter($caps, static fn($v) => $v === true)))) ?>; max <?= (int) ($caps['max_text_bytes'] ?? 0) ?> bytes</dd>
                 </dl>
             <?php endif; ?>
-            <?php if ($netOk): ?>
+            <?php if ($netOk): $disc = $st['discovery'] ?? []; $mode = $disc['mode'] ?? (($sel['mode'] ?? null) ?: (!empty($sel['enabled']) ? 'manual' : (isset($sel['enabled']) ? 'off' : 'auto'))); ?>
+                <h3>Connection mode</h3>
+                <p><strong><?= $h(['auto' => 'Automatic (plug and play)', 'manual' => 'Manual - a device you chose', 'off' => 'Off - no radio is opened'][$mode] ?? $mode) ?></strong>
+                    <?php if (!empty($disc['probing'])): ?><span class="muted"> &middot; identifying <?= $h($disc['probing']['device']) ?> (<?= $h($disc['probing']['stage']) ?> check, <?= (int) $disc['probing']['elapsed'] ?> s)</span><?php endif; ?></p>
+                <?= $mode !== 'auto' ? $form('mode', '<input type="hidden" name="mode" value="auto"><button type="submit">Use automatic mode</button>') : '' ?>
+                <?= $mode !== 'off' ? $form('mode', '<input type="hidden" name="mode" value="off"><button type="submit">Turn mesh radio off</button>') : '' ?>
+                <p class="muted sit-small"><strong>Automatic</strong> (default): a radio plugged into USB is identified with two read-only questions - the Meshtastic "send me your configuration" request, then MeshCore's device query - and connected to whichever answers. Only USB chips used on mesh radios are tried (Espressif, nRF52/Adafruit, Silicon Labs CP210x, WCH CH34x, RP2040, Seeed); the probes contain no line endings, so a text console never runs them. A device that answers neither is left alone until it is unplugged and plugged in again. Nothing is ever flashed, reset or reconfigured.</p>
+
                 <h3>USB devices</h3>
-                <p class="muted sit-small">PirateBox lists USB serial devices without opening them. Nothing is opened until you choose one here. The hardware supervisor's port is reserved and can't be chosen.</p>
+                <p class="muted sit-small">Listed without opening them. The hardware supervisor's port is reserved and can never be chosen. Pick a device below to connect to it manually (for a radio on an unusual USB chip, choose "Identify automatically").</p>
                 <p class="muted sit-small"><strong>While connected, PirateBox acts as this radio's companion app.</strong> Disconnect your phone's Bluetooth app from the radio first. On MeshCore, messages PirateBox collects from the radio's queue are not delivered to your phone afterwards (they stay visible here). PirateBox never changes the radio's settings, channels or keys.</p>
                 <form method="post" class="admin-action-form" style="max-width:none">
                     <input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="select">
                     <div class="table-wrapper"><table class="sit-table">
-                        <thead><tr><th></th><th>Device</th><th>USB</th><th>Notes</th></tr></thead>
+                        <thead><tr><th></th><th>Device</th><th>USB</th><th>Automatic mode</th><th>Notes</th></tr></thead>
                         <tbody>
-                        <?php foreach ($st['devices'] ?? [] as $d): ?>
+                        <?php $ignored = $disc['ignored'] ?? []; $curDev = $st['device']['id'] ?? null; ?>
+                        <?php foreach ($st['devices'] ?? [] as $d): $pr = is_array($d['probe'] ?? null) ? $d['probe'] : null; $isIgn = in_array($d['id'], $ignored, true); ?>
                             <tr><td><input type="radio" name="device" value="<?= $h($d['id']) ?>"<?= !empty($d['reserved']) ? ' disabled' : '' ?><?= ($sel['device'] ?? '') === $d['id'] ? ' checked' : '' ?> aria-label="Select <?= $h($d['id']) ?>"></td>
                                 <td><?= $h($d['product'] ?? $d['id']) ?><br><span class="muted sit-small"><?= $h($d['id']) ?></span></td>
                                 <td class="sit-small"><?= $h(($d['vid'] ?? '?') . ':' . ($d['pid'] ?? '?')) ?></td>
+                                <td class="sit-small"><?php
+                                    if (!empty($d['reserved'])) echo 'never opened';
+                                    elseif ($curDev === $d['id'] && in_array($st['connection']['state'] ?? '', ['connected', 'connecting'], true)) echo '<span class="status-ok">connected</span> (' . $h($st['protocol'] ?? '') . ')';
+                                    elseif ($isIgn) echo 'ignored by you';
+                                    elseif (empty($d['probe_ok'])) echo 'not tried (not a radio USB chip) - choose manually';
+                                    elseif ($pr) echo $h(['identified' => 'identified as ' . ($pr['protocol'] ?? '?'), 'unidentified' => 'not identified', 'retry' => 'not identified yet - one more try', 'busy' => 'in use by another program'][$pr['state']] ?? $pr['state']) . (!empty($pr['detail']) && $pr['state'] !== 'identified' ? '<br><span class="muted">' . $h($pr['detail']) . '</span>' : '');
+                                    else echo 'will be tried';
+                                ?></td>
                                 <td class="sit-small"><?= $h($d['reserved_reason'] ?? $d['hint'] ?? 'Unknown device') ?></td></tr>
                         <?php endforeach; ?>
-                        <?php if (empty($st['devices'])): ?><tr><td colspan="4" class="muted">No USB serial devices<?= $st['running'] ? '' : ' (service not running)' ?>.</td></tr><?php endif; ?>
+                        <?php if (empty($st['devices'])): ?><tr><td colspan="5" class="muted">No USB serial devices<?= $st['running'] ? '' : ' (service not running)' ?>.</td></tr><?php endif; ?>
                         </tbody>
                     </table></div>
                     <fieldset><legend>Protocol</legend>
-                        <?php foreach (['meshtastic' => 'Meshtastic', 'meshcore' => 'MeshCore (companion radio firmware)', 'mock-meshtastic' => 'Simulated Meshtastic radio (testing)', 'mock-meshcore' => 'Simulated MeshCore radio (testing)'] as $v => $l): ?>
+                        <?php foreach (['auto' => 'Identify automatically (read-only check)', 'meshtastic' => 'Meshtastic', 'meshcore' => 'MeshCore (companion radio firmware)', 'mock-meshtastic' => 'Simulated Meshtastic radio (testing)', 'mock-meshcore' => 'Simulated MeshCore radio (testing)'] as $v => $l): ?>
                             <label><input type="radio" name="protocol" value="<?= $v ?>"<?= ($sel['protocol'] ?? '') === $v ? ' checked' : '' ?>> <?= $h($l) ?></label><br>
                         <?php endforeach; ?>
                     </fieldset>
-                    <button type="submit">Connect</button>
+                    <button type="submit">Connect manually</button>
                 </form>
-                <?php if (!empty($sel['enabled'])): ?><?= $form('deselect', '<button type="submit">Release radio</button>') ?><?php endif; ?>
+                <?php $nonRes = array_filter($st['devices'] ?? [], static fn($d) => empty($d['reserved'])); ?>
+                <?php if ($nonRes): ?><p class="sit-small">Automatic mode exceptions:
+                    <?php foreach ($nonRes as $d): $isIgn = in_array($d['id'], $ignored, true); ?>
+                        <?= $form($isIgn ? 'unignore' : 'ignore', '<input type="hidden" name="device" value="' . $h($d['id']) . '"><button type="submit" class="sit-small">' . ($isIgn ? 'Allow ' : 'Never touch ') . $h($d['product'] ?? $d['id']) . ' automatically</button>') ?>
+                    <?php endforeach; ?></p><?php endif; ?>
+                <?php if ($mode === 'manual'): ?><?= $form('deselect', '<button type="submit">Release radio</button>') ?><?php endif; ?>
+                <?php if (!empty($st['conn_log'])): ?>
+                    <details class="mesh-log"><summary>Connection history (<?= count($st['conn_log']) ?>)</summary><ol class="sit-small">
+                        <?php foreach (array_reverse($st['conn_log']) as $e): ?><li><?= $h(date('M j H:i:s', (int) $e[0])) ?> &middot; <strong><?= $h($e[1]) ?></strong><?= !empty($e[4]) ? ' &middot; ' . $h($e[4]) : '' ?><?= !empty($e[2]) ? ' &middot; ' . $h($e[2]) : '' ?></li><?php endforeach; ?>
+                    </ol></details>
+                <?php endif; ?>
             <?php endif; ?>
         </section>
 
@@ -255,18 +313,25 @@ $LIMIT_LABELS = [
             <form method="post" class="admin-action-form" style="max-width:none">
                 <input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="save_policy">
                 <div class="table-wrapper"><table class="sit-table">
-                    <thead><tr><th>Channel</th><th>Visitors can read</th><th>Guests may send</th></tr></thead>
+                    <thead><tr><th>Channel</th><th>Encryption</th><th>Visitors can read</th><th>Guests may send</th></tr></thead>
                     <tbody>
-                    <?php $idx = array_unique(array_merge(array_keys($chanName), $pol['public_channels'], $pol['tx_channels'])); sort($idx); ?>
-                    <?php foreach ($idx as $i): ?>
-                        <tr><td><?= $h($chanName[$i] ?? "Channel $i (not on current radio)") ?> <span class="muted sit-small">#<?= (int) $i ?></span></td>
-                            <td><input type="checkbox" name="public[]" value="<?= (int) $i ?>"<?= in_array($i, $pol['public_channels'], true) ? ' checked' : '' ?>></td>
-                            <td><input type="checkbox" name="tx[]" value="<?= (int) $i ?>"<?= in_array($i, $pol['tx_channels'], true) ? ' checked' : '' ?>></td></tr>
+                    <?php $KEYS = ['default' => 'standard public key', 'simple' => 'well-known Meshtastic key (anyone can read)', 'hashtag' => 'hashtag channel (key derived from its name)', 'none' => 'unencrypted', 'custom' => 'private key']; ?>
+                    <?php foreach ($st['channels'] ?? [] as $c): $i = (int) $c['index']; ?>
+                        <tr><td><?= $h($c['name']) ?> <span class="muted sit-small">#<?= $i ?></span><?= !empty($c['standard']) ? ' <span class="status-ok sit-small">standard public channel</span>' : '' ?></td>
+                            <td class="sit-small"><?= $h($KEYS[$c['key'] ?? ''] ?? 'not checked') ?></td>
+                            <td><?php if (!empty($c['standard'])): ?><?= $pol['auto_public_standard'] ? 'yes (automatic)' : 'no - switched off below' ?>
+                                <?php else: ?><input type="hidden" name="ckey_shown[]" value="<?= $h($c['ckey'] ?? '') ?>"><label><input type="checkbox" name="pub_key[]" value="<?= $h($c['ckey'] ?? '') ?>"<?= in_array($c['ckey'] ?? '', $pol['public_channel_keys'], true) ? ' checked' : '' ?>> approve</label><?php endif; ?></td>
+                            <td><input type="checkbox" name="tx[]" value="<?= $i ?>"<?= in_array($i, $pol['tx_channels'], true) ? ' checked' : '' ?>></td></tr>
                     <?php endforeach; ?>
-                    <?php if (!$idx): ?><tr><td colspan="3" class="muted">Connect a radio to list its channels.</td></tr><?php endif; ?>
+                    <?php if (empty($st['channels'])): ?><tr><td colspan="4" class="muted">Connect a radio to list its channels.</td></tr><?php endif; ?>
                     </tbody>
                 </table></div>
-                <p class="muted sit-small">Only mark a channel public if its traffic is already public (e.g. the default Meshtastic/MeshCore public channel). Private channels' messages stay operator-only.</p>
+                <?php $stale = array_diff($pol['public_channel_keys'], array_column($st['channels'] ?? [], 'ckey')); ?>
+                <?php if ($stale): ?><p class="muted sit-small">Also approved, on radios/channels not connected now: <?= $h(implode('; ', $stale)) ?></p><?php endif; ?>
+                <label><input type="checkbox" name="auto_public_standard"<?= $pol['auto_public_standard'] ? ' checked' : '' ?>> <strong>Show the standard public channel conversation to visitors</strong> <span class="muted sit-small">(default on)</span><br>
+                    <span class="muted sit-small">Only a channel PirateBox can verify from the radio's own settings as the protocol's standard public channel (Meshtastic: default key and default name, e.g. LongFast; MeshCore: the well-known Public key). Anything else - including channels with well-known or hashtag keys - is shown only if you approve it above. Approvals apply to this radio, index and name only.</span></label><br>
+                <label><input type="checkbox" name="show_sender_names_public"<?= $pol['show_sender_names_public'] ? ' checked' : '' ?>> <strong>Sender names in the public conversation</strong> <span class="status-bad sit-small">identifying</span><br>
+                    <span class="muted sit-small">The name each sender broadcasts with their message (already public on that channel). Does not publish the node list, IDs or positions. Off: messages show "A node".</span></label><br>
                 <fieldset class="mesh-vis"><legend>What visitors and Live Display can see</legend>
                     <?php $vis = static function (string $k, string $label, string $exposes, bool $identifying) use ($pol, $h): string {
                         return '<label><input type="checkbox" name="' . $h($k) . '"' . (!empty($pol[$k]) ? ' checked' : '') . '> <strong>' . $h($label) . '</strong>'
@@ -332,9 +397,18 @@ $LIMIT_LABELS = [
                     <li class="mesh-msg<?= !empty($m['mine']) ? ' mesh-mine' : '' ?><?= $m['_k'] === 'dm' ? ' mesh-dm' : '' ?>">
                         <span class="mesh-from"><?= $h(!empty($m['mine']) ? 'PirateBox' : ($m['from'] ?? '?')) ?></span>
                         <span class="mesh-text"><?= $h($m['text']) ?></span>
-                        <span class="mesh-meta"><?= $m['_k'] === 'dm' ? '<strong>direct message</strong>' : $h($chanName[(int) ($m['channel'] ?? 0)] ?? 'Channel ' . (int) ($m['channel'] ?? 0)) ?> &middot; <?= $h(piratebox_mesh_ago((int) ($m['rx_time'] ?? 0), $now)) ?><?= isset($m['snr']) ? ' &middot; SNR ' . $h($m['snr']) . ' dB' : '' ?><?= isset($m['rssi']) ? ' &middot; RSSI ' . $h($m['rssi']) . ' dBm' : '' ?><?= isset($m['hops']) ? ' &middot; ' . (int) $m['hops'] . ' hops' : '' ?></span></li>
+                        <span class="mesh-meta"><?= $m['_k'] === 'dm' ? '<strong>direct message</strong>' : $h($m['channel_name'] ?? $chanName[(int) ($m['channel'] ?? 0)] ?? 'Channel ' . (int) ($m['channel'] ?? 0)) . (!empty($m['std']) ? ' <span class="status-ok">public</span>' : ' <span class="muted">private</span>') ?><?= !empty($m['route']) ? ' &middot; ' . $h(['direct' => 'heard directly', 'relayed' => 'relayed', 'mqtt' => 'via MQTT'][$m['route']] ?? '') : '' ?> &middot; <?= $h(piratebox_mesh_ago((int) ($m['rx_time'] ?? 0), $now)) ?><?= isset($m['snr']) ? ' &middot; SNR ' . $h($m['snr']) . ' dB' : '' ?><?= isset($m['rssi']) ? ' &middot; RSSI ' . $h($m['rssi']) . ' dBm' : '' ?><?= isset($m['hops']) ? ' &middot; ' . (int) $m['hops'] . ' hops' : '' ?></span></li>
                 <?php endforeach; ?></ol>
             <?php endif; ?>
+        </section>
+
+        <section class="sit-card mesh-card">
+            <div class="sit-card-head"><h2>Stored history</h2><span class="muted sit-small">on PirateBox's SD card</span></div>
+            <?php $stg = $st['storage'] ?? []; $pubCount = count(array_filter($st['messages'] ?? [], static fn($m) => !empty($m['std']))); ?>
+            <p><?= count($st['messages'] ?? []) ?> channel messages (<?= $pubCount ?> on standard public channels) &middot; <?= count($st['direct'] ?? []) ?> direct messages &middot; <?= count($st['nodes'] ?? []) ?> nodes &middot;
+                files: <?= $h(implode(', ', array_map(static fn($k, $v) => $k . ' ' . round($v / 1024) . ' KB', array_keys($stg), $stg))) ?></p>
+            <p class="muted sit-small">Kept: standard-public channel messages up to 1000 / 30 days; other channel messages up to 200 / 7 days; direct messages up to 100 / 7 days; activity 48 hours. Saved in batches (messages within ~20 s, everything else every 5 min) with atomic writes, so a power cut loses at most a few minutes and never corrupts the file.</p>
+            <?= $form('clear', '<label><input type="checkbox" name="what[]" value="messages"> channel messages</label> <label><input type="checkbox" name="what[]" value="direct"> direct messages</label> <label><input type="checkbox" name="what[]" value="nodes"> node list</label> <label><input type="checkbox" name="what[]" value="activity"> activity counts</label> <button type="submit" class="button-danger">Clear selected</button>') ?>
         </section>
 
         <section class="sit-card mesh-card">
@@ -344,16 +418,48 @@ $LIMIT_LABELS = [
             <?php if ($aa): ?><p><strong>Heard by PirateBox:</strong> <?= (int) ($aa['heard_15m'] ?? 0) ?> nodes in 15 min &middot; <?= (int) ($aa['heard_1h'] ?? 0) ?> in 1 h &middot; <?= (int) ($aa['heard_24h'] ?? 0) ?> in 24 h &middot; <?= (int) ($aa['heard_ever'] ?? 0) ?> ever &middot; <?= (int) ($aa['packets_1h'] ?? 0) ?> packets in the last hour, <?= (int) ($aa['packets_24h'] ?? 0) ?> in 24 h &middot; last packet <?= $h(piratebox_mesh_ago(isset($aa['last_packet_at']) ? (int) $aa['last_packet_at'] : null, $now)) ?></p><?php endif; ?>
             <p class="muted sit-small">Most entries come from the radio's own stored node list ("Last heard" is the radio's record and may predate PirateBox). <strong>Heard by PirateBox</strong> is set only when a packet from that node arrives while PirateBox is connected.</p>
             <?php if (empty($st['nodes'])): ?><p class="sit-none">No nodes yet.</p><?php else: ?>
-            <div class="table-wrapper"><table class="sit-table">
-                <thead><tr><th>Name</th><th>ID</th><th>Last heard</th><th>Heard by PirateBox</th><th>SNR</th><th>Hops</th><th>Battery</th><th>Position</th></tr></thead><tbody>
-                <?php foreach (array_slice($st['nodes'], 0, 150) as $n): ?>
-                    <tr><td><?= $h($n['name'] ?? '?') ?><?= !empty($n['short']) ? ' <span class="muted">(' . $h($n['short']) . ')</span>' : '' ?></td><td class="sit-small"><?= $h($n['node_id']) ?></td>
+            <div class="mesh-tools" id="adm-node-tools"><input type="search" class="mesh-search" id="adm-node-q" placeholder="Search name or ID" aria-label="Search nodes">
+                <select id="adm-node-f" aria-label="Filter nodes"><option value="all">All</option><option value="live">Heard by PirateBox</option><option value="15">Heard in 15 min</option><option value="stored">Radio's list only</option><option value="pos">With position</option></select></div>
+            <div class="table-wrapper"><table class="sit-table" id="adm-nodes">
+                <thead><tr><th data-sort="name">Name</th><th>ID</th><th data-sort="heard">Last heard (radio)</th><th data-sort="live">Heard by PirateBox</th><th data-sort="snr">SNR</th><th data-sort="hops">Hops</th><th>Hardware / role</th><th>Battery</th><th>Position</th></tr></thead><tbody>
+                <?php foreach (array_slice($st['nodes'], 0, 300) as $n): ?>
+                    <tr data-name="<?= $h(strtolower(($n['name'] ?? '') . ' ' . ($n['short'] ?? '') . ' ' . $n['node_id'])) ?>" data-heard="<?= (int) ($n['last_heard'] ?? 0) ?>" data-live="<?= (int) ($n['heard_live'] ?? 0) ?>" data-snr="<?= isset($n['snr']) ? (float) $n['snr'] : -99 ?>" data-hops="<?= isset($n['hops']) ? (int) $n['hops'] : 99 ?>" data-pos="<?= !empty($n['position']) ? 1 : 0 ?>">
+                        <td><?= $h($n['name'] ?? '?') ?><?= !empty($n['short']) ? ' <span class="muted">(' . $h($n['short']) . ')</span>' : '' ?><?= !empty($n['via_mqtt']) ? ' <span class="muted sit-small">via MQTT</span>' : '' ?></td><td class="sit-small"><?= $h($n['node_id']) ?></td>
                         <td><?= $h(piratebox_mesh_ago(isset($n['last_heard']) ? (int) $n['last_heard'] : null, $now)) ?></td>
                         <td><?= !empty($n['heard_live']) ? $h(piratebox_mesh_ago((int) $n['heard_live'], $now)) : '<span class="muted">radio\'s list only</span>' ?></td>
                         <td><?= isset($n['snr']) ? $h($n['snr']) : '&ndash;' ?></td><td><?= isset($n['hops']) ? (int) $n['hops'] : '&ndash;' ?></td>
+                        <td class="sit-small"><?= $h(trim(($n['hw_model'] ?? '') . ' ' . (!empty($n['role']) ? '· ' . $n['role'] : ''))) ?: '&ndash;' ?></td>
                         <td><?= piratebox_mesh_battery_text($n) !== '' ? $h(piratebox_mesh_battery_text($n)) : '&ndash;' ?></td>
-                        <td class="sit-small"><?= !empty($n['position']) ? $h($n['position']['lat'] . ', ' . $n['position']['lon']) : '&ndash;' ?></td></tr>
+                        <td class="sit-small"><?= !empty($n['position']) ? $h($n['position']['lat'] . ', ' . $n['position']['lon']) . (!empty($n['pos_at']) ? ' <span class="status-ok">heard ' . $h(piratebox_mesh_ago((int) $n['pos_at'], $now)) . '</span>' : ' <span class="muted">(stored)</span>') : '&ndash;' ?></td></tr>
                 <?php endforeach; ?></tbody></table></div>
+            <p class="muted sit-small">Click a column heading to sort. Positions are exact here (operator only); visitors see them only if enabled, rounded as set above.</p>
+            <script>
+            (function () {
+                var t = document.getElementById('adm-nodes'), q = document.getElementById('adm-node-q'), f = document.getElementById('adm-node-f');
+                if (!t) return;
+                var rows = Array.prototype.slice.call(t.tBodies[0].rows), now = <?= (int) $now ?>;
+                function apply() {
+                    var s = q.value.toLowerCase(), v = f.value;
+                    rows.forEach(function (r) {
+                        var d = r.dataset, ok = !s || d.name.indexOf(s) >= 0;
+                        if (v === 'live') ok = ok && +d.live > 0; else if (v === '15') ok = ok && now - d.live < 900;
+                        else if (v === 'stored') ok = ok && +d.live === 0; else if (v === 'pos') ok = ok && d.pos === '1';
+                        r.hidden = !ok;
+                    });
+                }
+                q.addEventListener('input', apply); f.addEventListener('change', apply);
+                Array.prototype.forEach.call(t.tHead.querySelectorAll('[data-sort]'), function (th) {
+                    th.style.cursor = 'pointer'; th.tabIndex = 0;
+                    function sortBy() {
+                        var k = th.dataset.sort, asc = k === 'name' || k === 'hops';
+                        rows.sort(function (a, b) { var x = a.dataset[k], y = b.dataset[k]; return k === 'name' ? x.localeCompare(y) : (asc ? x - y : y - x); });
+                        rows.forEach(function (r) { t.tBodies[0].appendChild(r); });
+                    }
+                    th.addEventListener('click', sortBy);
+                    th.addEventListener('keydown', function (e) { if (e.key === 'Enter') sortBy(); });
+                });
+            }());
+            </script>
             <?php endif; ?>
         </section>
         <?php endif; ?>

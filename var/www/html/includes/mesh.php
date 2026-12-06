@@ -23,11 +23,15 @@ const PIRATEBOX_MESH_WINDOW = 600;
 
 const PIRATEBOX_MESH_BOOL_KEYS = ['web_tx_enabled', 'show_nodes_public', 'show_positions', 'show_identity_public',
     'moderation_enabled', 'allow_operator_over_wifi', 'show_stats_public', 'show_history_public',
-    'show_radio_settings_public', 'show_channel_names_public', 'show_node_ids_public'];
+    'show_radio_settings_public', 'show_channel_names_public', 'show_node_ids_public',
+    'auto_public_standard', 'show_sender_names_public'];
 
 const PIRATEBOX_MESH_DEFAULT_POLICY = [
     'web_tx_enabled' => false,
-    'public_channels' => [],
+    'public_channels' => [],      // legacy indexes - reading now uses public_channel_keys
+    'auto_public_standard' => true,
+    'public_channel_keys' => [],
+    'show_sender_names_public' => true,
     'tx_channels' => [],
     'show_nodes_public' => false,
     'show_positions' => false,
@@ -68,7 +72,7 @@ function piratebox_mesh_root(): array
 
 function piratebox_mesh_file(string $name): string
 {
-    if (!in_array($name, ['policy', 'selection', 'passes', 'outbox', 'attempts'], true)) {
+    if (!in_array($name, ['policy', 'selection', 'passes', 'outbox', 'attempts', 'control'], true)) {
         throw new InvalidArgumentException('unknown mesh file');
     }
     return piratebox_mesh_root()['data'] . "/$name.json";
@@ -128,6 +132,12 @@ function piratebox_mesh_clean_policy($raw): array
             sort($v);
             $p[$k] = $v;
         }
+    }
+    if (isset($raw['public_channel_keys']) && is_array($raw['public_channel_keys'])) {
+        $v = array_values(array_unique(array_filter($raw['public_channel_keys'],
+            static fn($x) => is_string($x) && mb_strlen($x) > 0 && mb_strlen($x) <= 120)));
+        sort($v, SORT_STRING);
+        $p['public_channel_keys'] = array_slice($v, 0, 32);
     }
     $lim = (isset($raw['limits']) && is_array($raw['limits'])) ? $raw['limits'] : [];
     foreach (PIRATEBOX_MESH_LIMIT_BOUNDS as $k => [$lo, $hi]) {
@@ -442,6 +452,7 @@ function piratebox_mesh_conn_label(array $st): array
     $map = [
         'not_running' => ['Mesh service not running', 'muted'], 'no_radio' => ['No radio connected', 'muted'],
         'disconnected' => ['Radio disconnected', 'warn'], 'connecting' => ['Connecting to radio...', 'warn'],
+        'identifying' => ['Identifying a radio...', 'warn'],
         'connected' => ['Radio connected', 'ok'], 'error' => ['Radio error', 'bad'], 'stopped' => ['Mesh service stopped', 'muted'],
     ];
     [$t, $tone] = $map[$c] ?? ['Unknown', 'muted'];
@@ -466,4 +477,106 @@ function piratebox_mesh_ago(?int $ts, ?int $now = null): string
     if ($d < 3600) return intdiv($d, 60) . ' min ago';
     if ($d < 172800) return intdiv($d, 3600) . ' h ago';
     return intdiv($d, 86400) . ' days ago';
+}
+
+// ------------------------------------------------------------------ public communications feed
+// (2026-12-05, docs/MESH-DESIGN.md §15). Everything the visitor-facing /mesh/
+// application and its live updates receive. Built ONLY from public.json
+// (which the daemon has already filtered by policy) and re-sanitised here:
+// every string bounded, every number typed, messages kept only when the
+// daemon marked them public (fail closed). No private.json, ever.
+
+if (!function_exists('piratebox_mesh_feed')) {
+    function piratebox_mesh_feed(array $st, int $since = 0, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        $str = static function ($v, int $max): ?string {
+            if (!is_string($v) && !is_int($v) && !is_float($v)) return null;
+            $v = trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', (string) $v) ?? '');
+            return $v === '' ? null : mb_substr($v, 0, $max);
+        };
+        $num = static fn($v, int $dp = 1) => (is_int($v) || is_float($v)) && is_finite((float) $v) ? round((float) $v, $dp) : null;
+        $int = static fn($v) => is_int($v) || (is_float($v) && is_finite($v)) ? (int) $v : null;
+        $conn = is_array($st['connection'] ?? null) ? $st['connection'] : [];
+        $pol = is_array($st['policy'] ?? null) ? $st['policy'] : [];
+        $caps = [];
+        foreach (is_array($st['capabilities'] ?? null) ? $st['capabilities'] : [] as $k => $v) {
+            if (is_bool($v) && is_string($k)) $caps[mb_substr($k, 0, 30)] = $v;
+        }
+        $channels = [];
+        foreach (is_array($st['channels'] ?? null) ? $st['channels'] : [] as $c) {
+            if (!is_array($c)) continue;
+            $channels[] = ['index' => (int) ($c['index'] ?? 0), 'name' => $str($c['name'] ?? null, 30) ?? ('Channel ' . (int) ($c['index'] ?? 0)),
+                           'readable' => ($c['readable'] ?? false) === true, 'standard' => ($c['standard'] ?? false) === true];
+        }
+        $messages = [];
+        foreach (is_array($st['messages'] ?? null) ? $st['messages'] : [] as $m) {
+            if (!is_array($m) || ($m['public'] ?? false) !== true) continue;     // daemon's verdict; fail closed
+            $seq = $int($m['seq'] ?? null) ?? 0;
+            if ($seq <= $since) continue;
+            $f = is_array($m['from'] ?? null) ? $m['from'] : ['name' => $m['from'] ?? null];
+            $from = ['name' => $str($f['name'] ?? null, 40) ?? 'Unknown'];
+            if (($s = $str($f['short'] ?? null, 8)) !== null) $from['short'] = $s;
+            if (($s = $str($f['node_id'] ?? null, 16)) !== null) $from['node_id'] = $s;
+            $messages[] = ['seq' => $seq, 'channel' => (int) ($m['channel'] ?? 0), 'channel_name' => $str($m['channel_name'] ?? null, 30),
+                           'from' => $from, 'text' => $str($m['text'] ?? null, 500) ?? '', 'rx_time' => $int($m['rx_time'] ?? null),
+                           'snr' => $num($m['snr'] ?? null), 'rssi' => $int($m['rssi'] ?? null), 'hops' => $int($m['hops'] ?? null),
+                           'route' => in_array($m['route'] ?? null, ['direct', 'relayed', 'mqtt'], true) ? $m['route'] : null,
+                           'mine' => !empty($m['mine']), 'proto' => in_array($m['proto'] ?? null, ['meshtastic', 'meshcore'], true) ? $m['proto'] : null];
+        }
+        $nodes = [];
+        foreach (array_slice(is_array($st['nodes'] ?? null) ? $st['nodes'] : [], 0, 100) as $n) {
+            if (!is_array($n)) continue;
+            $o = ['name' => $str($n['name'] ?? null, 40), 'short' => $str($n['short'] ?? null, 8), 'last_heard' => $int($n['last_heard'] ?? null),
+                  'snr' => $num($n['snr'] ?? null), 'hops' => $int($n['hops'] ?? null), 'kind' => $str($n['kind'] ?? null, 12),
+                  'hw_model' => $str($n['hw_model'] ?? null, 30), 'role' => $str($n['role'] ?? null, 20),
+                  'battery' => $int($n['battery'] ?? null), 'ext_power' => !empty($n['ext_power'])];
+            if (isset($n['node_id'])) $o['node_id'] = $str($n['node_id'], 16);
+            if (array_key_exists('position', $n)) {
+                $p = is_array($n['position']) ? $n['position'] : null;
+                $o['position'] = $p && is_numeric($p['lat'] ?? null) && is_numeric($p['lon'] ?? null)
+                    ? ['lat' => (float) $p['lat'], 'lon' => (float) $p['lon'], 'precision' => in_array($p['precision'] ?? '', ['area', 'approx', 'exact'], true) ? $p['precision'] : 'area']
+                    : null;
+                $o['pos_at'] = $int($n['pos_at'] ?? null);
+            }
+            $nodes[] = $o;
+        }
+        $act = is_array($st['activity'] ?? null) ? $st['activity'] : [];
+        $activity = [];
+        foreach (['known_nodes', 'heard_15m', 'heard_1h', 'heard_24h', 'heard_ever', 'packets_1h', 'packets_24h', 'messages_24h', 'last_packet_at', 'connected_since'] as $k) {
+            if (array_key_exists($k, $act)) $activity[$k] = $int($act[$k]);
+        }
+        if (isset($act['history']) && is_array($act['history'])) {
+            $activity['history'] = [];
+            foreach (array_slice($act['history'], -24) as $row) {
+                if (!is_array($row) || count($row) < 4) continue;
+                $row = array_values($row);
+                $activity['history'][] = [(int) $row[0], (int) ($row[1] ?? 0), (int) ($row[2] ?? 0), (int) ($row[3] ?? 0),
+                                          $num($row[4] ?? null), $num($row[5] ?? null, 2)];
+            }
+        }
+        $r = is_array($st['radio'] ?? null) ? $st['radio'] : [];
+        $rs = is_array($st['radio_settings'] ?? null) ? $st['radio_settings'] : [];
+        $id = is_array($st['identity'] ?? null) ? $st['identity'] : [];
+        return [
+            'schema' => 1, 'now' => $now, 'updated_at' => $int($st['updated_at'] ?? null),
+            'installed' => (bool) ($st['installed'] ?? false), 'running' => (bool) ($st['running'] ?? false),
+            'state' => $str($conn['state'] ?? null, 20) ?? 'not_running', 'detail' => $str($conn['detail'] ?? null, 200),
+            'since' => $int($conn['since'] ?? null), 'protocol' => in_array($st['protocol'] ?? null, ['meshtastic', 'meshcore'], true) ? $st['protocol'] : null,
+            'web_tx_enabled' => !empty($st['web_tx_enabled']),
+            'identity' => array_filter(['name' => $str($id['name'] ?? null, 40), 'short' => $str($id['short'] ?? null, 8)]),
+            'radio_settings' => array_filter(['region' => $str($rs['region'] ?? null, 20), 'modem' => $str($rs['modem'] ?? null, 40)]),
+            'radio' => array_filter(['channel_util' => $num($r['channel_util'] ?? null), 'air_util_tx' => $num($r['air_util_tx'] ?? null, 2),
+                                     'power' => in_array($r['power'] ?? null, ['external', 'battery'], true) ? $r['power'] : null,
+                                     'battery' => $int($r['battery'] ?? null)], static fn($v) => $v !== null),
+            'capabilities' => $caps, 'channels' => $channels, 'messages' => array_slice($messages, -300),
+            'nodes' => $nodes, 'activity' => $activity,
+            'visibility' => [
+                'public_conversation' => ($pol['auto_public_standard'] ?? true) === true || array_filter($channels, static fn($c) => $c['readable']) !== [],
+                'nodes' => !empty($pol['show_nodes_public']), 'positions' => !empty($pol['show_positions']),
+                'stats' => !empty($pol['show_stats_public']), 'history' => !empty($pol['show_history_public']),
+                'sender_names' => ($pol['show_sender_names_public'] ?? true) === true,
+            ],
+        ];
+    }
 }

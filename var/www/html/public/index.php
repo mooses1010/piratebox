@@ -203,6 +203,7 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
             <div class="hero-actions">
                 <a href="/messages.php">Logbook</a>
                 <a href="/display/"><?= htmlspecialchars(piratebox_t('home.display.title')) ?></a>
+                <a href="/mesh/">Mesh radio messages</a>
                 <a href="/help.php">Help / About This PirateBox</a>
                 <a href="/utility/">Full Utility Library</a>
             </div>

@@ -64,7 +64,7 @@ class Proto(unittest.TestCase):
         self.assertNotIn("psk", blob)
         self.assertIn({"type": "ready"}, ev)
         chans = [e for e in ev if e["type"] == "channel"]
-        self.assertEqual([c["name"] for c in chans], ["Primary", "Family"])
+        self.assertEqual([(c["name"], c["key"]) for c in chans], [("", "default"), ("Family", "custom")])
         self.assertTrue(any(e.get("region") == "US" for e in ev))
         r.inject_text("hello", 0)
         msg = [e for e in a.feed(r.read()) if e["type"] == "message"][0]
@@ -209,11 +209,15 @@ class Engine(unittest.TestCase):
         self.assertTrue(devs["usb-1a86_USB_Single_Serial_5CBB028993-if00"]["reserved"])
         self.assertIn("Espressif", devs["usb-Espressif_heltec-if00"]["hint"])
 
-    def test_nothing_opened_without_selection(self):
+    def test_nothing_opened_when_off(self):
         self.fake_device("usb-Espressif_heltec-if00", "ttyACM1", "ABC")
+        self.put("selection.json", {"mode": "off"})
         self.run_ticks()
         self.assertEqual(self.opened, [])
         self.assertEqual(self.m.conn["state"], "no_radio")
+        self.put("selection.json", {"enabled": False})      # pre-2026-12-05 "Release radio" = off
+        self.run_ticks()
+        self.assertEqual(self.opened, [])
 
     def test_reserved_device_never_opened_even_if_selected(self):
         self.fake_device("usb-1a86_USB_Single_Serial_5CBB028993-if00", "ttyACM0", "5CBB028993", "1a86", "55d3")
@@ -377,7 +381,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(a["known_nodes"], 53)
         self.assertEqual((a["heard_1h"], a["heard_24h"], a["heard_ever"]), (3, 3, 3))
         self.assertEqual((a["packets_1h"], a["messages_24h"]), (4, 1))
-        self.assertEqual(a["history"][-1][1:], [4, 1, 3])
+        self.assertEqual(a["history"][-1][1:4], [4, 1, 3])
         self.assertEqual(len(a["history"]), 24)
         self.assertNotIn("pkt", self.m.state["nodes"]["!00000001"])
         # restart mid-hour: distinct-node count is not inflated by re-hearing
@@ -457,9 +461,9 @@ class Engine(unittest.TestCase):
         self.put("selection.json", {"enabled": True, "protocol": "mock-meshcore"})
         self.run_ticks(3)
         self.assertEqual(self.m.channels["0"]["name"], "Public")
-        self.radios["r"].inject_text("on two", 2)
+        self.radios["r"].inject_text("on five", 5)
         self.run_ticks(2)
-        self.assertEqual(self.m.channels["2"]["role"], "observed")
+        self.assertEqual(self.m.channels["5"]["role"], "observed")
 
     def test_serial_transport_does_not_force_dtr_rts(self):
         import inspect
@@ -479,6 +483,263 @@ class Engine(unittest.TestCase):
         rec = self.m.state["tx"]["m1"]
         self.assertEqual(rec["state"], "accepted")
         self.assertIn("unknown", rec["detail"])
+
+
+class _Silent:
+    def __init__(self, text=b""):
+        self.text, self.written, self.closed = text, [], False
+
+    def read(self):
+        b, self.text = self.text, b""
+        return b
+
+    def write(self, data):
+        self.written.append(bytes(data))
+
+    def close(self):
+        self.closed = True
+
+
+class Discovery(unittest.TestCase):
+    """Plug-and-play: auto mode, bounded read-only identification (2026-12-05)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = self.tmp.name
+        self.data, self.by_id, self.sys = os.path.join(d, "data"), os.path.join(d, "by-id"), os.path.join(d, "sys")
+        self.state_dir = os.path.join(d, "state")
+        os.makedirs(self.data)
+        os.makedirs(self.by_id)
+        self.t = [N]
+        self.opened, self.kinds, self.transports = [], {}, []
+
+        def factory(sel, dev):
+            self.opened.append((dev["id"], sel["protocol"]))
+            kind = self.kinds.get(dev["id"], "silent")
+            if kind == "busy":
+                raise OSError(11, "Resource temporarily unavailable (held by another program)")
+            if kind in ("meshtastic", "meshcore"):
+                tr = mesh.MockTransport(kind)
+                tr.radio.now = lambda: self.t[0]
+            else:
+                tr = _Silent(b"MeshCore Repeater v1.9.0\r\nlog: advert sent\r\n" if kind == "cli" else b"")
+            self.transports.append(tr)
+            return tr
+        self.factory = factory
+        self.m = self.make()
+
+    def make(self):
+        return mesh.Mesh(self.data, self.state_dir, os.path.join(self.tmp.name, "run"), self.by_id, self.sys,
+                         clock=lambda: self.t[0], transport_factory=self.factory, log=lambda m: None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def plug(self, name, tty, serial, vid="303a", pid="1001", kind="meshtastic", devnum=5):
+        self.kinds[name] = kind
+        devdir = os.path.join(self.sys, "devices", tty)
+        os.makedirs(os.path.join(devdir, "iface"), exist_ok=True)
+        for k, v in (("idVendor", vid), ("idProduct", pid), ("serial", serial), ("product", "Radio"),
+                     ("busnum", "1"), ("devnum", str(devnum))):
+            open(os.path.join(devdir, k), "w").write(v)
+        link = os.path.join(self.sys, "class/tty", tty)
+        os.makedirs(link, exist_ok=True)
+        if not os.path.islink(os.path.join(link, "device")):
+            os.symlink(os.path.join(devdir, "iface"), os.path.join(link, "device"))
+        if not os.path.islink(os.path.join(self.by_id, name)):
+            os.symlink(f"/dev/{tty}", os.path.join(self.by_id, name))
+
+    def unplug(self, name):
+        os.unlink(os.path.join(self.by_id, name))
+
+    def put(self, name, data):
+        json.dump(data, open(os.path.join(self.data, name), "w"))
+
+    def ticks(self, seconds, step=1.0):
+        end = self.t[0] + seconds
+        while self.t[0] < end:
+            self.m.tick()
+            self.t[0] += step
+
+    def test_auto_is_default_and_identifies_meshtastic(self):
+        self.plug("usb-Silicon_Labs_CP2102-if00-port0", "ttyUSB0", "0001", "10c4", "ea60")
+        self.ticks(8)
+        self.assertEqual(self.m.selection()["mode"], "auto")
+        self.assertEqual(self.m.conn["state"], "connected")
+        self.assertEqual(self.m.identity["protocol"], "meshtastic")
+        self.assertEqual(self.m.conn["device"]["how"], "auto")
+        self.assertEqual(len(self.opened), 1)        # the probe connection IS the session: no re-open
+
+    def test_auto_identifies_meshcore_after_meshtastic_stage(self):
+        self.plug("usb-Seeed_XIAO-if00", "ttyACM1", "XYZ", "2886", "8045", kind="meshcore")
+        self.ticks(45)
+        self.assertEqual(self.m.conn["state"], "connected")
+        self.assertEqual(self.m.identity["protocol"], "meshcore")
+        self.assertEqual({c["name"]: c["standard"] for c in self.m.channel_view()},
+                         {"Public": True, "#hike": False, "Crew": False})
+
+    def test_probes_never_contain_command_bytes(self):
+        for nonce_t in range(0, 5000, 7):
+            a = P.Meshtastic(now=lambda: N + nonce_t)
+            self.assertTrue(P.probe_safe(a.handshake()))
+        mc = P.MeshCore().probe()[0]
+        self.assertFalse(set(mc) & set(b"\r\n"))
+        self.assertNotIn(bytes([P.MT_START1, P.MT_START2]), mc)
+        # each protocol's mock ignores the other protocol's probe
+        r = P.MockRadio("meshtastic")
+        r.write(mc)
+        self.assertEqual(r.read(), b"")
+        r = P.MockRadio("meshcore")
+        for f in P.Meshtastic().handshake():
+            r.write(f)
+        self.assertEqual(r.read(), b"")
+
+    def test_supervisor_and_unknown_vendors_never_probed(self):
+        self.plug("usb-1a86_USB_Single_Serial_5CBB028993-if00", "ttyACM0", "5CBB028993", "1a86", "55d3")
+        self.plug("usb-u-blox_GNSS-if00", "ttyACM2", "G1", "1546", "01a7", kind="silent")
+        self.ticks(60)
+        self.assertEqual(self.opened, [])
+        self.assertEqual(self.m.conn["state"], "no_radio")
+
+    def test_unidentified_device_left_alone_until_replugged(self):
+        self.plug("usb-Espressif_board-if00", "ttyACM1", "E1", "303a", "1001", kind="cli")
+        self.ticks(40)
+        self.assertEqual(self.m.conn["state"], "no_radio")
+        self.assertEqual(len(self.opened), 1)
+        self.ticks(mesh.PROBE_RETRY_S + 40)          # one more attempt per plug-in (slow-booting radios)
+        self.assertEqual(len(self.opened), 2)
+        tr = self.transports[0]
+        self.assertTrue(tr.closed)
+        self.assertTrue(all(not (set(w) & set(b"\r\n")) for w in tr.written))   # console never executes
+        dev = next(d for d in self.m.status(pol.clean_policy({}))[1]["devices"] if d["id"] == "usb-Espressif_board-if00")
+        self.assertEqual(dev["probe"]["state"], "unidentified")
+        self.assertIn("companion", dev["probe"]["detail"])
+        self.ticks(300)
+        self.assertEqual(len(self.opened), 2)        # then left alone
+        self.plug("usb-Espressif_board-if00", "ttyACM1", "E1", "303a", "1001", kind="meshtastic", devnum=9)
+        self.ticks(8)                                # re-plugged: new USB device number -> tried again
+        self.assertEqual(self.m.conn["state"], "connected")
+
+    def test_busy_port_retried_later_not_shared(self):
+        self.plug("usb-Espressif_board-if00", "ttyACM1", "E1", kind="busy")
+        self.ticks(10)
+        self.assertEqual(len(self.opened), 1)
+        self.ticks(mesh.BUSY_RETRY_S)
+        self.assertEqual(len(self.opened), 2)
+
+    def test_unplug_and_replug_reconnects_automatically(self):
+        self.plug("usb-Silicon_Labs_CP2102-if00-port0", "ttyUSB0", "0001", "10c4", "ea60")
+        self.ticks(8)
+        self.unplug("usb-Silicon_Labs_CP2102-if00-port0")
+        self.ticks(5)
+        self.assertEqual(self.m.conn["state"], "disconnected")
+        self.plug("usb-Silicon_Labs_CP2102-if00-port0", "ttyUSB1", "0001", "10c4", "ea60", devnum=12)
+        self.ticks(8)
+        self.assertEqual(self.m.conn["state"], "connected")
+        states = [e[1] for e in self.m.state["conn_log"]]
+        self.assertEqual(states.count("connected"), 2)
+
+    def test_manual_auto_protocol_probes_chosen_unknown_device(self):
+        self.plug("usb-FTDI_odd-if00", "ttyUSB3", "F1", "0403", "6001", kind="meshtastic")
+        self.ticks(10)
+        self.assertEqual(self.opened, [])
+        self.put("selection.json", {"mode": "manual", "device": "usb-FTDI_odd-if00", "protocol": "auto"})
+        self.ticks(8)
+        self.assertEqual(self.m.conn["state"], "connected")
+        self.put("selection.json", {"mode": "off"})
+        self.ticks(3)
+        self.assertEqual(self.m.conn["state"], "no_radio")
+        self.assertIsNone(self.m.transport)
+
+    # ---------------------------------------------------- public conversation
+    def _connected(self):
+        self.plug("usb-Silicon_Labs_CP2102-if00-port0", "ttyUSB0", "0001", "10c4", "ea60")
+        self.ticks(8)
+        return self.m.transport.radio
+
+    def test_standard_public_channel_is_readable_private_never(self):
+        r = self._connected()
+        chans = {c["index"]: c for c in self.m.channel_view()}
+        self.assertEqual((chans[0]["name"], chans[0]["standard"]), ("LongFast", True))
+        self.assertFalse(chans[1]["standard"])
+        r.inject_text("public hello", 0)
+        r.inject_text("family secret", 1)
+        r.inject_text("dm secret", 0, to=0x1A2B3C4D)
+        self.ticks(2)
+        pub, priv = self.m.status(pol.clean_policy({}))
+        dump = json.dumps(pub)
+        self.assertEqual([m["text"] for m in pub["messages"]], ["public hello"])
+        self.assertEqual(pub["messages"][0]["from"], {"name": "Hilltop Node", "short": "HILL"})
+        self.assertEqual(pub["messages"][0]["route"], "relayed")
+        for secret in ("family secret", "dm secret", "Family", "0badc0de", "SECRETKEY"):
+            self.assertNotIn(secret, dump)
+        self.assertEqual(len(priv["messages"]), 2)
+        # operator switch off -> nothing; names off -> anonymous sender
+        self.assertEqual(self.m.status(pol.clean_policy({"auto_public_standard": False}))[0]["messages"], [])
+        p2 = self.m.status(pol.clean_policy({"show_sender_names_public": False}))[0]
+        self.assertEqual(p2["messages"][0]["from"], {"name": "A node"})
+        p3 = self.m.status(pol.clean_policy({"show_node_ids_public": True}))[0]
+        self.assertEqual(p3["messages"][0]["from"]["node_id"], "!0badc0de")
+
+    def test_non_standard_channels_need_approval_bound_to_this_radio(self):
+        r = self._connected()
+        r.inject_text("family news", 1)
+        self.ticks(2)
+        fam = next(c for c in self.m.channel_view() if c["index"] == 1)
+        self.assertEqual(self.m.status(pol.clean_policy({}))[0]["messages"], [])
+        ok = self.m.status(pol.clean_policy({"public_channel_keys": [fam["ckey"]]}))[0]
+        self.assertEqual([m["text"] for m in ok["messages"]], ["family news"])
+        other = fam["ckey"].replace("!1a2b3c4d", "!99999999")
+        self.assertEqual(self.m.status(pol.clean_policy({"public_channel_keys": [other]}))[0]["messages"], [])
+        self.assertEqual(self.m.status(pol.clean_policy({"public_channels": [1]}))[0]["messages"], [])  # legacy index: ignored
+
+    def test_classification_rules(self):
+        std = mesh.channel_standard
+        self.assertTrue(std({"key": "default", "name": ""}, "LongFast", "meshtastic"))
+        self.assertTrue(std({"key": "default", "name": "LongFast"}, "LongFast", "meshtastic"))
+        self.assertFalse(std({"key": "default", "name": "Hikers"}, "LongFast", "meshtastic"))
+        self.assertFalse(std({"key": "simple", "name": ""}, "LongFast", "meshtastic"))
+        self.assertFalse(std({"key": "none", "name": ""}, "LongFast", "meshtastic"))
+        self.assertFalse(std({"key": "default", "name": ""}, "custom", "meshtastic"))
+        self.assertFalse(std({"key": None, "name": "Public"}, None, "meshcore"))   # unverified slot 0
+        self.assertEqual(P.Meshtastic.key_class(b"\x01"), "default")
+        self.assertEqual(P.Meshtastic.key_class(b""), "none")
+        self.assertEqual(P.Meshtastic.key_class(b"\x05"), "simple")
+        self.assertEqual(P.Meshtastic.key_class(b"k" * 32), "custom")
+
+    def test_history_survives_disconnect_restart_and_is_bounded(self):
+        r = self._connected()
+        r.inject_text("before unplug", 0, packet_id=4242)
+        self.ticks(2)
+        r.inject_text("before unplug", 0, packet_id=4242)    # same packet heard again: duplicate
+        self.ticks(30)
+        self.unplug("usb-Silicon_Labs_CP2102-if00-port0")
+        self.ticks(3)
+        pub = self.m.status(pol.clean_policy({}))[0]
+        self.assertEqual([m["text"] for m in pub["messages"]], ["before unplug"])
+        self.m.save_state(force=True)
+        self.assertTrue(os.path.exists(os.path.join(self.state_dir, "messages.json")))
+        m2 = self.make()
+        self.assertEqual([m["text"] for m in m2.status(pol.clean_policy({}))[0]["messages"]], ["before unplug"])
+        for i in range(mesh.PRIVATE_MSG_MAX + 30):
+            m2.state["messages"].append({"scope": "channel", "channel": 1, "text": f"p{i}", "std": False, "rx_time": N})
+        m2.state["messages"].append({"scope": "channel", "channel": 1, "text": "old", "std": False, "rx_time": N - 8 * 86400})
+        m2.prune_messages()
+        priv = [m for m in m2.state["messages"] if not m.get("std")]
+        self.assertEqual(len(priv), mesh.PRIVATE_MSG_MAX)
+        self.assertNotIn("old", [m["text"] for m in priv])
+
+    def test_operator_can_clear_history(self):
+        r = self._connected()
+        r.inject_text("to be cleared", 0)
+        self.ticks(2)
+        self.put("control.json", {"id": "c1", "clear": ["messages", "activity", "bogus"]})
+        self.ticks(2)
+        self.assertEqual(self.m.state["messages"], [])
+        self.assertEqual(self.m.state["control_done"], "c1")
+        r.inject_text("new one", 0)
+        self.ticks(2)
+        self.assertEqual(len(self.m.state["messages"]), 1)     # same request id is not re-applied
 
 
 if __name__ == "__main__":

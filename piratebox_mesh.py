@@ -1,16 +1,27 @@
 #!/usr/bin/env python3
 """PirateBox Mesh Communications daemon (docs/MESH-DESIGN.md).
 
-Bring-your-own-radio: an operator plugs a Meshtastic or MeshCore device into
-USB, picks it on /admin/mesh.php, and PirateBox shows what the radio hears
+Plug-and-play radio: in the default "auto" mode a Meshtastic or MeshCore
+device plugged into USB is identified with bounded read-only probes and
+connected; "manual" uses exactly the device/protocol the operator picked on
+/admin/mesh.php; "off" opens nothing. PirateBox shows what the radio hears
 and - only when the operator has switched it on and policy allows - sends
 text messages through it.
 
 Safety properties (tested in tools/test_mesh.py):
-  * Never opens a serial port the operator has not selected. Discovery only
-    reads /dev/serial/by-id names and USB descriptors from sysfs.
+  * Discovery reads only /dev/serial/by-id names and USB descriptors from
+    sysfs. In auto mode only devices whose USB vendor is a radio chip family
+    (PROBE_VENDORS) are probed - a hint for WHICH devices to try, never for
+    which firmware runs on them. Other devices are opened only if the
+    operator picks them in manual mode. "off" opens nothing.
+  * Identification (docs/MESH-DESIGN.md §13): the Meshtastic want_config
+    request, then a MeshCore DEVICE_QUERY - both read-only, neither contains
+    CR/LF (so a text console never executes them) and the Meshtastic one
+    contains no MeshCore frame byte. At most ~27 s per device; a device
+    that answers neither is left alone until it is unplugged and plugged in
+    again (or chosen manually). Never reflashes, resets or configures.
   * Never opens the ESP32-S3 supervisor's bridge (or any excluded serial),
-    even if selected.
+    in any mode.
   * Opens the port exclusively, without toggling DTR/RTS where the OS
     allows, and sends only read/handshake requests and plain text. No
     configuration, channel, key, region, identity or firmware change can be
@@ -21,8 +32,9 @@ Safety properties (tested in tools/test_mesh.py):
     are discarded at parse time.
 
 Files:
-  /var/www/html/data/mesh/{selection,policy,outbox}.json   operator/web side (read here)
-  /var/lib/piratebox-mesh/state.json                       nodes, messages, tx records
+  /var/www/html/data/mesh/{selection,policy,outbox,control}.json   operator/web side (read here)
+  /var/lib/piratebox-mesh/state.json      nodes, activity, stats, tx records, connection log
+  /var/lib/piratebox-mesh/messages.json   channel messages + direct messages (bounded by count and age)
   /run/piratebox-mesh/public.json   0644  what any visitor may see (policy-filtered)
   /run/piratebox-mesh/private.json  0640  everything, for the operator/guest pages (group www-data via setup)
 
@@ -63,8 +75,23 @@ RADIO_HINTS = {
     "2e8a:": "Raspberry Pi RP2040 (RAK11310, Pico-based radios)",
 }
 
-MAX_MESSAGES = 500
-MAX_DIRECT = 200
+# USB vendors of chips found on mesh radios. Auto mode probes ONLY these
+# (a hint for which devices to try - never proof of the firmware).
+PROBE_VENDORS = {"303a", "239a", "10c4", "1a86", "2e8a", "2886"}
+# Opening a CP210x/CH340 port can reset an ESP32 radio, so the first request
+# may arrive while it is still booting: repeat it, and give every plug-in one
+# more full attempt (PROBE_ATTEMPTS) before leaving the device alone.
+PROBE_MT_SENDS, PROBE_MT_S = (0, 5, 10, 16), 22  # Meshtastic stage
+PROBE_ATTEMPTS, PROBE_RETRY_S = 2, 90
+PROBE_MC_SENDS, PROBE_MC_S = (0, 4), 9           # MeshCore stage
+BUSY_RETRY_S = 60
+
+# Message retention (privacy in storage itself: private traffic is kept
+# shorter and smaller). Standard-public channel messages / everything else.
+PUBLIC_MSG_MAX, PUBLIC_MSG_AGE = 1000, 30 * 86400
+PRIVATE_MSG_MAX, PRIVATE_MSG_AGE = 200, 7 * 86400
+MAX_DIRECT, DIRECT_AGE = 100, 7 * 86400
+MSG_SAVE_S = 20
 MAX_NODES = 300
 MAX_TX = 300
 ACTIVITY_HOURS = 48
@@ -91,7 +118,7 @@ def _battery_flag(ev):
 class _Handled(Exception):
     """Internal: the tick already dealt with the transport (e.g. gave up)."""
 DISCOVER_S = 3
-STATE_SAVE_S = 60
+STATE_SAVE_S = 300
 
 
 def now_s():
@@ -139,7 +166,8 @@ def _sysfs_usb(tty_name, sys_root="/sys"):
         except OSError:
             return None
     return {"vid": rd("idVendor"), "pid": rd("idProduct"), "serial": rd("serial"),
-            "manufacturer": rd("manufacturer"), "product": rd("product")}
+            "manufacturer": rd("manufacturer"), "product": rd("product"),
+            "usbdev": f"{rd('busnum')}-{rd('devnum')}"}
 
 
 def hint_for(vid, pid):
@@ -163,6 +191,10 @@ def discover(by_id=BY_ID, sys_root="/sys", excluded=EXCLUDED_SERIALS):
             "reserved": reserved,
             "reserved_reason": "ESP32-S3 hardware supervisor - never used for mesh" if reserved else None,
             "hint": None if reserved else hint_for(usb.get("vid"), usb.get("pid")),
+            "probe_ok": not reserved and (usb.get("vid") or "") in PROBE_VENDORS,
+            # changes on every re-plug (new USB device number), so a device that
+            # failed identification is retried only after it is plugged in again
+            "key": f"{name}@{usb.get('usbdev')}",
         })
     return out
 
@@ -225,6 +257,32 @@ class MockTransport:
 
 
 # ------------------------------------------------------------------ engine
+def channel_display(c, modem, protocol):
+    """Name a person would recognise. Meshtastic's unnamed channel is shown
+    under the modem preset name, as the phone app does ("LongFast")."""
+    if c.get("name"):
+        return c["name"]
+    if protocol == "meshtastic" and modem and modem != "custom":
+        return modem
+    return "Primary" if c.get("role") == "primary" else f"Channel {c['index']}"
+
+
+def channel_standard(c, modem, protocol):
+    """True only for the protocol's standard PUBLIC channel, established from
+    the radio's own configuration (docs/MESH-DESIGN.md §14):
+      Meshtastic: the default key (psk 0x01) AND either no name or the name of
+                  the current modem preset - exactly what the stock firmware
+                  ships and every phone app shows as e.g. "LongFast".
+      MeshCore:   the documented well-known public key.
+    Same frequency, a decodable message or a well-known 'simple'/hashtag key
+    is NOT enough."""
+    if c.get("key") != "default":
+        return False
+    if protocol == "meshtastic":
+        return bool(modem) and modem != "custom" and c.get("name", "") in ("", modem)
+    return protocol == "meshcore"
+
+
 class Mesh:
     def __init__(self, data_dir=DATA_DIR, state_dir=STATE_DIR, run_dir=RUN_DIR, by_id=BY_ID,
                  sys_root="/sys", clock=now_s, transport_factory=None, log=None):
@@ -241,36 +299,107 @@ class Mesh:
         self.backoff = 5
         self.last_hb = 0.0
         self.dirty = False
+        self.msg_dirty = False
         self.last_save = self.now()
+        self.last_msg_save = self.now()
         self.devices = []
         self.last_discover = 0.0
         self.inflight = {}  # radio ref -> outbox id
+        self.probe = None   # identification in progress
+        self.probed = {}    # device key -> {"state", "detail", "at", "retry_at", "protocol"}
+        self.mode = "auto"
 
     # -- persistence
     def _load_state(self):
         st = read_json(os.path.join(self.state_dir, "state.json"), {}) or {}
-        return {"nodes": st.get("nodes") or {}, "messages": st.get("messages") or [],
-                "direct": st.get("direct") or [], "tx": st.get("tx") or {}, "history": st.get("history") or [],
-                "stats": st.get("stats") or {"rx": 0, "tx_sent": 0, "tx_refused": 0, "connections": 0},
-                # Anonymous activity per hour: {hour_epoch: [packets, messages, distinct_nodes]}
-                "activity": st.get("activity") if isinstance(st.get("activity"), dict) else {}}
+        msgs = read_json(os.path.join(self.state_dir, "messages.json"), None)
+        if not isinstance(msgs, dict):
+            msgs = {"messages": st.get("messages") or [], "direct": st.get("direct") or [], "seq": 0}
+        out = {"nodes": st.get("nodes") or {}, "messages": msgs.get("messages") or [],
+               "direct": msgs.get("direct") or [], "seq": int(msgs.get("seq") or 0),
+               "tx": st.get("tx") or {}, "history": st.get("history") or [],
+               "stats": st.get("stats") or {"rx": 0, "tx_sent": 0, "tx_refused": 0, "connections": 0},
+               # Anonymous activity per hour: {hour_epoch: [packets, messages, distinct_nodes, ch_util, air_tx]}
+               "activity": st.get("activity") if isinstance(st.get("activity"), dict) else {},
+               "conn_log": st.get("conn_log") or [], "radios": st.get("radios") or {},
+               "control_done": st.get("control_done")}
+        for m in out["messages"] + out["direct"]:
+            if "seq" not in m:
+                out["seq"] += 1
+                m["seq"] = out["seq"]
+        return out
+
+    def save_messages(self):
+        try:
+            write_atomic(os.path.join(self.state_dir, "messages.json"),
+                         {k: self.state[k] for k in ("messages", "direct", "seq")}, 0o600)
+            self.msg_dirty = False
+            self.last_msg_save = self.now()
+        except OSError as e:
+            self.log(f"could not save messages: {e}")
 
     def save_state(self, force=False):
+        if self.msg_dirty or force:
+            self.save_messages()
         if not (self.dirty or force):
             return
         try:
-            write_atomic(os.path.join(self.state_dir, "state.json"), self.state, 0o600)
+            write_atomic(os.path.join(self.state_dir, "state.json"),
+                         {k: v for k, v in self.state.items() if k not in ("messages", "direct", "seq")}, 0o600)
             self.dirty = False
             self.last_save = self.now()
         except OSError as e:
             self.log(f"could not save state: {e}")
 
+    def storage_usage(self):
+        out = {}
+        for f in ("state.json", "messages.json"):
+            try:
+                out[f] = os.path.getsize(os.path.join(self.state_dir, f))
+            except OSError:
+                out[f] = 0
+        return out
+
     def policy(self):
         return policy_mod.clean_policy(read_json(os.path.join(self.data_dir, "policy.json"), {}))
 
     def selection(self):
-        sel = read_json(os.path.join(self.data_dir, "selection.json"), {}) or {}
-        return sel if isinstance(sel, dict) and sel.get("enabled") else None
+        """{"mode": "auto"|"manual"|"off", ...}. No file = auto (the default).
+        Files written before modes existed: enabled -> manual, released -> off."""
+        path = os.path.join(self.data_dir, "selection.json")
+        if not os.path.exists(path):
+            return {"mode": "auto"}
+        sel = read_json(path, {})
+        if not isinstance(sel, dict):
+            return {"mode": "off"}   # unreadable: fail closed
+        mode = sel.get("mode")
+        if mode not in ("auto", "manual", "off"):
+            mode = "manual" if sel.get("enabled") else ("off" if "enabled" in sel else "auto")
+        if mode == "manual" and not sel.get("protocol"):
+            mode = "off"
+        sel["mode"] = mode
+        return sel
+
+    # -- control requests from the admin page (history clearing)
+    def process_control(self):
+        c = read_json(os.path.join(self.data_dir, "control.json"), {}) or {}
+        cid = c.get("id") if isinstance(c, dict) else None
+        if not isinstance(cid, str) or cid == self.state.get("control_done"):
+            return
+        what = set(c.get("clear") or []) & {"messages", "direct", "nodes", "activity"}
+        for k in what:
+            if k in ("messages", "direct"):
+                self.state[k] = []
+                self.msg_dirty = True
+            elif k == "nodes":
+                self.state["nodes"] = {}
+                self._hour_nodes = None
+            elif k == "activity":
+                self.state["activity"] = {}
+        self.state["control_done"] = cid
+        self.dirty = True
+        self.log(f"operator cleared: {', '.join(sorted(what)) or 'nothing'}")
+        self.save_state(force=True)
 
     # -- connection management
     def _default_transport(self, sel, dev):
@@ -281,7 +410,7 @@ class Mesh:
     def wanted_device(self, sel):
         """The selected device, if present and allowed. Never guesses."""
         if sel.get("protocol", "").startswith("mock-"):
-            return {"id": "simulated", "serial": None, "reserved": False, "simulated": True}
+            return {"id": "simulated", "serial": None, "reserved": False, "simulated": True, "key": "simulated"}
         for d in self.devices:
             if d["id"] == sel.get("device"):
                 if d["reserved"]:
@@ -291,12 +420,32 @@ class Mesh:
                 return d
         return None
 
+    def auto_candidate(self, sel):
+        ignored = set(sel.get("ignored") or [])
+        now = self.now()
+        cands = []
+        for d in self.devices:
+            if d["reserved"] or d["id"] in ignored or not d.get("probe_ok"):
+                continue
+            pr = self.probed.get(d["key"])
+            if pr and (pr["state"] == "unidentified" or now < pr.get("retry_at", 0)):
+                continue
+            cands.append(d)
+        last = (self.state.get("radios") or {})
+        cands.sort(key=lambda d: (d["id"] not in last, d["id"]))
+        return cands[0] if cands else None
+
     def set_conn(self, state, detail=None, device=None):
         if state != self.conn["state"]:
             self.log(f"radio {self.conn['state']} -> {state}" + (f" ({detail})" if detail else ""))
             self.conn = {"state": state, "since": int(self.now()), "detail": detail, "device": device}
+            self.state["conn_log"] = (self.state["conn_log"] + [[int(self.now()), state, detail,
+                                      (device or {}).get("id"), self.identity.get("protocol")]])[-60:]
+            self.dirty = True
         else:
             self.conn["detail"] = detail
+            if device is not None:
+                self.conn["device"] = device
 
     def disconnect(self, state="no_radio", detail=None):
         if self.transport:
@@ -314,53 +463,199 @@ class Mesh:
         self.inflight.clear()
         self.set_conn(state, detail)
 
+    def _devinfo(self, dev, how):
+        return {k: dev.get(k) for k in ("id", "vid", "pid", "product", "simulated", "key")} | {"how": how}
+
+    def _adopt(self, protocol, adapter, transport, dev, how):
+        self.transport, self.adapter = transport, adapter
+        self.identity, self.channels, self.radio = {"protocol": protocol}, {}, {}
+        self.set_conn("connecting", None, self._devinfo(dev, how))
+        self.last_hb = self.now()
+        self.hs_at, self.hs_tries = self.now(), 1
+        self.state["stats"]["connections"] = self.state["stats"].get("connections", 0) + 1
+        self.backoff = 5
+
     def connect(self, sel, dev):
         protocol = sel["protocol"].replace("mock-", "")
         if protocol not in proto.ADAPTERS:
             self.set_conn("error", f"unknown protocol {protocol}")
             return
         try:
-            self.transport = self.transport_factory(sel, dev)
+            transport = self.transport_factory(sel, dev)
         except Exception as e:  # noqa: BLE001 - busy port, permissions, unplugged
-            msg = f"could not open: {type(e).__name__}: {str(e)[:120]}"
-            if "[Errno 1]" in str(e):
-                # EPERM despite dialout: the unit's device allow-list was
-                # resolved before this serial driver existed. Fixed for good by
-                # /etc/modules-load.d/piratebox-mesh.conf; a running service
-                # needs one restart (sudo ./setup_piratebox_mesh.sh).
-                msg = ("could not open: blocked by the service sandbox (serial driver loaded after the "
-                       "service started) - run: sudo ./setup_piratebox_mesh.sh")
-            self.set_conn("error", msg)
+            self.set_conn("error", self._open_error(e))
             self.backoff_until = self.now() + self.backoff
             self.backoff = min(self.backoff * 2, 120)
             return
-        self.adapter = proto.ADAPTERS[protocol]()
-        self.identity, self.channels, self.radio = {"protocol": protocol}, {}, {}
-        self.set_conn("connecting", None, {k: dev.get(k) for k in ("id", "vid", "pid", "product", "simulated")})
+        adapter = proto.ADAPTERS[protocol]()
+        self._adopt(protocol, adapter, transport, dev, "manual")
         try:
-            for frame in self.adapter.handshake():
-                self.transport.write(frame)
+            for frame in adapter.handshake():
+                transport.write(frame)
         except Exception as e:  # noqa: BLE001
             self.disconnect("error", f"handshake write failed: {e}")
             return
-        self.last_hb = self.now()
-        self.hs_at, self.hs_tries = self.now(), 1
-        self.state["stats"]["connections"] = self.state["stats"].get("connections", 0) + 1
-        self.backoff = 5
+
+    @staticmethod
+    def _open_error(e):
+        msg = f"could not open: {type(e).__name__}: {str(e)[:120]}"
+        if "[Errno 1]" in str(e):
+            # EPERM despite dialout: the unit's device allow-list was resolved
+            # before this serial driver existed. Fixed for good by
+            # /etc/modules-load.d/piratebox-mesh.conf; a running service needs
+            # one restart (sudo ./setup_piratebox_mesh.sh).
+            msg = ("could not open: blocked by the service sandbox (serial driver loaded after the "
+                   "service started) - run: sudo ./setup_piratebox_mesh.sh")
+        return msg
+
+    # -- identification (auto mode, or manual with protocol "auto")
+    def start_probe(self, dev, how):
+        now = self.now()
+        try:
+            t = self.transport_factory({"protocol": "probe"}, dev)
+        except Exception as e:  # noqa: BLE001 - held by another program, permissions
+            self.probed[dev["key"]] = {"state": "busy", "detail": self._open_error(e), "at": int(now),
+                                       "retry_at": now + BUSY_RETRY_S}
+            return
+        known = (self.state.get("radios") or {}).get(dev["id"], {}).get("protocol")
+        order = ["meshcore", "meshtastic"] if known == "meshcore" else ["meshtastic", "meshcore"]
+        mt, mc = proto.Meshtastic(self.now), proto.MeshCore(self.now)
+        self.probe = {"dev": dev, "how": how, "t": t, "t0": now, "order": order, "stage": 0, "stage_t0": now,
+                      "sent": 0, "raw": bytearray(), "mt": mt, "mc": mc, "mt_frames": mt.handshake(),
+                      "events": []}
+        self.set_conn("identifying", f"checking {dev.get('product') or dev['id']} (read-only)", self._devinfo(dev, how))
+
+    def _probe_frames(self, name):
+        p = self.probe
+        return p["mt_frames"] if name == "meshtastic" else p["mc"].probe()
+
+    def probe_tick(self):
+        p = self.probe
+        now = self.now()
+        name = p["order"][p["stage"]]
+        sends = PROBE_MT_SENDS if name == "meshtastic" else PROBE_MC_SENDS
+        length = PROBE_MT_S if name == "meshtastic" else PROBE_MC_S
+        try:
+            if p["sent"] < len(sends) and now - p["stage_t0"] >= sends[p["sent"]]:
+                for f in self._probe_frames(name):
+                    p["t"].write(f)
+                p["sent"] += 1
+            for _ in range(20):
+                chunk = p["t"].read()
+                if not chunk:
+                    break
+                p["raw"] = (p["raw"] + chunk)[-4096:]
+                if name == "meshtastic":
+                    evs = p["mt"].feed(chunk)
+                    p["events"].extend(evs)
+                    if p["mt"].my_num is not None or p["mt"].ready:
+                        return self._probe_done("meshtastic")
+                else:
+                    evs = p["mc"].feed(chunk)
+                    if any(e["type"] == "identity" and "model" in e for e in evs):
+                        p["events"].extend(evs)
+                        return self._probe_done("meshcore")
+        except Exception as e:  # noqa: BLE001 - unplugged mid-probe
+            p["t"].close()
+            self.probe = None
+            self.probed[p["dev"]["key"]] = {"state": "busy", "detail": f"lost during identification ({type(e).__name__})",
+                                            "at": int(now), "retry_at": now + 5}
+            self.set_conn("no_radio", "device went away during identification")
+            return
+        if now - p["stage_t0"] >= length:
+            p["stage"] += 1
+            p["stage_t0"], p["sent"] = now, 0
+            if p["stage"] >= len(p["order"]):
+                self._probe_fail()
+
+    def _probe_done(self, protocol):
+        p = self.probe
+        self.probe = None
+        adapter = p["mt"] if protocol == "meshtastic" else p["mc"]
+        self._adopt(protocol, adapter, p["t"], p["dev"], p["how"])
+        self.probed[p["dev"]["key"]] = {"state": "identified", "protocol": protocol, "at": int(self.now()),
+                                        "detail": f"{protocol} after {int(self.now() - p['t0'])} s"}
+        self.log(f"identified {p['dev']['id']} as {protocol}")
+        if protocol == "meshcore":
+            for frame in adapter.handshake():
+                p["t"].write(frame)
+        for ev in p["events"]:
+            self.handle(ev)
+
+    def _probe_fail(self):
+        p = self.probe
+        self.probe = None
+        p["t"].close()
+        raw = bytes(p["raw"])
+        low = raw.lower()
+        if not raw:
+            why = "no reply at all - not a radio, a charge-only cable, or firmware with the USB console switched off"
+        elif b"meshcore" in low:
+            why = ("MeshCore firmware without the USB companion interface (e.g. repeater, room server, or a "
+                   "Bluetooth-only companion). PirateBox needs MeshCore's 'Companion radio (USB serial)' firmware")
+        elif b"meshtastic" in low or b"info  |" in low or b"debug |" in low:
+            why = ("Meshtastic log output seen, but the radio did not answer the API request "
+                   "(its serial module may be set to another mode)")
+        else:
+            why = "replied, but not with Meshtastic or MeshCore companion frames"
+        prev = self.probed.get(p["dev"]["key"]) or {}
+        attempts = prev.get("attempts", 0) + 1
+        rec = {"state": "unidentified", "detail": why, "at": int(self.now()), "attempts": attempts}
+        if attempts < PROBE_ATTEMPTS:
+            rec.update(state="retry", retry_at=self.now() + PROBE_RETRY_S)
+        self.probed[p["dev"]["key"]] = rec
+        self.log(f"could not identify {p['dev']['id']} (attempt {attempts}): {why}")
+        self.set_conn("no_radio", f"{p['dev'].get('product') or p['dev']['id']}: not identified - {why}")
+
+    # -- channels
+    def channel_key(self, c):
+        """Identity of a channel ON A RADIO, for operator approvals. An approval
+        never carries over to a different radio, index or name."""
+        return f"{self.identity.get('protocol')}:{self.identity.get('node_id')}:{c['index']}:{c['name']}"
+
+    def channel_view(self):
+        modem, protocol = self.identity.get("modem"), self.identity.get("protocol")
+        out = []
+        for c in sorted(self.channels.values(), key=lambda c: c["index"]):
+            v = {"index": c["index"], "name": channel_display(c, modem, protocol), "role": c.get("role"),
+                 "key": c.get("key"), "standard": channel_standard(c, modem, protocol)}
+            v["ckey"] = self.channel_key(v)
+            out.append(v)
+        return out
+
+    def _chan_meta(self, ch):
+        for v in self.channel_view():
+            if v["index"] == ch:
+                return v
+        return None
 
     # -- incoming
     def handle(self, ev):
         t = ev["type"]
         if t == "identity":
             self.identity.update({k: v for k, v in ev.items() if k != "type" and v is not None})
+            if ev.get("node_id"):
+                radios = self.state["radios"]
+                dev = (self.conn.get("device") or {}).get("id")
+                if dev:
+                    radios[dev] = {"protocol": self.identity.get("protocol"), "node_id": ev["node_id"],
+                                   "last_seen": int(self.now())}
+                    if len(radios) > 20:
+                        for k in sorted(radios, key=lambda k: radios[k].get("last_seen", 0))[:len(radios) - 20]:
+                            del radios[k]
+                    self.dirty = True
         elif t == "channel":
-            self.channels[str(ev["index"])] = {"index": ev["index"], "name": ev["name"], "role": ev["role"]}
+            self.channels[str(ev["index"])] = {"index": ev["index"], "name": ev["name"], "role": ev["role"],
+                                               "key": ev.get("key")}
+        elif t == "channels_known" and isinstance(self.adapter, proto.MeshCore):
+            for frame in self.adapter.channel_requests():
+                self.transport.write(frame)
         elif t == "ready":
             if isinstance(self.adapter, proto.MeshCore) and "0" not in self.channels:
-                # MeshCore channel 0 is the public channel. Other channels are not
-                # listed (the only listing command returns channel secrets) - they
-                # appear below as soon as a message is heard on them.
-                self.channels["0"] = {"index": 0, "name": "Public", "role": "primary"}
+                # Older companion firmware without CMD_GET_CHANNEL: slot 0 is
+                # normally "Public", but its key could not be checked, so it is
+                # NOT treated as the standard public channel.
+                self.channels["0"] = {"index": 0, "name": "Public", "role": "primary", "key": None}
             self.set_conn("connected", None, self.conn.get("device"))
         elif t == "rebooted":
             self.set_conn("connecting", "radio restarted itself")
@@ -369,11 +664,19 @@ class Mesh:
         elif t == "radio":
             ev = _battery_flag(dict(ev))
             self.radio.update({k: v for k, v in ev.items() if k != "type" and v is not None})
+            if ev.get("channel_util") is not None or ev.get("air_util_tx") is not None:
+                row = self._hour_row()
+                if ev.get("channel_util") is not None:
+                    row[3] = round(float(ev["channel_util"]), 1)
+                if ev.get("air_util_tx") is not None:
+                    row[4] = round(float(ev["air_util_tx"]), 2)
         elif t == "more" and isinstance(self.adapter, proto.MeshCore):
             self.transport.write(self.adapter.sync_next())
         elif t == "node" and ev.get("node_id"):
             ev = _battery_flag(dict(ev))
             via = ev.pop("via", None)
+            pkt = ev.pop("pkt", None)
+            ev.pop("route", None)
             nodes = self.state["nodes"]
             n = nodes.get(ev["node_id"], {})
             n.update({k: v for k, v in ev.items() if k != "type" and v is not None})
@@ -382,31 +685,21 @@ class Mesh:
                 # own clock), as opposed to an entry from the radio's stored
                 # node list, whose last_heard may predate PirateBox entirely.
                 n["heard_live"] = int(self.now())
+                if ev.get("hops") is not None:
+                    n["live_hops"] = ev["hops"]
+                if ev.get("snr") is not None:
+                    n["live_snr"] = ev["snr"]
+                if pkt == "position" and ev.get("position"):
+                    n["pos_at"] = int(self.now())
                 n.pop("pkt", None)
                 self.note_activity(ev["node_id"])
             nodes[ev["node_id"]] = n
             if len(nodes) > MAX_NODES:
-                for k in sorted(nodes, key=lambda k: nodes[k].get("last_heard") or 0)[:len(nodes) - MAX_NODES]:
+                for k in sorted(nodes, key=lambda k: max(nodes[k].get("last_heard") or 0, nodes[k].get("heard_live") or 0))[:len(nodes) - MAX_NODES]:
                     del nodes[k]
             self.dirty = True
         elif t == "message" and ev.get("text"):
-            if not ev.get("mine") and ev.get("from"):
-                n = self.state["nodes"].setdefault(ev["from"], {"node_id": ev["from"], "kind": "node"})
-                n["heard_live"] = int(self.now())
-                self.note_activity(ev["from"], message=True)
-            m = {k: v for k, v in ev.items() if k != "type"}
-            m["proto"] = self.identity.get("protocol")
-            ch = m.get("channel")
-            if m["scope"] == "channel" and isinstance(ch, int) and str(ch) not in self.channels:
-                self.channels[str(ch)] = {"index": ch, "name": f"Channel {ch}", "role": "observed"}
-            key = "messages" if m["scope"] == "channel" else "direct"
-            lst = self.state[key]
-            if m.get("packet_id") and any(x.get("packet_id") == m["packet_id"] and x.get("from") == m.get("from") for x in lst[-50:]):
-                return
-            lst.append(m)
-            del lst[:max(0, len(lst) - (MAX_MESSAGES if key == "messages" else MAX_DIRECT))]
-            self.state["stats"]["rx"] = self.state["stats"].get("rx", 0) + 1
-            self.dirty = True
+            self.store_message(ev)
         elif t == "tx":
             oid = self.inflight.get(ev.get("ref"))
             if oid:
@@ -419,6 +712,59 @@ class Mesh:
             oid = self.inflight.pop(("ack", ev.get("radio_ack_code")), None)
             if oid:
                 self.update_tx(oid, "acknowledged", f"delivery confirmed ({ev.get('round_trip_ms')} ms round trip)")
+
+    def store_message(self, ev):
+        m = {k: v for k, v in ev.items() if k != "type"}
+        m["proto"] = self.identity.get("protocol")
+        m["radio"] = self.identity.get("node_id")
+        # Meshtastic "from" is a node id; MeshCore channel text carries a NAME
+        # instead (only its direct messages carry a node-id prefix).
+        by_id = self.identity.get("protocol") != "meshcore" or m.get("scope") == "direct"
+        if by_id and not m.get("mine") and m.get("from"):
+            n = self.state["nodes"].setdefault(m["from"], {"node_id": m["from"], "kind": "node"})
+            n["heard_live"] = int(self.now())
+            if m.get("hops") is not None:
+                n["live_hops"] = m["hops"]
+            self.note_activity(m["from"], message=True)
+        elif not m.get("mine"):
+            self.note_activity(None, message=True)
+        ch = m.get("channel")
+        key = "messages" if m["scope"] == "channel" else "direct"
+        if key == "messages":
+            if isinstance(ch, int) and str(ch) not in self.channels:
+                self.channels[str(ch)] = {"index": ch, "name": f"Channel {ch}", "role": "observed", "key": None}
+            meta = self._chan_meta(ch) or {}
+            # Classification is fixed AT RECEIPT and travels with the message,
+            # so history stays correct after the radio, its channels or the
+            # policy change, and while no radio is connected.
+            m["ckey"], m["std"], m["channel_name"] = meta.get("ckey"), bool(meta.get("standard")), meta.get("name")
+        lst = self.state[key]
+        recent = lst[-200:]
+        if m.get("packet_id"):
+            if any(x.get("packet_id") == m["packet_id"] and x.get("from") == m.get("from") for x in recent):
+                return
+        elif any(x.get("from") == m.get("from") and x.get("text") == m.get("text") and x.get("channel") == ch
+                 and abs((x.get("sent_time") or x.get("rx_time") or 0) - (m.get("sent_time") or m.get("rx_time") or 0)) <= 2
+                 for x in recent):
+            return  # MeshCore has no packet id: same sender, text, channel and send time = duplicate
+        self.state["seq"] += 1
+        m["seq"] = self.state["seq"]
+        lst.append(m)
+        self.prune_messages()
+        self.state["stats"]["rx"] = self.state["stats"].get("rx", 0) + 1
+        self.msg_dirty = True
+        self.dirty = True
+
+    def prune_messages(self):
+        now = self.now()
+        pub = [m for m in self.state["messages"] if m.get("std") and now - (m.get("rx_time") or 0) < PUBLIC_MSG_AGE]
+        prv = [m for m in self.state["messages"] if not m.get("std") and now - (m.get("rx_time") or 0) < PRIVATE_MSG_AGE]
+        keep = {id(m) for m in pub[-PUBLIC_MSG_MAX:] + prv[-PRIVATE_MSG_MAX:]}
+        before = len(self.state["messages"]) + len(self.state["direct"])
+        self.state["messages"] = [m for m in self.state["messages"] if id(m) in keep]
+        self.state["direct"] = [m for m in self.state["direct"] if now - (m.get("rx_time") or 0) < DIRECT_AGE][-MAX_DIRECT:]
+        if len(self.state["messages"]) + len(self.state["direct"]) != before:
+            self.msg_dirty = True
 
     def update_tx(self, oid, state, detail=None):
         rec = self.state["tx"].setdefault(oid, {"history": []})
@@ -473,11 +819,14 @@ class Mesh:
                 return
             self.inflight[ref] = e["id"]
             self.update_tx(e["id"], "submitted", "written to the radio over USB")
-            key = "messages" if e.get("dest") is None else "direct"
-            self.state[key].append({"scope": "channel" if key == "messages" else "direct",
-                                    "channel": e.get("channel") or 0, "from": self.identity.get("node_id"),
-                                    "to": e.get("dest"), "text": e["text"], "rx_time": int(now),
-                                    "mine": True, "tx": e["id"], "proto": self.identity.get("protocol")})
+            if e.get("dest") is None:
+                self.store_message({"scope": "channel", "channel": e.get("channel") or 0,
+                                    "from": self.identity.get("node_id"), "to": None, "text": e["text"],
+                                    "rx_time": int(now), "mine": True, "tx": e["id"]})
+            else:
+                self.store_message({"scope": "direct", "channel": None, "from": self.identity.get("node_id"),
+                                    "to": e.get("dest"), "text": e["text"], "rx_time": int(now), "mine": True,
+                                    "tx": e["id"]})
             nbytes = len(e["text"].encode())
             self.state["history"] = [x for x in self.state["history"] if now - x["at"] < 7200] + [{
                 "at": now, "kind": e["kind"], "principal": e.get("principal"),
@@ -487,41 +836,78 @@ class Mesh:
             return  # at most one transmission per tick; spacing rule handles the rest
 
     # -- status
+    def is_public(self, m, pol):
+        """A stored channel message may be shown to visitors."""
+        if m.get("scope", "channel") != "channel":
+            return False
+        if m.get("std") and pol["auto_public_standard"]:
+            return True
+        return bool(m.get("ckey")) and m["ckey"] in pol["public_channel_keys"]
+
+    def public_sender(self, m, pol):
+        if m.get("mine"):
+            return {"name": "PirateBox"}
+        frm = m.get("from")
+        if m.get("proto") == "meshcore":
+            # MeshCore channel text carries the sender's chosen name itself.
+            return {"name": frm if (frm and pol["show_sender_names_public"]) else "A node"}
+        n = self.state["nodes"].get(frm or "", {})
+        out = {}
+        if pol["show_sender_names_public"]:
+            out = {"name": n.get("name") or (f"Node {frm[-4:]}" if frm else "Unknown"), "short": n.get("short")}
+        else:
+            out = {"name": "A node"}
+        if pol["show_node_ids_public"] and frm:
+            out["node_id"] = frm
+        return out
+
     def status(self, pol):
         caps = dict(self.adapter.CAPABILITIES) if self.adapter else {}
-        chans = sorted(self.channels.values(), key=lambda c: c["index"])
-        base = {"schema": 1, "version": VERSION, "updated_at": int(self.now()),
+        chans = self.channel_view()
+        now = int(self.now())
+        base = {"schema": 2, "version": VERSION, "updated_at": now,
                 "connection": {k: self.conn[k] for k in ("state", "since", "detail")},
                 "protocol": self.identity.get("protocol"), "capabilities": caps,
                 "web_tx_enabled": pol["web_tx_enabled"], "policy": {k: pol[k] for k in (
                     "public_channels", "tx_channels", "show_nodes_public", "show_positions",
                     "show_identity_public", "moderation_enabled", "show_stats_public", "show_history_public",
                     "show_radio_settings_public", "show_channel_names_public", "show_node_ids_public",
-                    "position_precision")},
+                    "position_precision", "auto_public_standard", "show_sender_names_public")},
                 "limits": pol["limits"]}
-        nodes = sorted(self.state["nodes"].values(), key=lambda n: -(n.get("last_heard") or 0))
+        nodes = sorted(self.state["nodes"].values(), key=lambda n: -max(n.get("last_heard") or 0, n.get("heard_live") or 0))
         summary = self.activity_summary()
+        sel = self.selection()
+        pr = self.probe
         private = base | {
             "activity": summary,
             "identity": self.identity, "device": self.conn.get("device"), "radio": self.radio,
-            "channels": chans, "nodes": nodes[:MAX_NODES], "messages": self.state["messages"][-200:],
+            "channels": chans, "nodes": nodes[:MAX_NODES], "messages": self.state["messages"][-300:],
             "direct": self.state["direct"][-100:], "tx": self.state["tx"], "stats": self.state["stats"],
-            "devices": self.devices,
+            "devices": [d | {"probe": self.probed.get(d["key"])} for d in self.devices],
+            "discovery": {"mode": sel["mode"], "ignored": sel.get("ignored") or [],
+                          "probing": ({"device": pr["dev"]["id"], "stage": pr["order"][pr["stage"]],
+                                       "elapsed": int(now - pr["t0"])} if pr else None),
+                          "radios": self.state.get("radios") or {}},
+            "conn_log": self.state["conn_log"][-30:],
+            "storage": self.storage_usage(),
+            "public_keys": [c["ckey"] for c in chans if c["standard"] and pol["auto_public_standard"]]
+                           + [k for k in pol["public_channel_keys"]],
         }
-        pub_ch = set(pol["public_channels"])
         pub_nodes = []
         if pol["show_nodes_public"]:
             # Only nodes PirateBox itself heard over the air in the last 24 h -
             # never the radio's whole stored node list. "last_heard" here is
             # PirateBox's own observation time.
-            now = int(self.now())
             live = [n for n in self.state["nodes"].values() if (n.get("heard_live") or 0) >= now - 86400]
             for n in sorted(live, key=lambda n: -n["heard_live"])[:100]:
+                pos = policy_mod.public_position(n.get("position"), pol["position_precision"]) if pol["show_positions"] else None
                 pub_nodes.append({"name": n.get("name"), "short": n.get("short"), "last_heard": n["heard_live"],
-                                  "snr": n.get("snr"), "hops": n.get("hops"), "kind": n.get("kind")}
+                                  "snr": n.get("live_snr", n.get("snr")), "hops": n.get("live_hops", n.get("hops")),
+                                  "kind": n.get("kind"), "hw_model": n.get("hw_model"), "role": n.get("role")}
+                                 | ({"battery": n.get("battery")} if isinstance(n.get("battery"), int) else {})
+                                 | ({"ext_power": True} if n.get("ext_power") else {})
                                  | ({"node_id": n.get("node_id")} if pol["show_node_ids_public"] else {})
-                                 | ({"position": policy_mod.public_position(n.get("position"), pol["position_precision"])}
-                                    if pol["show_positions"] else {}))
+                                 | ({"position": pos, "pos_at": n.get("pos_at")} if pol["show_positions"] else {}))
         radio_pub = {}
         if pol["show_stats_public"]:
             radio_pub = {k: self.radio.get(k) for k in ("channel_util", "air_util_tx")}
@@ -529,19 +915,29 @@ class Mesh:
                                   ("battery" if isinstance(self.radio.get("battery"), int) else None))
             if isinstance(self.radio.get("battery"), int) and not self.radio.get("ext_power"):
                 radio_pub["battery"] = self.radio["battery"]
+        pub_idx = {c["index"] for c in chans if (c["standard"] and pol["auto_public_standard"])
+                   or c["ckey"] in pol["public_channel_keys"]}
+        pub_msgs = []
+        for m in self.state["messages"]:
+            if not self.is_public(m, pol):
+                continue
+            pub_msgs.append({k: m.get(k) for k in ("seq", "channel", "text", "rx_time", "snr", "rssi", "hops",
+                                                    "route", "mine", "proto")}
+                            | {"channel_name": m.get("channel_name"), "from": self.public_sender(m, pol),
+                               # explicit verdict: web readers drop anything without it (fail closed)
+                               "public": True})
         public = base | {
             "identity": ({"name": self.identity.get("name"), "short": self.identity.get("short")}
                          if pol["show_identity_public"] else {}),
-            "channels": [{"index": c["index"], "name": c["name"], "readable": c["index"] in pub_ch}
-                         for c in chans if c["index"] in pub_ch or pol["show_channel_names_public"]],
+            "channels": [{"index": c["index"], "name": c["name"], "readable": c["index"] in pub_idx,
+                          "standard": c["standard"]}
+                         for c in chans if c["index"] in pub_idx or pol["show_channel_names_public"]],
             "nodes": pub_nodes,
             "activity": ({k: v for k, v in summary.items() if k != "history"} if pol["show_stats_public"] else {})
                         | ({"history": summary["history"]} if pol["show_history_public"] else {}),
             "radio_settings": ({"region": self.identity.get("region"), "modem": self.identity.get("modem")}
                                if pol["show_radio_settings_public"] else {}),
-            "messages": [{k: m.get(k) for k in ("channel", "from", "text", "rx_time", "snr", "hops", "mine")}
-                         | {"from": self.display_name(m.get("from"))}
-                         for m in self.state["messages"][-150:] if m.get("channel") in pub_ch],
+            "messages": pub_msgs[-300:],
             "radio": radio_pub,
             # Delivery states by random outbox id, so a sender can follow their own
             # message without access to private.json. No text or recipients.
@@ -550,11 +946,19 @@ class Mesh:
         return public, private
 
     # -- anonymous activity (counts only)
+    def _hour_row(self):
+        now = int(self.now())
+        hour = str(now - now % 3600)
+        row = self.state["activity"].setdefault(hour, [0, 0, 0, None, None])
+        while len(row) < 5:
+            row.append(None)
+        return row
+
     def note_activity(self, node_id, message=False):
         now = int(self.now())
         hour = str(now - now % 3600)
         act = self.state["activity"]
-        row = act.setdefault(hour, [0, 0, 0])
+        row = self._hour_row()
         seen = getattr(self, "_hour_nodes", None)
         if not seen or seen[0] != hour:
             # (re)seed from heard_live so a restart mid-hour does not recount
@@ -564,7 +968,7 @@ class Mesh:
         row[0] += 1
         if message:
             row[1] += 1
-        if node_id not in seen[1]:
+        if node_id and node_id not in seen[1]:
             seen[1].add(node_id)
             row[2] = len(seen[1])
         st = self.state["stats"]
@@ -589,7 +993,8 @@ class Mesh:
             "messages_24h": sum(v[1] for v in last(86400)),
             "last_packet_at": self.state["stats"].get("last_packet_at"),
             "connected_since": self.conn["since"] if self.conn["state"] == "connected" else None,
-            "history": [[h, *(act.get(str(h)) or [0, 0, 0])] for h in range(hour0 - 23 * 3600, hour0 + 1, 3600)],
+            "history": [[h, *((act.get(str(h)) or [0, 0, 0, None, None]) + [None, None])[:5]]
+                        for h in range(hour0 - 23 * 3600, hour0 + 1, 3600)],
         }
 
     def display_name(self, node_id):
@@ -611,12 +1016,40 @@ class Mesh:
         if now - self.last_discover >= DISCOVER_S or not self.transport:
             self.devices = discover(self.by_id, self.sys_root)
             self.last_discover = now
+        self.process_control()
         sel = self.selection()
-        if not sel:
+        self.mode = sel["mode"]
+        present = {d["key"] for d in self.devices}
+        if self.probe and (sel["mode"] == "off" or self.probe["dev"]["key"] not in present):
+            self.probe["t"].close()
+            self.probe = None
+            self.set_conn("no_radio", "radio unplugged during identification" if sel["mode"] != "off" else None)
+        if sel["mode"] == "off":
             if self.transport:
-                self.disconnect("no_radio", "radio deselected by operator")
+                self.disconnect("no_radio", "mesh radio switched off by operator")
             elif self.conn["state"] != "no_radio":
                 self.set_conn("no_radio")
+        elif sel["mode"] == "auto" or sel.get("protocol") == "auto":
+            cur = (self.conn.get("device") or {}).get("key")
+            if self.transport and (cur not in present or (sel["mode"] == "manual" and (self.conn.get("device") or {}).get("id") != sel.get("device"))
+                                   or (sel["mode"] == "auto" and (self.conn.get("device") or {}).get("how") == "manual")):
+                self.disconnect("disconnected", "radio unplugged" if cur not in present else "radio selection changed")
+            if not self.transport and not self.probe:
+                if sel["mode"] == "manual":
+                    dev = self.wanted_device(sel)
+                    pr = self.probed.get(dev["key"]) if dev else None
+                    if dev and not (pr and (pr["state"] == "unidentified" or now < pr.get("retry_at", 0))):
+                        self.start_probe(dev, "manual")
+                    elif dev is None and self.conn["state"] != "disconnected":
+                        self.set_conn("disconnected", "selected radio not plugged in")
+                else:
+                    dev = self.auto_candidate(sel) if now >= self.backoff_until else None
+                    if dev:
+                        self.start_probe(dev, "auto")
+                    elif self.conn["state"] not in ("no_radio", "disconnected"):
+                        self.set_conn("no_radio", None)
+            if self.probe:
+                self.probe_tick()
         else:
             dev = self.wanted_device(sel)
             if self.transport and (dev is None or (self.conn.get("device") or {}).get("id") not in (dev.get("id"), None)):
@@ -639,9 +1072,13 @@ class Mesh:
                         self.handle(ev)
                 if self.conn["state"] == "connecting" and now - getattr(self, "hs_at", now) >= HANDSHAKE_RETRY_S:
                     if self.hs_tries >= HANDSHAKE_MAX_TRIES:
+                        key = (self.conn.get("device") or {}).get("key")
                         self.disconnect("error", "radio did not answer the configuration request "
                                         "(wrong protocol selected, or the radio is busy/in another mode)")
                         self.backoff_until = now + 60
+                        if key:
+                            self.probed[key] = {"state": "unidentified", "at": int(now),
+                                                "detail": "stopped answering after identification"}
                         raise _Handled()
                     for frame in self.adapter.handshake():
                         self.transport.write(frame)
@@ -657,7 +1094,12 @@ class Mesh:
             except Exception as e:  # noqa: BLE001 - unplugged mid-read etc.
                 self.disconnect("disconnected", f"radio connection lost ({type(e).__name__})")
                 self.backoff_until = now + 3
+        # Batched SD writes: messages within MSG_SAVE_S of arriving, the rest
+        # (nodes, activity - changes constantly) every STATE_SAVE_S.
+        if self.msg_dirty and now - self.last_msg_save > MSG_SAVE_S:
+            self.save_messages()
         if now - self.last_save > STATE_SAVE_S:
+            self.prune_messages()
             self.save_state()
         self.write_status(pol)
 
@@ -692,7 +1134,7 @@ def main(argv=None):
             m.tick()
         except Exception as e:  # noqa: BLE001 - never die on one bad tick
             m.log(f"tick error: {type(e).__name__}: {e}")
-        time.sleep(0.5 if m.transport else 3)
+        time.sleep(0.5 if (m.transport or m.probe) else 3)
     m.disconnect("stopped")
     m.save_state(force=True)
     m.write_status(m.policy())
