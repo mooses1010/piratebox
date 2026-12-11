@@ -35,7 +35,8 @@
     var view = 'all';
     try { view = sessionStorage.getItem('pbMeshView') || 'all'; } catch (e) { view = 'all'; }
     function radios() { return root.radios || []; }
-    function multi() { return radios().length > 1; }
+    // the earlier-history archive is not a radio: one radio plus it is the single-radio view
+    function multi() { return radios().filter(function (r) { return r.designation !== 'archive'; }).length > 1; }
     function chanOf(r, i) { for (var k = 0; k < (r.channels || []).length; k++) if (r.channels[k].index === i) return r.channels[k].name; return 'Channel ' + i; }
     function deriveFeed() {
         if (!multi()) { view = 'all'; return root; }

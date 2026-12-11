@@ -301,7 +301,7 @@ $LIMIT_LABELS = [
             <?php endif; ?>
             <?php if ($netOk): $disc = $st['discovery'] ?? []; $mode = $disc['mode'] ?? (($sel['mode'] ?? null) ?: (!empty($sel['enabled']) ? 'manual' : (isset($sel['enabled']) ? 'off' : 'auto'))); ?>
                 <?php $dsc = $st['discovery'] ?? []; $ints = $dsc['internal_radios'] ?? []; $idents = is_array($st['identities'] ?? null) ? $st['identities'] : []; ?>
-                <?php $allR = is_array($st['radios'] ?? null) ? $st['radios'] : []; if (count($allR) > 1): ?>
+                <?php $allR = is_array($st['radios'] ?? null) ? $st['radios'] : []; if (count(array_filter($allR, static fn($x) => ($x['designation'] ?? '') !== 'archive')) > 1): ?>
                 <h3>Radios</h3>
                 <p class="muted sit-small">Each radio runs on its own: its own connection, history, channels and nodes. Nothing is forwarded between radios. The details above are for <strong><?= $h($allR[array_search($st['primary'] ?? '', array_column($allR, 'ref'), true) ?: 0]['label'] ?? 'the main radio') ?></strong> (the internal radio when it is connected).</p>
                 <div class="table-wrapper"><table class="sit-table">

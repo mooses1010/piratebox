@@ -471,6 +471,12 @@ software. A future enclosure/power revision may remove this dependency;
 until then, any fresh setup of this subsystem needs the same externally
 powered hub in the same position.
 
+**Current arrangement (2026-12-10):** the supervisor is intentionally
+disconnected for now (it will be reconnected later; not a fault), and **no
+external USB hub is attached**. Every USB device is plugged directly into
+the Pi. When the supervisor is reconnected, the requirement above applies
+again.
+
 ## 14. Testing
 
 - **Protocol/daemon logic**: `tools/test_esp32_supervisor_protocol.py` —

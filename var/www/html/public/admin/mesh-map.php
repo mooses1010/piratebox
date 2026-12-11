@@ -29,7 +29,7 @@ function piratebox_mesh_admin_map_nodes(array $st): array
 {
     // Several radios (2026-12-10): every radio's nodes, one marker per node
     // (protocol + node ID); "Heard by" names the radios, newest report wins.
-    $list = is_array($st['radios'] ?? null) && count($st['radios']) > 1 ? $st['radios'] : null;
+    $list = is_array($st['radios'] ?? null) && count(array_filter($st['radios'], static fn($x) => is_array($x) && ($x['designation'] ?? '') !== 'archive')) > 1 ? $st['radios'] : null;
     if ($list === null) return piratebox_mesh_admin_map_nodes_one($st);
     $by = [];
     foreach ($list as $r) {

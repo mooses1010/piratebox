@@ -204,6 +204,16 @@ class Hub:
         fresh = e.state
         st = stored.state
         _merge_pre_attach(st, fresh)
+        # Message numbers continue after the earlier-history archive, so the
+        # single-radio view can show both without two messages sharing a number
+        # (idempotent: only while this store is still below the archive's).
+        arch = self.dormant.get(ARCHIVE_KEY)
+        base = int(arch.state.get("seq") or 0) if arch else 0
+        if st["seq"] < base:
+            for k in ("messages", "direct"):
+                for m in st[k]:
+                    m["seq"] += base
+            st["seq"] += base
         e.state = st
         e.share_registries()
         e.state_dir = self._store_dir(key)
@@ -341,6 +351,49 @@ class Hub:
                 return pick[0]
         return self.blank
 
+    def real_radios(self):
+        """Radios, not counting the earlier-history archive."""
+        return sum(1 for e in self.engines if e.attached != ARCHIVE_KEY) + \
+            sum(1 for k in self.dormant if k != ARCHIVE_KEY)
+
+    def _with_history(self, prim, arch):
+        """Single radio: its status continues PirateBox's earlier history (the
+        archive copied at migration) - one timeline, as before multi-radio.
+        The two never overlap in time, so counts are not doubled; the stored
+        files are not changed."""
+        own, old = prim.state, arch.state
+        nodes = dict(old["nodes"])
+        for nid, n in own["nodes"].items():
+            o = nodes.get(nid)
+            if o:
+                n = dict(o, **n)
+                for k in ("heard_live", "last_heard", "pos_at"):
+                    if o.get(k) or own["nodes"][nid].get(k):
+                        n[k] = max(o.get(k) or 0, own["nodes"][nid].get(k) or 0)
+            nodes[nid] = n
+        act = {h: list(r) for h, r in old["activity"].items()}
+        for h, r in own["activity"].items():
+            c = act.get(h)
+            if not c:
+                act[h] = list(r)
+                continue
+            r = list(r) + [None] * (6 - len(r))
+            c += [None] * (6 - len(c))
+            act[h] = [(c[0] or 0) + (r[0] or 0), (c[1] or 0) + (r[1] or 0), max(c[2] or 0, r[2] or 0),
+                      r[3] if r[3] is not None else c[3], r[4] if r[4] is not None else c[4],
+                      min(60, (c[5] or 0) + (r[5] or 0)) if (c[5] is not None or r[5] is not None) else None]
+        merged = dict(own, nodes=nodes, activity=act,
+                      messages=sorted(old["messages"] + own["messages"], key=lambda m: m.get("seq") or 0),
+                      direct=sorted(old["direct"] + own["direct"], key=lambda m: m.get("seq") or 0),
+                      stats=dict(own["stats"], last_packet_at=max(own["stats"].get("last_packet_at") or 0,
+                                                                  old["stats"].get("last_packet_at") or 0) or None))
+        cache = getattr(prim, "_hour_nodes", None)
+        prim.state, prim._hour_nodes = merged, None
+        try:
+            return prim.status(self.pol)
+        finally:
+            prim.state, prim._hour_nodes = own, cache
+
     def _label(self, e, n, designation):
         ident = e.identity
         if e.attached == ARCHIVE_KEY:
@@ -405,7 +458,13 @@ class Hub:
         order = sorted(self.engines + [e for k, e in self.dormant.items()],
                        key=lambda e: (e not in self.engines, int(self.ref(e.attached)[1:]) if e.attached else 0))
         entries = [self._entry(e, now) for e in order]
-        p_pub, p_priv = self.blank.status(self.pol) if prim is self.blank else prim.status(self.pol)
+        arch = self.dormant.get(ARCHIVE_KEY)
+        if prim is self.blank:
+            p_pub, p_priv = self.blank.status(self.pol)
+        elif arch is not None and prim is not arch and self.real_radios() == 1:
+            p_pub, p_priv = self._with_history(prim, arch)
+        else:
+            p_pub, p_priv = prim.status(self.pol)
         if self.sel["mode"] == "off":
             off = {"state": "no_radio", "since": now, "detail": "mesh radio switched off by operator"}
             p_pub = dict(p_pub, connection=off)
@@ -429,6 +488,7 @@ class Hub:
             devices.append(d | {"probe": self.probed.get(d["key"]), "known": self.blank.known_protocol(d),
                                 "radio": (self.ref(e.attached) if e and e.attached else ("identifying" if e else None))})
         combined = self._combined(entries, now)
+        combined["radios_real"] = self.real_radios()
         public = p_pub | {"schema": 3, "primary": pref, "radios": [p for p, _ in entries], "combined": combined}
         private = p_priv | {"schema": 3, "primary": pref, "radios": [q for _, q in entries], "combined": combined,
                             "devices": devices, "discovery": disc, "identities": self.reg["identities"]}

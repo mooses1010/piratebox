@@ -582,7 +582,7 @@ if (!function_exists('piratebox_mesh_feed')) {
         $top['primary'] = preg_match('/^[ru][0-9]{1,6}$/', (string) ($st['primary'] ?? '')) ? (string) $st['primary'] : null;
         $c = is_array($st['combined'] ?? null) ? $st['combined'] : [];
         $top['combined'] = [];
-        foreach (['radios_live', 'radios_connected', 'radios_stored', 'heard_15m', 'heard_1h', 'heard_24h', 'heard_ever', 'public_messages_24h'] as $k) {
+        foreach (['radios_live', 'radios_connected', 'radios_stored', 'radios_real', 'heard_15m', 'heard_1h', 'heard_24h', 'heard_ever', 'public_messages_24h'] as $k) {
             if (isset($c[$k]) && is_int($c[$k])) $top['combined'][$k] = $c[$k];
         }
         return $top;

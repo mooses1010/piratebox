@@ -293,6 +293,9 @@ t('fs schedule: absent -> null', piratebox_display_fs_schedule([]) === null);
 
 // ---- several radios (2026-12-10): compact per-radio strip, deduplicated, still public-only
 t('one radio: no radio strip, screen unchanged', !isset($p['mesh']['radios']));
+put("$root/mesh/run/public.json", $meshPub + ['schema' => 3, 'radios' => [$meshPub + ['ref' => 'r2', 'label' => 'PirateBox radio', 'designation' => 'internal', 'live' => true],
+    ['ref' => 'r1', 'label' => 'Earlier history', 'designation' => 'archive', 'live' => false]]]);
+t('one radio + earlier-history archive: still the single-radio screen', !isset(piratebox_display_build($now)['mesh']['radios']));
 $pubOne = $meshPub;
 $rA = $pubOne + ['ref' => 'r1', 'label' => 'PirateBox radio', 'designation' => 'internal', 'live' => true];
 $rA['messages'][0]['mkey'] = 'aaaaaaaaaaaa';
