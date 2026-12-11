@@ -69,16 +69,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             case 'designate':
                 // The identity comes from the radio connected right now, as it reported
                 // itself to the daemon - never from the form, a USB port or a serial number.
+                // Several radios: the form names which one, but it is accepted only if
+                // that identity is connected and verified right now.
                 $priv = piratebox_mesh_status('private');
-                $rk = $priv['radio_key'] ?? null;
-                if (($priv['connection']['state'] ?? '') !== 'connected' || !piratebox_mesh_valid_radio_key($rk)) {
+                $want = (string) ($_POST['radio'] ?? '');
+                $live = piratebox_mesh_verified_radio_keys($priv);
+                $rk = $want === '' ? (count($live) === 1 ? $live[0] : null) : (in_array($want, $live, true) ? $want : null);
+                if (!piratebox_mesh_valid_radio_key($rk)) {
                     $result = ['ok' => false, 'msg' => 'No radio with a confirmed identity is connected. Wait until the radio is connected and its node ID is shown, then try again.'];
                     break;
                 }
                 $result = piratebox_mesh_update('selection', static function (array &$d) use ($rk, $keepSel) {
                     $d = array_merge($d, $keepSel($d));
                     $prev = array_values(array_diff($d['internal_radios'], [$rk]));
-                    $d['internal_radios'] = [$rk];   // one internal radio for now (single-radio engine)
+                    $d['internal_radios'] = [$rk];   // exactly one internal radio; others stay external
                     unset($d['internal']);           // the old by-port mark is superseded
                     return ['write' => true, 'msg' => 'Designated ' . $rk . ' as PirateBox\'s own internal radio. It keeps this designation on any USB port; any other radio is external.'
                         . ($prev ? ' Replaced: ' . implode(', ', $prev) . '.' : '')
@@ -297,6 +301,30 @@ $LIMIT_LABELS = [
             <?php endif; ?>
             <?php if ($netOk): $disc = $st['discovery'] ?? []; $mode = $disc['mode'] ?? (($sel['mode'] ?? null) ?: (!empty($sel['enabled']) ? 'manual' : (isset($sel['enabled']) ? 'off' : 'auto'))); ?>
                 <?php $dsc = $st['discovery'] ?? []; $ints = $dsc['internal_radios'] ?? []; $idents = is_array($st['identities'] ?? null) ? $st['identities'] : []; ?>
+                <?php $allR = is_array($st['radios'] ?? null) ? $st['radios'] : []; if (count($allR) > 1): ?>
+                <h3>Radios</h3>
+                <p class="muted sit-small">Each radio runs on its own: its own connection, history, channels and nodes. Nothing is forwarded between radios. The details above are for <strong><?= $h($allR[array_search($st['primary'] ?? '', array_column($allR, 'ref'), true) ?: 0]['label'] ?? 'the main radio') ?></strong> (the internal radio when it is connected).</p>
+                <div class="table-wrapper"><table class="sit-table">
+                    <thead><tr><th>Radio</th><th>Identity</th><th>Status</th><th>USB</th><th>Settings</th><th>Activity</th><th></th></tr></thead><tbody>
+                    <?php foreach ($allR as $rr): $rid = $rr['identity'] ?? []; $rc = piratebox_mesh_conn_label($rr + ['running' => $st['running'] ?? false, 'installed' => $st['installed'] ?? false]);
+                          $rkk = $rr['key'] ?? null; $rv = $rr['radio'] ?? []; $usb = $rr['usb'] ?? []; ?>
+                        <tr>
+                            <td><strong><?= $h(trim(($rid['name'] ?? '') . (!empty($rid['short']) ? ' (' . $rid['short'] . ')' : '')) ?: ($rr['label'] ?? 'Radio')) ?></strong><br>
+                                <span class="sit-small"><?= $h(['internal' => 'PirateBox internal radio', 'external' => 'External radio', 'archive' => 'Earlier history (before multi-radio)'][$rr['designation'] ?? ''] ?? '') ?></span></td>
+                            <td class="sit-small"><?= $h(ucfirst((string) ($rr['protocol'] ?? ($rid['protocol'] ?? '')))) ?><br><span class="muted"><?= $h($rkk ?? 'not verified yet') ?></span><br><?= $h(trim(($rid['firmware'] ?? '') . ' ' . ($rid['model'] ?? ''))) ?></td>
+                            <td class="sit-small"><?= $h($rc['text']) ?><?= !empty($rr['live']) && ($rr['connection']['state'] ?? '') === 'connected' ? '<br><span class="muted">since ' . $h(date('H:i', (int) ($rr['connection']['since'] ?? $now))) . '</span>' : '' ?></td>
+                            <td class="sit-small"><?= !empty($rr['live']) ? $h(($usb['port'] ?? '?') . ' · ' . ($usb['tty'] ?? '')) : '<span class="muted">not plugged in</span>' ?></td>
+                            <td class="sit-small"><?= $h(implode(' · ', array_filter([$rid['region'] ?? null, $rid['modem'] ?? null]))) ?: '&ndash;' ?></td>
+                            <td class="sit-small"><?= $h(implode(' · ', array_filter([isset($rv['channel_util']) ? 'channel ' . $rv['channel_util'] . '%' : null, isset($rv['air_util_tx']) ? 'own TX ' . $rv['air_util_tx'] . '%' : null,
+                                isset($rr['activity']['heard_1h']) ? $rr['activity']['heard_1h'] . ' nodes heard/h' : null]))) ?: '&ndash;' ?></td>
+                            <td><?php if ($netOk && piratebox_mesh_valid_radio_key($rkk) && ($rr['designation'] ?? '') === 'external' && !empty($rr['live']) && ($rr['connection']['state'] ?? '') === 'connected'): ?>
+                                    <?= $form('designate', '<input type="hidden" name="radio" value="' . $h($rkk) . '"><button type="submit" class="sit-small">Make internal</button>') ?>
+                                <?php endif; ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody></table></div>
+                <p class="muted sit-small">Only the one internal radio can carry website messages; external radios never inherit that, whatever port they use. Up to <?= (int) ($dsc['max_live'] ?? 4) ?> radios are opened at once.</p>
+                <?php endif; ?>
                 <h3>Internal radio</h3>
                 <?php if ($ints): ?>
                     <?php foreach ($ints as $ik): $ir = is_array($idents[$ik] ?? null) ? $idents[$ik] : []; ?>
@@ -314,7 +342,7 @@ $LIMIT_LABELS = [
                 <p class="muted sit-small">Designate the connected radio under "Radio" above. The designation is the radio's own node ID, so it survives restarts and moving the radio to another USB port or hub.</p>
                 <h3>Connection mode</h3>
                 <p><strong><?= $h(['auto' => 'Automatic (plug and play)', 'manual' => 'Manual - a device you chose', 'off' => 'Off - no radio is opened'][$mode] ?? $mode) ?></strong>
-                    <?php if (!empty($disc['probing'])): ?><span class="muted"> &middot; identifying <?= $h($disc['probing']['device']) ?> (<?= $h($disc['probing']['stage']) ?> check, <?= (int) $disc['probing']['elapsed'] ?> s)</span><?php endif; ?></p>
+                    <?php foreach (isset($disc['probing']['device']) ? [$disc['probing']] : (is_array($disc['probing'] ?? null) ? $disc['probing'] : []) as $pr): ?><span class="muted"> &middot; identifying <?= $h($pr['device'] ?? '') ?> (<?= $h($pr['stage'] ?? '') ?> check, <?= (int) ($pr['elapsed'] ?? 0) ?> s)</span><?php endforeach; ?></p>
                 <?= $mode !== 'auto' ? $form('mode', '<input type="hidden" name="mode" value="auto"><button type="submit">Use automatic mode</button>') : '' ?>
                 <?= $mode !== 'off' ? $form('mode', '<input type="hidden" name="mode" value="off"><button type="submit">Turn mesh radio off</button>') : '' ?>
                 <p class="muted sit-small"><strong>Automatic</strong> (default) reconnects, without asking, a radio PirateBox has identified before (recognised by its USB chip, serial number and - for generic serial numbers - its USB port), and asks it only its own protocol's read-only question. A <strong>new</strong> device is listed but not opened until you choose <strong>Identify</strong>: PirateBox then listens for 3 seconds without sending anything, and only if the device looks like a radio (or stays silent) sends one read-only identification request - Meshtastic's "send me your configuration", then MeshCore's device query. Devices that print MeshCore console text or GPS sentences are never written to. Opening a USB serial port can reset some boards (that is how Arduino-style boards work); that is why unknown devices are not opened automatically. Nothing is ever flashed, renamed or reconfigured. This is careful, not a guarantee for arbitrary USB serial hardware.</p>

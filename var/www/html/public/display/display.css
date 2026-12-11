@@ -1105,3 +1105,9 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
     .ld-mesh-grid.ld-mesh-grid3 { grid-template-columns: 1fr; }
     .ld-mesh-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Mesh Watch: several radios (2026-12-10) - one compact line per radio */
+.ld-mesh-radios { list-style: none; margin: .8vh 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .6vh 1.2vw; }
+.ld-mesh-radios li { display: flex; align-items: baseline; gap: .6vw; padding: .5vh 1vw; border-radius: var(--radius-panel); border: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--bg-panel) 70%, transparent); }
+.ld-mesh-radios li.is-off { opacity: .6; }
+.ld-mesh-radios li.is-on b::before { content: "●"; color: var(--ok, #3c9); margin-right: .4vw; }

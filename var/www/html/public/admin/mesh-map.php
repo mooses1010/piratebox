@@ -27,6 +27,36 @@ $netOk = piratebox_mesh_operator_net_ok($pol);
 /** Operator view of every node with a position, exact, plus its history. */
 function piratebox_mesh_admin_map_nodes(array $st): array
 {
+    // Several radios (2026-12-10): every radio's nodes, one marker per node
+    // (protocol + node ID); "Heard by" names the radios, newest report wins.
+    $list = is_array($st['radios'] ?? null) && count($st['radios']) > 1 ? $st['radios'] : null;
+    if ($list === null) return piratebox_mesh_admin_map_nodes_one($st);
+    $by = [];
+    foreach ($list as $r) {
+        if (!is_array($r)) continue;
+        $label = is_string($r['label'] ?? null) ? mb_substr($r['label'], 0, 40) : 'Radio';
+        $proto = is_string($r['protocol'] ?? null) ? $r['protocol'] : '';
+        foreach (piratebox_mesh_admin_map_nodes_one($r) as $n) {
+            $k = $proto . ':' . $n['key'];
+            $src = array_merge($by[$k]['sources'] ?? [], [$label]);
+            if (!isset($by[$k]) || ($n['last_heard'] ?? 0) > ($by[$k]['last_heard'] ?? 0)) {
+                $old = $by[$k] ?? null;
+                $by[$k] = $n;
+                if ($n['position'] === null && $old && $old['position'] !== null) {   // keep a position the other radio heard
+                    foreach (['position', 'pos_at', 'track'] as $f) $by[$k][$f] = $old[$f];
+                }
+            } elseif ($by[$k]['position'] === null && $n['position'] !== null) {
+                foreach (['position', 'pos_at', 'track'] as $f) $by[$k][$f] = $n[$f];
+            }
+            $by[$k]['sources'] = $src;
+            $by[$k]['key'] = $k;
+        }
+    }
+    return array_values($by);
+}
+
+function piratebox_mesh_admin_map_nodes_one(array $st): array
+{
     $out = [];
     $num = static fn($v) => (is_int($v) || is_float($v)) && is_finite((float) $v) ? $v : null;
     $str = static fn($v, int $n) => is_string($v) && $v !== '' ? mb_substr(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $v) ?? '', 0, $n) : null;

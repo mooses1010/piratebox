@@ -1012,6 +1012,11 @@
             return s;
         }
         var a = m.activity || {}, nowS = now();
+        var many = m.radios && m.radios.length > 1;
+        if (many) {   // several radios: node counts are the de-duplicated totals (one node heard twice counts once)
+            a = Object.assign({}, a, m.combined || {});
+            delete a.packets_1h; delete a.packets_24h; delete a.history;
+        }
         var head = el('div', 'ld-mesh-head');
         var rset = m.radio_settings || {};
         add(head, stat('Protocol', m.protocol ? m.protocol.replace(/^mesh/, 'Mesh') : '—', m.since ? 'link up ' + dur(nowS - m.since) : null),
@@ -1019,14 +1024,26 @@
             m.channel_util !== null ? add(stat('Channel use', m.channel_util + '%', 'all traffic the radio hears'), bar(m.channel_util / 100, m.channel_util > 25 ? 'ld-bar-warn' : '')) : null,
             m.air_util_tx !== null && m.air_util_tx !== undefined ? stat('Own airtime', m.air_util_tx + '%', 'this radio’s transmissions, last hour') : null,
             m.radio_power ? stat('Radio power', m.radio_power === 'external' ? 'External' : (m.radio_battery !== null ? m.radio_battery + '%' : 'Battery'), m.radio_power === 'external' ? 'plugged in / USB' : 'on its own battery') : null);
+        if (many) {
+            var strip = el('ul', 'ld-mesh-radios');
+            m.radios.forEach(function (r) {
+                var on = r.live && r.state === 'connected';
+                add(strip, add(el('li', on ? 'is-on' : 'is-off'), el('b', null, r.label),
+                    el('small', null, [r.designation === 'internal' ? 'internal' : r.designation === 'archive' ? 'earlier history' : 'additional',
+                        r.protocol ? r.protocol.replace(/^mesh/, 'Mesh') : null, on ? 'listening' : (r.live ? (r.state || 'connecting') : 'not connected'),
+                        on && r.channel_util !== null ? 'channel ' + r.channel_util + '%' : null,
+                        on && r.heard_1h !== null ? r.heard_1h + ' heard/h' : null].filter(Boolean).join(' · '))));
+            });
+            head = add(el('div'), head, strip);
+        }
         // Live activity: what PirateBox itself heard - never the radio's stored node list.
         var act = panel('Live activity', 'ld-mesh-act');
         if (a.heard_24h !== undefined) {
             add(act, add(el('div', 'ld-mesh-counts'),
                 stat('Heard now', String(a.heard_15m || 0), 'nodes, last 15 min', 'ld-stat-big'),
-                stat('Last hour', String(a.heard_1h || 0), (a.packets_1h || 0) + ' packets'),
-                stat('Last 24 h', String(a.heard_24h || 0), (a.packets_24h || 0) + ' packets'),
-                stat('Last packet', a.last_packet_at ? ago(a.last_packet_at) : 'none yet', null)));
+                stat('Last hour', String(a.heard_1h || 0), many ? 'nodes, all radios' : (a.packets_1h || 0) + ' packets'),
+                stat('Last 24 h', String(a.heard_24h || 0), many ? 'nodes, each counted once' : (a.packets_24h || 0) + ' packets'),
+                many ? null : stat('Last packet', a.last_packet_at ? ago(a.last_packet_at) : 'none yet', null)));
             if (a.history && a.history.length) {
                 var mx = Math.max.apply(null, a.history.map(function (r) { return r[1]; }).concat([1]));
                 var hist = el('div', 'ld-mesh-hist');
@@ -1038,13 +1055,13 @@
                 });
                 add(act, hist, add(el('div', 'ld-mesh-haxis'), el('small', null, '24 h ago'), el('small', null, 'packets heard per hour (peak ' + mx + ')'), el('small', null, 'now')));
             }
-            if (a.known_nodes !== undefined) add(act, el('p', 'ld-fine', a.known_nodes + ' nodes are in the radio’s stored list - a record of everything it has ever heard, not who is active or reachable now.'));
+            if (a.known_nodes !== undefined && !many) add(act, el('p', 'ld-fine', a.known_nodes + ' nodes are in the radio’s stored list - a record of everything it has ever heard, not who is active or reachable now.'));
         } else add(act, empty('Activity not shared publicly', null, 'ld-empty-sm'));
         var msgs = panel('Public messages', 'ld-mesh-msgs');
         if (m.messages.length) {
             var ul = el('ul', 'ld-chat');
             m.messages.slice(0, 6).forEach(function (x) {
-                add(ul, add(el('li'), add(el('div', 'ld-chat-meta'), el('b', null, x.from || 'unknown'), el('small', null, ago(x.rx_time) + (x.snr !== null ? ' · SNR ' + x.snr + ' dB' : '') + (x.hops !== null ? ' · ' + x.hops + ' hop' + (x.hops === 1 ? '' : 's') : ''))),
+                add(ul, add(el('li'), add(el('div', 'ld-chat-meta'), el('b', null, x.from || 'unknown'), el('small', null, ago(x.rx_time) + (many && x.radio ? ' · ' + x.radio : '') + (x.snr !== null ? ' · SNR ' + x.snr + ' dB' : '') + (x.hops !== null ? ' · ' + x.hops + ' hop' + (x.hops === 1 ? '' : 's') : ''))),
                     el('p', null, x.text || '')));
             });
             add(msgs, ul);

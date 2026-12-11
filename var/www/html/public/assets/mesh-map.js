@@ -236,6 +236,7 @@
             fact(dl, 'Signal', [n.snr !== null && n.snr !== undefined ? 'SNR ' + n.snr + ' dB' : '', n.rssi ? 'RSSI ' + n.rssi + ' dBm' : ''].filter(Boolean).join(' · '));
             fact(dl, 'Path', n.route === 'mqtt' ? 'via internet (MQTT)' : (n.hops === 0 ? 'heard directly' : (n.hops ? n.hops + ' hop' + (n.hops === 1 ? '' : 's') : null)));
             fact(dl, 'Hardware', [n.hw_model, n.role].filter(Boolean).join(' · '));
+            if (n.sources && n.sources.length) fact(dl, 'Heard by', n.sources.join(', '));   // several radios
             if (n.track && n.track.length > 1) fact(dl, 'Position history', n.track.length + ' points since ' + opts.fmt(n.track[0][0]));
         }
         function drawList() {

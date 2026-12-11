@@ -338,6 +338,9 @@ function piratebox_mesh_clean_text(string $t): string
 function piratebox_mesh_submit(array $principal, int $channel, ?string $dest, string $text, ?array $radioStatus = null, ?int $now = null): array
 {
     $now = $now ?? time();
+    // Several radios: website messages go only to the verified internal radio,
+    // chosen explicitly - never "whichever radio is first" (MESH-DESIGN.md §21).
+    $radioStatus = piratebox_mesh_tx_radio($radioStatus);
     $pol = piratebox_mesh_policy();
     $lim = $pol['limits'];
     $kind = $principal['kind'];
@@ -367,8 +370,18 @@ function piratebox_mesh_submit(array $principal, int $channel, ?string $dest, st
     if (($radioStatus['link']['placement'] ?? null) !== 'internal') {
         return ['ok' => false, 'msg' => 'Website messages are sent only through PirateBox\'s own internal radio, and the connected radio is not it (or its identity is not confirmed yet). Nothing was queued.'];
     }
+    // Channel binding (2026-12-10): the exact channel on that radio,
+    // "<protocol>:<node id>:<index>:<name>"; the daemon refuses it if the radio's
+    // channel at that index changed in the meantime.
+    $ckey = null;
+    if ($dest === null) {
+        foreach (is_array($radioStatus['channels'] ?? null) ? $radioStatus['channels'] : [] as $c) {
+            if (is_array($c) && (int) ($c['index'] ?? -1) === $channel && is_string($c['ckey'] ?? null)) $ckey = $c['ckey'];
+        }
+        if ($ckey === null || !str_starts_with($ckey, $radioId . ':')) return ['ok' => false, 'msg' => 'That channel is not on the connected radio right now. Nothing was queued.'];
+    }
     $entry = [
-        'id' => bin2hex(random_bytes(8)), 'radio' => $radioId, 'kind' => $kind, 'principal' => $principal['id'], 'label' => $principal['label'],
+        'id' => bin2hex(random_bytes(8)), 'radio' => $radioId, 'ckey' => $ckey, 'kind' => $kind, 'principal' => $principal['id'], 'label' => $principal['label'],
         'channel' => $channel, 'dest' => $dest, 'text' => $text, 'created' => $now,
         'status' => $kind === 'visitor' ? 'pending_review' : 'approved',
         'approved_at' => $kind === 'visitor' ? null : $now,
@@ -395,6 +408,34 @@ function piratebox_mesh_submit(array $principal, int $channel, ?string $dest, st
             : 'Queued. PirateBox will hand it to the radio when the transmission rules allow.';
         return ['write' => true, 'ok' => true, 'msg' => $msg, 'id' => $entry['id']];
     });
+}
+
+/** The radio website messages may use: the connected, verified internal radio.
+ *  A multi-radio status lists radios in "radios"; an older status is one radio. */
+function piratebox_mesh_tx_radio(?array $st): ?array
+{
+    if (!$st) return null;
+    if (!is_array($st['radios'] ?? null)) return $st;
+    foreach ($st['radios'] as $r) {
+        if (is_array($r) && ($r['live'] ?? false) === true && (($r['link']['placement'] ?? null) === 'internal')
+            && (($r['connection']['state'] ?? '') === 'connected')) {
+            return $r;
+        }
+    }
+    return ['connection' => ['state' => 'none'], 'link' => ['placement' => null]];
+}
+
+/** Identities of radios connected and verified right now (private status). */
+function piratebox_mesh_verified_radio_keys(?array $priv): array
+{
+    if (!$priv) return [];
+    $out = [];
+    $list = is_array($priv['radios'] ?? null) ? $priv['radios'] : [$priv + ['live' => true, 'key' => $priv['radio_key'] ?? null]];
+    foreach ($list as $r) {
+        if (is_array($r) && ($r['live'] ?? false) === true && (($r['connection']['state'] ?? '') === 'connected')
+            && piratebox_mesh_valid_radio_key($r['key'] ?? null)) $out[] = $r['key'];
+    }
+    return array_values(array_unique($out));
 }
 
 /** A verified radio identity key, "<protocol>:<node id>" (MESH-DESIGN.md §20). */
@@ -512,7 +553,42 @@ function piratebox_mesh_ago(?int $ts, ?int $now = null): string
 // daemon marked them public (fail closed). No private.json, ever.
 
 if (!function_exists('piratebox_mesh_feed')) {
+    /**
+     * Several radios (2026-12-10, MESH-DESIGN.md §21): the top level stays the
+     * single-radio feed of the primary radio (the internal one when connected),
+     * so single-radio pages are unchanged; "radios" holds one feed per radio,
+     * "combined" the daemon's de-duplicated counts. A daemon from before
+     * multi-radio (no "radios") gives radios = [].
+     */
     function piratebox_mesh_feed(array $st, int $since = 0, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        $top = piratebox_mesh_feed_one($st, $since, $now);
+        $radios = [];
+        foreach (array_slice(is_array($st['radios'] ?? null) ? $st['radios'] : [], 0, 12) as $r) {
+            if (!is_array($r) || !preg_match('/^[ru][0-9]{1,6}$/', (string) ($r['ref'] ?? ''))) continue;
+            $r['installed'] = $st['installed'] ?? false;
+            $r['running'] = $st['running'] ?? false;
+            if (empty($r['running'])) $r['connection'] = $st['connection'] ?? ['state' => 'not_running'];
+            $one = piratebox_mesh_feed_one($r, $since, $now);
+            $one['ref'] = (string) $r['ref'];
+            $label = trim(preg_replace('/\s+/u', ' ', preg_replace('/[\x00-\x1F\x7F]+/u', ' ', (string) ($r['label'] ?? '')) ?? '') ?? '');
+            $one['label'] = $label === '' ? 'Radio' : mb_substr($label, 0, 40);
+            $one['designation'] = in_array($r['designation'] ?? null, ['internal', 'external', 'archive'], true) ? $r['designation'] : 'external';
+            $one['live'] = ($r['live'] ?? false) === true;
+            $radios[] = $one;
+        }
+        $top['radios'] = $radios;
+        $top['primary'] = preg_match('/^[ru][0-9]{1,6}$/', (string) ($st['primary'] ?? '')) ? (string) $st['primary'] : null;
+        $c = is_array($st['combined'] ?? null) ? $st['combined'] : [];
+        $top['combined'] = [];
+        foreach (['radios_live', 'radios_connected', 'radios_stored', 'heard_15m', 'heard_1h', 'heard_24h', 'heard_ever', 'public_messages_24h'] as $k) {
+            if (isset($c[$k]) && is_int($c[$k])) $top['combined'][$k] = $c[$k];
+        }
+        return $top;
+    }
+
+    function piratebox_mesh_feed_one(array $st, int $since = 0, ?int $now = null): array
     {
         $now = $now ?? time();
         $str = static function ($v, int $max): ?string {
@@ -547,7 +623,8 @@ if (!function_exists('piratebox_mesh_feed')) {
                            'from' => $from, 'text' => $str($m['text'] ?? null, 500) ?? '', 'rx_time' => $int($m['rx_time'] ?? null),
                            'snr' => $num($m['snr'] ?? null), 'rssi' => $int($m['rssi'] ?? null), 'hops' => $int($m['hops'] ?? null),
                            'route' => in_array($m['route'] ?? null, ['direct', 'relayed', 'mqtt'], true) ? $m['route'] : null,
-                           'mine' => !empty($m['mine']), 'proto' => in_array($m['proto'] ?? null, ['meshtastic', 'meshcore'], true) ? $m['proto'] : null];
+                           'mine' => !empty($m['mine']), 'proto' => in_array($m['proto'] ?? null, ['meshtastic', 'meshcore'], true) ? $m['proto'] : null]
+                         + (is_string($m['mkey'] ?? null) && preg_match('/^[0-9a-f]{12}$/', $m['mkey']) ? ['mkey' => $m['mkey']] : []);
         }
         $nodes = [];
         foreach (array_slice(is_array($st['nodes'] ?? null) ? $st['nodes'] : [], 0, 100) as $n) {
@@ -558,6 +635,7 @@ if (!function_exists('piratebox_mesh_feed')) {
                   'battery' => $int($n['battery'] ?? null), 'ext_power' => !empty($n['ext_power']),
                   'voltage' => $num($n['voltage'] ?? null, 2), 'rssi' => $int($n['rssi'] ?? null), 'route' => in_array($n['route'] ?? null, ['direct', 'relayed', 'mqtt'], true) ? $n['route'] : null];
             if (isset($n['node_id'])) $o['node_id'] = $str($n['node_id'], 16);
+            if (is_string($n['nkey'] ?? null) && preg_match('/^[0-9a-f]{12}$/', $n['nkey'])) $o['nkey'] = $n['nkey'];
             if (array_key_exists('position', $n)) {
                 $p = is_array($n['position']) ? $n['position'] : null;
                 $o['position'] = $p && is_numeric($p['lat'] ?? null) && is_numeric($p['lon'] ?? null)

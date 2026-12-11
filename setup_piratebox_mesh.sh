@@ -33,7 +33,7 @@ id piratebox-mesh >/dev/null 2>&1 || useradd --system --no-create-home --home-di
 id piratebox-mesh
 
 echo "== Program files =="
-for f in piratebox_mesh.py piratebox_mesh_proto.py piratebox_mesh_policy.py; do
+for f in piratebox_mesh.py piratebox_mesh_proto.py piratebox_mesh_policy.py piratebox_mesh_hub.py; do
     python3 -m py_compile "$REPO_DIR/$f"
     install -m 0644 -o root -g root "$REPO_DIR/$f" "/usr/local/bin/$f"
 done
