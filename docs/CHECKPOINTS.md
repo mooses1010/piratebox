@@ -2260,3 +2260,20 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
   - The ESP32 supervisor has been disconnected all boot (its cable is on the radio), so ESP32 temperature and light readings are unavailable.
   - Bluetooth name not determined: not reported over serial, and the Pi's Bluetooth is soft-blocked.
   - Throttled `0x50000`, from one undervoltage at radio plug-in.
+
+## 2026-12-10 (night) - Several mesh radios at once (merge 1854507)
+- **Implemented:**
+  - Hub daemon: one engine per USB radio, max 4.
+  - Per-identity history stores; single-radio history is copied to an "Earlier history" archive.
+  - Collision-safe sysfs enumeration: generic serials are named `<by-id>@<port>`.
+  - Status schema 3: `radios`, `primary`, de-duplicated `combined`.
+  - Outbox bound to radio and exact channel (`ckey`).
+  - Admin Radios table and per-radio designate; admin map merges nodes across radios.
+  - Visitor radio selector / "All radios" view; Mesh Watch radio strip. All of these appear only with 2+ radios.
+  - See MESH-DESIGN.md §21.
+- **Tests:** full suite **63/63** (new `test_mesh_hub.py`: 20 **simulated** scenarios). Mesh engine 66 tests, mesh web 127 checks, Live Display 110 checks.
+- **Web deployed** (VERSION 1854507). Pages and feeds were checked live against the still-installed single-radio daemon: `radios: []`, unchanged single-radio behaviour.
+- **Pending operator step:** `sudo ./setup_piratebox_mesh.sh`. It installs `piratebox_mesh_hub.py` and the new daemon; on first start the hub copies the earlier history into the archive store.
+- **Radio:** `meshtastic:!e06e0dd4` connected and internal. 14 nodes heard per hour, 148 packets in 24 h, channel use about 2%, own airtime 0.44%. **No public LongFast messages received yet.** No USB or serial errors since the 20:30 daemon start.
+- **Health:** throttled `0x50000` (the one plug-in undervoltage, no new events). UPS 3.94 V, charging 0.43 A (1.7 W). 49 °C. 311 MB memory available. Daemon 24 MB RSS.
+- **Not physically validated:** a second radio, MeshCore + Meshtastic, identical CP2102s, port moves. No JavaScript engine is installed on the Pi, so the new JavaScript was checked only structurally (brackets/strings) and not visually in a browser.
