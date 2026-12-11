@@ -2247,3 +2247,16 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
   - `test_glance.py`: `ModuleNotFoundError: piratebox_temp_unit` (import path).
 - **Pending operator install:** `sudo ./setup_piratebox_mesh.sh` (daemon fix).
 - **Health:** throttled `0x50000` (one undervoltage at radio plug-in, 19:45:51). UPS 3.92 V, charging about 0.65 A. 51 °C. Mesh daemon 17.7 MB RSS, about 1.3% CPU. ESP32 supervisor offline (its cable is on the radio).
+
+## 2026-12-10 (later) - Internal radio by verified identity; test baseline restored (merge 5aeef47)
+- **Radio:** Heltec V3 `meshtastic:!e06e0dd4`, named PirateBox / PBOX by the operator, firmware 2.7.26.54e0d8d, US, LongFast, CLIENT. CP2102 `0001` on Pi port `1-1.1.2`, directly on the Pi, using the ESP32 supervisor's cable. Stable since 19:45. Reboot fix installed (daemon restarted 20:04).
+- **Internal designation** is now `selection.json` `internal_radios` (identity), not the USB port. Website transmission additionally requires the verified internal radio. Old by-port marks are shown, never trusted (MESH-DESIGN.md §20).
+- **Tests:** full suite **62/62**. Mesh daemon 65 tests, mesh web 108 checks, geo 78 checks, glance 57 tests.
+- **Web deployed.** Pending operator steps:
+  1. `sudo ./setup_piratebox_mesh.sh`
+  2. *Designate this radio* on `/admin/mesh.php`. Until then the radio shows as external, and website transmission (OFF anyway) cannot use it.
+- **Received:** 18 nodes heard live in the last hour (38 ever) out of 208 stored; 61 packets in 24 h; channel utilization about 3%. **No public LongFast messages received yet.**
+- **Open:**
+  - The ESP32 supervisor has been disconnected all boot (its cable is on the radio), so ESP32 temperature and light readings are unavailable.
+  - Bluetooth name not determined: not reported over serial, and the Pi's Bluetooth is soft-blocked.
+  - Throttled `0x50000`, from one undervoltage at radio plug-in.
