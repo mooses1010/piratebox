@@ -769,9 +769,12 @@ class Mesh:
                 self.channels["0"] = {"index": 0, "name": "Public", "role": "primary", "key": None}
             self.set_conn("connected", None, self.conn.get("device"))
         elif t == "rebooted":
-            self.set_conn("connecting", "radio restarted itself")
+            # Same port, same USB device (e.g. settings saved from the phone):
+            # keep the device record, or tick() reads the radio as unplugged.
+            self.set_conn("connecting", "radio restarted itself", self.conn.get("device"))
             for frame in self.adapter.handshake():
                 self.transport.write(frame)
+            self.hs_at, self.hs_tries = self.now(), 1
         elif t == "radio":
             ev = _battery_flag(dict(ev))
             self.radio.update({k: v for k, v in ev.items() if k != "type" and v is not None})

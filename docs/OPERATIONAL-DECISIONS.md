@@ -6,6 +6,13 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Dedicated mesh radio commissioned; radio reboot no longer read as unplug (2026-12-10)
+
+- **The Heltec WiFi LoRa 32 V3 is PirateBox's own radio** (MESH-DESIGN.md §19). The operator configured it with the Meshtastic phone app. PirateBox still never configures radios, and the daemon was not given that ability.
+- **A bad USB cable is the first suspect for a reboot loop on this Pi.** The original cable produced EPIPE errors and full re-enumerations. A charge-only replacement produced no USB events at all, which is how to tell the two apart from the kernel log.
+- **Daemon fix:** a `rebooted` event dropped `conn.device`, so the next tick saw the radio as unplugged and closed the port. It now keeps the device and resets the handshake retries.
+- **Not done, on purpose:** node-ID binding for "internal radio". The fingerprint for a generic CP2102 serial is the USB port, so the label follows the port, not the radio. Recorded on the roadmap rather than built now, because the label has no behavioural effect while transmission is off.
+
 ## Session closeout: one locale per request, gzip for text assets, undervoltage treated as physical (2026-12-06)
 
 - **Locale cached per request.** `piratebox_get_locale()` runs for every
