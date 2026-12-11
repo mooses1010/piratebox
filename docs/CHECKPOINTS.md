@@ -2237,3 +2237,13 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - 14 merged local branches deleted; no worktrees; snapshot `~/piratebox-backups/closeout-pre-pre-20261206-142859`.
 - Consolidated status: IMPLEMENTATION-ROADMAP.md §0. Undervoltage trend: POWER-INTEGRITY-DIAGNOSIS.md §18.
 - Not visually verified (no browser, by operator decision).
+
+## 2026-12-10 - Dedicated mesh radio commissioned (branch radio-commission, merge 36aa87e)
+- **Radio:** Heltec WiFi LoRa 32 V3, Meshtastic 2.7.26.54e0d8d, CP2102 `10c4:ea60` serial `0001` (generic) on Pi port `1-1.1.2`. Configured by the operator on the phone app. Auto-discovered and connected with no code change (MESH-DESIGN.md §19).
+- **Incident:** a bad USB cable caused a reboot loop and three USB drop-outs. A charge-only replacement did not enumerate. Running on the ESP32 supervisor's cable since 19:45; stable, with no USB errors after that.
+- **Fix:** a radio reboot is no longer reported as an unplug (`piratebox_mesh.py`, plus a regression test). Mesh tests: 55 OK.
+- **Full suite:** 60 of 62 pass. Both failures also fail on `b224b9f`, so they are not caused by this change:
+  - `test_geo.php`: a synced news headline starting "Warning:" trips the page-warning regex (data-dependent false positive).
+  - `test_glance.py`: `ModuleNotFoundError: piratebox_temp_unit` (import path).
+- **Pending operator install:** `sudo ./setup_piratebox_mesh.sh` (daemon fix).
+- **Health:** throttled `0x50000` (one undervoltage at radio plug-in, 19:45:51). UPS 3.92 V, charging about 0.65 A. 51 °C. Mesh daemon 17.7 MB RSS, about 1.3% CPU. ESP32 supervisor offline (its cable is on the radio).
