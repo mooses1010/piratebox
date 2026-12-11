@@ -459,3 +459,22 @@ be re-validated (see CHECKPOINTS 2026-12-06).
 - The overview is laid out as three independent rows (see UI-FOUNDATION.md).
 - Preview scenarios (`/admin/mesh-preview.php?scenario=active|disconnected|quiet|private`) are built in memory per request and never stored. They use the same `mesh_app.php` and `mesh.js` as `/mesh/`. Tests check that each renders, is labelled as a sample, and that unknown scenarios fall back to `active`.
 - No change to privacy settings, transmission (still off), radio configuration or the daemon.
+
+## 19. Dedicated internal radio: Heltec WiFi LoRa 32 V3 (2026-12-10)
+
+PirateBox's own permanent radio, replacing reliance on the operator's backpack radio.
+
+- **Hardware:** Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262, US 915 MHz, integrated OLED), Meshtastic 2.7.26.54e0d8d Beta.
+- **USB:** CP2102 bridge `10c4:ea60`, USB serial `0001` (factory default, **not unique**), `/dev/ttyUSB0`, `/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`, Pi port `1-1.1.2` (direct on the Pi's internal hub).
+- **Configuration:** done by the operator with the Meshtastic phone app over Bluetooth, per the §13 rule that PirateBox never configures a radio. Target settings: long name PirateBox, short name PBOX, region US, LongFast preset, role CLIENT, Bluetooth on, Wi-Fi and MQTT off, GPS and position broadcast off, standard LongFast channel unchanged, own node ID kept. PirateBox's public feed confirms the standard LongFast channel. The node ID, names, Bluetooth name and other settings are hidden from the public feed by policy and were not read back by Claude (no admin access, no Meshtastic CLI installed). The operator should record them from the phone app or `/admin/mesh.php`.
+- **Discovery:** found and connected by automatic mode with no code change, **without an Identify approval**. The fingerprint for a generic serial is `10c4:ea60:generic@<usb port>`, which matched a record left by an earlier CP2102 radio (very likely the backpack radio) on the same port.
+- **Commissioning faults found:**
+  - A faulty USB cable caused a reboot loop and three USB drop-outs in five minutes. A charge-only replacement did not enumerate at all. The supervisor's data cable fixed it, and the radio has been stable since.
+  - A radio reboot (for example, saving settings from the phone) was logged as "radio unplugged", and the daemon re-identified the device from scratch. Fixed: the `rebooted` event keeps the device record and resets the handshake retry counter (`test_radio_reboot_keeps_session_not_reported_unplugged`).
+
+**Limitations (not changed in this commissioning):**
+- **Internal/external association is per USB port, not per radio.** "Mark as PirateBox's internal radio" stores the fingerprint, and for a generic CP2102 serial the fingerprint is the port. The backpack radio plugged into the same port would be labelled internal, and the dedicated radio moved to another port would be labelled external. Binding the label to the Meshtastic node ID (the radio's identity reported after connection) is the planned fix (roadmap). Today the label has no effect beyond display, because transmission is off.
+- **One radio at a time.** With the dedicated radio connected, another radio plugged in is listed but not opened. It is used only if the dedicated radio is unplugged, set to ignored, or another radio is selected manually.
+- **Shared cable:** the radio currently uses the ESP32 supervisor's USB cable, so the supervisor is offline until a second data cable is fitted.
+- **Power:** plugging the radio in produced one undervoltage event on the Pi (inrush). Moving it to the externally powered hub, which the supervisor needed on this Pi, is recommended.
+

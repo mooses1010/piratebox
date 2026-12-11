@@ -727,6 +727,23 @@ class Discovery(unittest.TestCase):
         states = [e[1] for e in self.m.state["conn_log"]]
         self.assertEqual(states.count("connected"), 2)
 
+    def test_radio_reboot_keeps_session_not_reported_unplugged(self):
+        # 2026-12-10 dedicated Heltec V3: saving settings from the phone reboots
+        # the radio while its CP2102 stays on USB. The daemon dropped its device
+        # record, logged "radio unplugged" and re-identified from scratch.
+        self.plug("usb-Silicon_Labs_CP2102-if00-port0", "ttyUSB0", "0001", "10c4", "ea60")
+        self.ticks(8)
+        self.assertEqual(self.m.conn["state"], "connected")
+        self.m.handle({"type": "rebooted"})
+        self.assertEqual(self.m.conn["state"], "connecting")
+        self.assertEqual(self.m.conn["device"]["id"], "usb-Silicon_Labs_CP2102-if00-port0")
+        self.ticks(8)
+        self.assertEqual(self.m.conn["state"], "connected")
+        self.assertEqual(len(self.opened), 1)        # same port session: no close/re-open
+        details = [e[2] for e in self.m.state["conn_log"]]
+        self.assertNotIn("radio unplugged", details)
+        self.assertIn("radio restarted itself", details)
+
     def test_manual_auto_protocol_probes_chosen_unknown_device(self):
         self.plug("usb-FTDI_odd-if00", "ttyUSB3", "F1", "0403", "6001", kind="meshtastic")
         self.ticks(10)
