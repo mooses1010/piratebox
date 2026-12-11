@@ -362,6 +362,11 @@ function piratebox_mesh_submit(array $principal, int $channel, ?string $dest, st
     // the daemon refuses entries bound to another radio and never redirects.
     $radioId = piratebox_mesh_radio_id($radioStatus);
     if ($radioId === null) return ['ok' => false, 'msg' => 'No radio is connected, so nothing was queued.'];
+    // Only PirateBox's own radio, recognised by the identity it reports (never by
+    // USB port or serial number), carries website messages (2026-12-10).
+    if (($radioStatus['link']['placement'] ?? null) !== 'internal') {
+        return ['ok' => false, 'msg' => 'Website messages are sent only through PirateBox\'s own internal radio, and the connected radio is not it (or its identity is not confirmed yet). Nothing was queued.'];
+    }
     $entry = [
         'id' => bin2hex(random_bytes(8)), 'radio' => $radioId, 'kind' => $kind, 'principal' => $principal['id'], 'label' => $principal['label'],
         'channel' => $channel, 'dest' => $dest, 'text' => $text, 'created' => $now,
@@ -390,6 +395,12 @@ function piratebox_mesh_submit(array $principal, int $channel, ?string $dest, st
             : 'Queued. PirateBox will hand it to the radio when the transmission rules allow.';
         return ['write' => true, 'ok' => true, 'msg' => $msg, 'id' => $entry['id']];
     });
+}
+
+/** A verified radio identity key, "<protocol>:<node id>" (MESH-DESIGN.md §20). */
+function piratebox_mesh_valid_radio_key($k): bool
+{
+    return is_string($k) && (bool) preg_match('/^[a-z]{2,20}:[A-Za-z0-9!_-]{1,64}$/', $k);
 }
 
 /** "<protocol>:<node id>" of the radio connected now (private status), or null. */
@@ -587,7 +598,7 @@ if (!function_exists('piratebox_mesh_feed')) {
             'radio_settings' => array_filter(['region' => $str($rs['region'] ?? null, 20), 'modem' => $str($rs['modem'] ?? null, 40),
                                               'firmware' => $str($rs['firmware'] ?? null, 32), 'model' => $str($rs['model'] ?? null, 40)]),
             'link' => ['mode' => in_array($st['link']['mode'] ?? null, ['auto', 'manual', 'off'], true) ? $st['link']['mode'] : null,
-                       'placement' => in_array($st['link']['placement'] ?? null, ['internal', 'external'], true) ? $st['link']['placement'] : null],
+                       'placement' => in_array($st['link']['placement'] ?? null, ['internal', 'external', 'unverified'], true) ? $st['link']['placement'] : null],
             'radio' => array_filter(['channel_util' => $num($r['channel_util'] ?? null), 'air_util_tx' => $num($r['air_util_tx'] ?? null, 2),
                                      'power' => in_array($r['power'] ?? null, ['external', 'battery'], true) ? $r['power'] : null,
                                      'battery' => $int($r['battery'] ?? null), 'voltage' => $num($r['voltage'] ?? null, 2)], static fn($v) => $v !== null),

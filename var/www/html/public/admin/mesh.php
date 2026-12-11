@@ -24,7 +24,10 @@ $newCode = null;
 // Discovery settings that survive every rewrite of selection.json.
 $keepSel = static function (array $d): array {
     $out = [];
+    // 'internal' = pre-2026-12-10 designations by USB fingerprint: kept only so the
+    // operator can see and forget them; the daemon never trusts them.
     foreach (['ignored', 'approve', 'internal'] as $k) $out[$k] = array_values(array_filter(is_array($d[$k] ?? null) ? $d[$k] : [], 'is_string'));
+    $out['internal_radios'] = array_values(array_filter(is_array($d['internal_radios'] ?? null) ? $d['internal_radios'] : [], 'piratebox_mesh_valid_radio_key'));
     $out['auto_identify_new'] = !empty($d['auto_identify_new']);
     return $out;
 };
@@ -63,20 +66,50 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         : 'Mesh radio off: PirateBox has closed any radio connection and opens nothing.'];
                 });
                 break;
-            case 'identify': case 'internal': case 'external':
+            case 'designate':
+                // The identity comes from the radio connected right now, as it reported
+                // itself to the daemon - never from the form, a USB port or a serial number.
+                $priv = piratebox_mesh_status('private');
+                $rk = $priv['radio_key'] ?? null;
+                if (($priv['connection']['state'] ?? '') !== 'connected' || !piratebox_mesh_valid_radio_key($rk)) {
+                    $result = ['ok' => false, 'msg' => 'No radio with a confirmed identity is connected. Wait until the radio is connected and its node ID is shown, then try again.'];
+                    break;
+                }
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($rk, $keepSel) {
+                    $d = array_merge($d, $keepSel($d));
+                    $prev = array_values(array_diff($d['internal_radios'], [$rk]));
+                    $d['internal_radios'] = [$rk];   // one internal radio for now (single-radio engine)
+                    unset($d['internal']);           // the old by-port mark is superseded
+                    return ['write' => true, 'msg' => 'Designated ' . $rk . ' as PirateBox\'s own internal radio. It keeps this designation on any USB port; any other radio is external.'
+                        . ($prev ? ' Replaced: ' . implode(', ', $prev) . '.' : '')
+                        . ' PirateBox does not rename or reconfigure it.'];
+                });
+                break;
+            case 'undesignate':
+                $rk = (string) ($_POST['radio'] ?? '');
+                if (!piratebox_mesh_valid_radio_key($rk)) { $result = ['ok' => false, 'msg' => 'Unknown radio.']; break; }
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($rk, $keepSel) {
+                    $d = array_merge($d, $keepSel($d));
+                    if (!in_array($rk, $d['internal_radios'], true)) return ['write' => false, 'ok' => false, 'msg' => 'That radio is not designated as internal.'];
+                    $d['internal_radios'] = array_values(array_diff($d['internal_radios'], [$rk]));
+                    return ['write' => true, 'msg' => $rk . ' is no longer PirateBox\'s internal radio. It is treated as an external radio, and website transmission cannot use it.'];
+                });
+                break;
+            case 'forget_legacy':
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($keepSel) {
+                    $d = array_merge($d, $keepSel($d));
+                    unset($d['internal']);
+                    return ['write' => true, 'msg' => 'Forgot the old USB-port designation.'];
+                });
+                break;
+            case 'identify':
                 $fp = (string) ($_POST['fp'] ?? '');
                 if ($fp === '' || strlen($fp) > 120) { $result = ['ok' => false, 'msg' => 'Unknown device.']; break; }
-                $result = piratebox_mesh_update('selection', static function (array &$d) use ($fp, $action, $keepSel) {
+                $result = piratebox_mesh_update('selection', static function (array &$d) use ($fp, $keepSel) {
                     $d = array_merge($d, $keepSel($d));
-                    if ($action === 'identify') {
-                        $d['approve'] = array_slice(array_values(array_unique(array_merge($d['approve'], [$fp]))), -20);
-                        if (($d['mode'] ?? 'auto') === 'off') $d['mode'] = 'auto';
-                        return ['write' => true, 'msg' => 'PirateBox will check that device once (it listens first, then sends one read-only identification request) and connect if it is a supported radio. Nothing on the radio is changed.'];
-                    }
-                    $d['internal'] = $action === 'internal' ? array_slice(array_values(array_unique(array_merge($d['internal'], [$fp]))), -10) : array_values(array_diff($d['internal'], [$fp]));
-                    return ['write' => true, 'msg' => $action === 'internal'
-                        ? 'Marked as PirateBox\'s own internal radio. This is only a label: PirateBox does not rename or reconfigure it - give it its name (e.g. PirateBox / PBOX) with the radio\'s own app.'
-                        : 'Marked as an external (plugged-in) radio.'];
+                    $d['approve'] = array_slice(array_values(array_unique(array_merge($d['approve'], [$fp]))), -20);
+                    if (($d['mode'] ?? 'auto') === 'off') $d['mode'] = 'auto';
+                    return ['write' => true, 'msg' => 'PirateBox will check that device once (it listens first, then sends one read-only identification request) and connect if it is a supported radio. Nothing on the radio is changed. (Approving a USB device to be opened is not the same as trusting the radio: which radio it is comes from the radio\'s own report.)'];
                 });
                 break;
             case 'auto_new':
@@ -244,14 +277,41 @@ $LIMIT_LABELS = [
                         piratebox_mesh_battery_text($r) !== '' ? 'battery ' . piratebox_mesh_battery_text($r) : null, isset($r['voltage']) ? $r['voltage'] . ' V' : null,
                         isset($r['channel_util']) ? 'channel use ' . $r['channel_util'] . '%' : null, isset($r['air_util_tx']) ? 'own airtime ' . $r['air_util_tx'] . '%' : null,
                         isset($r['queue_free']) ? 'TX queue free ' . $r['queue_free'] : null]))) ?></dd><?php endif; ?>
-                    <?php $cfp = $st['device']['fp'] ?? null; $isInt = $cfp && in_array($cfp, $sel['internal'] ?? [], true); ?>
-                    <dt>Placement</dt><dd><?= $isInt ? 'PirateBox\'s own internal radio' : 'External radio (plugged in)' ?>
-                        <?= $cfp ? $form($isInt ? 'external' : 'internal', '<input type="hidden" name="fp" value="' . $h($cfp) . '"><button type="submit" class="sit-small">' . ($isInt ? 'Mark as external' : 'Mark as PirateBox\'s internal radio') . '</button>') : '' ?>
-                        <br><span class="muted sit-small">A label only. PirateBox never renames a radio: an internal radio is named (e.g. PirateBox / PBOX) with its own app; a plugged-in radio keeps its own identity.</span></dd>
+                    <?php $pl = $st['link']['placement'] ?? null; $rk = $st['radio_key'] ?? null; $dsc = $st['discovery'] ?? [];
+                          $others = array_values(array_diff($dsc['internal_radios'] ?? [], [$rk])); ?>
+                    <dt>Placement</dt><dd>
+                        <?php if ($pl === 'internal'): ?>
+                            <strong>PirateBox's own internal radio</strong> <span class="muted">(recognised by its identity <?= $h($rk) ?>)</span>
+                            <?= $form('undesignate', '<input type="hidden" name="radio" value="' . $h($rk) . '"><button type="submit" class="sit-small">Remove internal designation</button>') ?>
+                        <?php elseif ($pl === 'unverified' || !piratebox_mesh_valid_radio_key($rk)): ?>
+                            Not known yet: waiting for the radio to report its identity.
+                        <?php else: ?>
+                            External radio (plugged in) <span class="muted"><?= $h($rk) ?></span>
+                            <?= $form('designate', '<button type="submit" class="sit-small">Designate this radio as PirateBox\'s internal radio</button>') ?>
+                            <?php if ($others): ?><br><span class="sit-small">PirateBox's internal radio is <?= $h(implode(', ', $others)) ?> (not connected). Designating this one replaces it.</span><?php endif; ?>
+                            <?php if (!empty($dsc['legacy_match'])): ?><br><span class="sit-small"><strong>Note:</strong> this USB port was marked as the internal radio before PirateBox checked radio identity. That mark is no longer trusted, because a different radio can use the same port. If this is PirateBox's own radio, designate it with the button above.</span><?php endif; ?>
+                        <?php endif; ?>
+                        <br><span class="muted sit-small">Recognised by the node ID the radio reports, not by USB port, cable or serial number: the internal radio stays internal on any port, and another radio on its old port is external. Only the internal radio can carry website messages. PirateBox never renames a radio (name it, e.g. PirateBox / PBOX, with its own app).</span></dd>
                     <dt>Supports</dt><dd><?= $h(implode(', ', array_keys(array_filter($caps, static fn($v) => $v === true)))) ?>; max <?= (int) ($caps['max_text_bytes'] ?? 0) ?> bytes</dd>
                 </dl>
             <?php endif; ?>
             <?php if ($netOk): $disc = $st['discovery'] ?? []; $mode = $disc['mode'] ?? (($sel['mode'] ?? null) ?: (!empty($sel['enabled']) ? 'manual' : (isset($sel['enabled']) ? 'off' : 'auto'))); ?>
+                <?php $dsc = $st['discovery'] ?? []; $ints = $dsc['internal_radios'] ?? []; $idents = is_array($st['identities'] ?? null) ? $st['identities'] : []; ?>
+                <h3>Internal radio</h3>
+                <?php if ($ints): ?>
+                    <?php foreach ($ints as $ik): $ir = is_array($idents[$ik] ?? null) ? $idents[$ik] : []; ?>
+                        <p><strong><?= $h(trim(($ir['name'] ?? '') . (!empty($ir['short']) ? ' (' . $ir['short'] . ')' : ''))) ?: 'Radio' ?></strong>
+                            <span class="muted"><?= $h($ik) ?><?= !empty($ir['last_seen']) ? ' &middot; last seen ' . $h(date('Y-m-d H:i', (int) $ir['last_seen'])) : '' ?></span>
+                            <?= ($st['radio_key'] ?? null) === $ik && ($st['link']['placement'] ?? null) === 'internal' ? ' &middot; connected now' : ' &middot; not connected' ?>
+                            <?= $form('undesignate', '<input type="hidden" name="radio" value="' . $h($ik) . '"><button type="submit" class="sit-small">Remove designation</button>') ?></p>
+                    <?php endforeach; ?>
+                <?php else: ?>
+                    <p>No internal radio is designated. Every radio is treated as external, and website transmission cannot use any of them.</p>
+                <?php endif; ?>
+                <?php if (!empty($dsc['legacy_internal'])): ?>
+                    <p class="sit-small">An older designation by USB port is stored (<?= $h(implode(', ', $dsc['legacy_internal'])) ?>). It is no longer trusted, because the port does not identify the radio. <?= $form('forget_legacy', '<button type="submit" class="sit-small">Forget it</button>') ?></p>
+                <?php endif; ?>
+                <p class="muted sit-small">Designate the connected radio under "Radio" above. The designation is the radio's own node ID, so it survives restarts and moving the radio to another USB port or hub.</p>
                 <h3>Connection mode</h3>
                 <p><strong><?= $h(['auto' => 'Automatic (plug and play)', 'manual' => 'Manual - a device you chose', 'off' => 'Off - no radio is opened'][$mode] ?? $mode) ?></strong>
                     <?php if (!empty($disc['probing'])): ?><span class="muted"> &middot; identifying <?= $h($disc['probing']['device']) ?> (<?= $h($disc['probing']['stage']) ?> check, <?= (int) $disc['probing']['elapsed'] ?> s)</span><?php endif; ?></p>

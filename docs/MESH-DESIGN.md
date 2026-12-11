@@ -340,7 +340,7 @@ The VID list only decides *which devices may be asked*; it never decides the fir
 - **Control lines:** Linux raises DTR and RTS when a port is opened, which resets many ESP32 / Arduino-style boards (that is the 'reboot after open' seen on the backpack radio). `HUPCL` is cleared so closing does not drop DTR again. Opening can still reset a board once, which is a further reason unknown devices are not opened without approval.
 - **Never:** the ESP32 supervisor (reserved by serial `5CBB028993`), ignored devices, or more than one device at a time. A device that fails identification is not retried until it is replugged.
 
-**Internal vs external radios (operator decision, 2026-12-05):** a future radio built into PirateBox (e.g. Seeed XIAO / Heltec) is configured by the operator, with the radio's own tools, as long name **PirateBox**, short name **PBOX**; it keeps its own node ID. Any plugged-in radio keeps its own identity, settings, channels and keys - **PirateBox never renames or reconfigures a radio.** The admin "Mark as PirateBox's internal radio" button only stores a label (`selection.json` `internal: [fp]`); the feed exposes `link.placement` so the UI can say which radio is being viewed and, later, which identity would transmit.
+**Internal vs external radios (operator decision, 2026-12-05):** a future radio built into PirateBox (e.g. Seeed XIAO / Heltec) is configured by the operator, with the radio's own tools, as long name **PirateBox**, short name **PBOX**; it keeps its own node ID. Any plugged-in radio keeps its own identity, settings, channels and keys - **PirateBox never renames or reconfigures a radio.** The admin "Mark as PirateBox's internal radio" button only stores a label (`selection.json` `internal: [fp]`); the feed exposes `link.placement` so the UI can say which radio is being viewed and, later, which identity would transmit. **Superseded 2026-12-10 by §20:** the designation is now the radio's own reported identity, and the old by-fingerprint list is no longer trusted.
 
 **Multi-radio readiness:** devices, probe records (`probed`), known radios (`state["radios"]`, keyed by device id), channel approvals (`protocol:node_id:index:name`) and every stored message (`proto`, `radio`, `ckey`) are already per radio. The engine connects one radio at a time; running one `Mesh` engine per device, each with its own state file, is the planned extension. Meshtastic and MeshCore traffic is never bridged.
 
@@ -473,8 +473,77 @@ PirateBox's own permanent radio, replacing reliance on the operator's backpack r
   - A radio reboot (for example, saving settings from the phone) was logged as "radio unplugged", and the daemon re-identified the device from scratch. Fixed: the `rebooted` event keeps the device record and resets the handshake retry counter (`test_radio_reboot_keeps_session_not_reported_unplugged`).
 
 **Limitations (not changed in this commissioning):**
-- **Internal/external association is per USB port, not per radio.** "Mark as PirateBox's internal radio" stores the fingerprint, and for a generic CP2102 serial the fingerprint is the port. The backpack radio plugged into the same port would be labelled internal, and the dedicated radio moved to another port would be labelled external. Binding the label to the Meshtastic node ID (the radio's identity reported after connection) is the planned fix (roadmap). Today the label has no effect beyond display, because transmission is off.
+- ~~Internal/external association is per USB port, not per radio.~~ **Resolved 2026-12-10 (§20):** the designation is the radio's verified node ID.
 - **One radio at a time.** With the dedicated radio connected, another radio plugged in is listed but not opened. It is used only if the dedicated radio is unplugged, set to ignored, or another radio is selected manually.
 - **Shared cable:** the radio currently uses the ESP32 supervisor's USB cable, so the supervisor is offline until a second data cable is fitted.
 - **Power:** plugging the radio in produced one undervoltage event on the Pi (inrush). Moving it to the externally powered hub, which the supervisor needed on this Pi, is recommended.
+
+## 20. Internal radio by verified identity (2026-12-10)
+
+**Why:** the dedicated Heltec's CP2102 reports the generic USB serial `0001`, so its fingerprint is `10c4:ea60:generic@<USB port>`. A designation stored as that fingerprint followed the **port**, not the radio.
+
+**Two separate questions, two separate mechanisms:**
+
+| Question | Answered by | Based on |
+|---|---|---|
+| *May PirateBox open this USB device?* (discovery approval) | known-radio fingerprints, Identify approvals, `auto_identify_new` (§13, unchanged) | USB vendor/product, serial, and for generic serials the port: a hint, never identity |
+| *Which radio is this?* (identity) | the radio's own report over the serial API during **this** connection | Meshtastic `my_info` node number (`!e06e0dd4`), MeshCore public-key prefix |
+
+**Identity key:** `"<protocol>:<node id>"` (e.g. `meshtastic:!e06e0dd4`), the same key that already binds outbox entries (§17). Validated by `RADIO_KEY_RE` / `piratebox_mesh_valid_radio_key()`.
+
+**Designation:** `selection.json` `internal_radios: ["<key>"]`. Generic: no node ID is written in application code. It is a list, so later multi-radio engines can each look up their own radio, but the admin page keeps one entry for now ("designate" replaces).
+
+**Placement** (`link.placement` in both feeds):
+
+| Value | When |
+|---|---|
+| `null` | No radio is connected. |
+| `unverified` | Connected, but the radio has not reported its identity in this connection yet: just after opening, after a reboot (identity is cleared and re-read), or a malformed report. |
+| `internal` | The reported key is in `internal_radios`. |
+| `external` | Everything else, including a different radio on the internal radio's old port. |
+
+**Transmission:**
+- `policy.decide()` fails any entry unless `radio.internal is True`, in addition to the §17 binding.
+- The website refuses to queue unless the connected radio's placement is `internal`.
+- A radio on a previously trusted port, an unverified radio, and an external radio therefore cannot carry website messages.
+- Website transmission itself stays OFF (unchanged).
+
+**Admin (`/admin/mesh.php`, management network only):**
+- *Designate this radio*: the key is taken from the daemon's private status for the radio connected **now**. It never comes from the form, the port or the serial number. Refused while the identity is unverified.
+- *Remove designation*: works while the radio is disconnected.
+- An "Internal radio" section lists the designation with the name, short name and last-seen time from the identity registry.
+
+**Migration (conservative):**
+- The old `internal: [fingerprint]` entries are kept only for display and confer nothing.
+- The daemon logs once that a by-port designation exists and is not trusted.
+- When the radio on such a port is connected, the admin page explains this and offers *Designate*. Designating removes the old list, and *Forget it* removes it without designating.
+- The daemon never writes a designation itself.
+
+**Identity registry:** `state.json` `identities`, keyed by identity key. It holds name, short name, firmware, model, region, preset, first and last seen, and last USB device, up to 30 entries; designated radios are never evicted. A log line is written when a remembered USB fingerprint carries a different radio than last time. On each connection the journal (admin-only) gets one `radio reports: <key> | <placement> | <name> (<short>) | firmware ... | <region> | <preset> ...` line.
+
+**Supervisor:** unchanged. Reserved by serial and never opened, whatever is designated (tested).
+
+**Tests:**
+- `tools/test_mesh.py` (Discovery):
+  - same radio on another port;
+  - different radio on the designated port;
+  - identical generic serials;
+  - reboot re-verification;
+  - restart persistence;
+  - unknown or malformed identity;
+  - legacy migration;
+  - supervisor;
+  - an external radio cannot transmit even when the binding matches.
+- `tools/test_mesh.py` (Policy): only the verified internal radio transmits.
+- `tools/test_mesh_web.php`:
+  - submissions refused for external or unverified radios;
+  - designate takes the identity from the status, not the form;
+  - replace, remove, malformed refusal, unverified refusal;
+  - legacy display and forget;
+  - refused from the visitor Wi-Fi.
+
+**Known limitations:**
+- **One radio at a time** (§17 plan unchanged).
+- **Colliding by-id names:** two identical generic CP2102 radios produce the same `/dev/serial/by-id` name, so Linux exposes only one of them there. Discovery by `by-id` cannot see the second until multi-radio discovery also uses `by-path`.
+- **Bluetooth name:** the advertised name is not reported over the serial API. It could not be read from the Pi, because the Pi's Bluetooth is soft-blocked and enabling it is an operator decision.
 

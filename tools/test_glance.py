@@ -22,6 +22,10 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE_PATH = os.path.join(HERE, "..", "piratebox_glance.py")
+# piratebox_glance imports its installed sibling piratebox_temp_unit; installed,
+# both live in /usr/local/bin. Make the repo root importable the same way the
+# other suites do (test_temp_unit.py, test_ups.py).
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..")))
 
 spec = importlib.util.spec_from_file_location("piratebox_glance", MODULE_PATH)
 gl = importlib.util.module_from_spec(spec)

@@ -74,7 +74,17 @@ $_SESSION = [];
 $_SERVER['REMOTE_ADDR'] = '10.0.0.60';
 $vis = piratebox_mesh_principal();
 // A connected radio (private status shape); submissions are bound to it.
-$RS = ['connection' => ['state' => 'connected'], 'protocol' => 'meshtastic', 'identity' => ['node_id' => '!0000abcd'], 'capabilities' => ['max_text_bytes' => 200]];
+$RS = ['connection' => ['state' => 'connected'], 'protocol' => 'meshtastic', 'identity' => ['node_id' => '!0000abcd'], 'capabilities' => ['max_text_bytes' => 200],
+       'link' => ['placement' => 'internal']];
+// 2026-12-10: only the verified internal radio takes website messages
+$opP = ['kind' => 'operator', 'id' => 'operator', 'label' => 'Op', 'pass' => null];
+$nb = count(piratebox_mesh_read('outbox')['items'] ?? []);
+t('external radio: nothing queued', !piratebox_mesh_submit($opP, 0, null, 'x', ['link' => ['placement' => 'external']] + $RS)['ok']);
+t('identity not verified: nothing queued', !piratebox_mesh_submit($opP, 0, null, 'x', ['link' => ['placement' => 'unverified']] + $RS)['ok']
+    && !piratebox_mesh_submit($opP, 0, null, 'x', array_diff_key($RS, ['link' => 1]))['ok']);
+t('refusals left the outbox untouched', count(piratebox_mesh_read('outbox')['items'] ?? []) === $nb);
+t('radio key validation', piratebox_mesh_valid_radio_key('meshtastic:!e06e0dd4') && piratebox_mesh_valid_radio_key('meshcore:a1b2c3d4e5f6')
+    && !piratebox_mesh_valid_radio_key('meshtastic:!e06e0dd4 OR 1') && !piratebox_mesh_valid_radio_key('10c4:ea60:generic@1-1.1.2') && !piratebox_mesh_valid_radio_key(null));
 t('no radio connected: nothing queued', !piratebox_mesh_submit($vis, 0, null, 'x')['ok'] && !piratebox_mesh_submit($vis, 0, null, 'x', ['connection' => ['state' => 'disconnected']] + $RS)['ok']);
 $s1 = piratebox_mesh_submit($vis, 0, null, "hello\x07  world", $RS);
 $items = piratebox_mesh_read('outbox')['items'];
@@ -170,6 +180,65 @@ t('reserved supervisor port cannot be selected', (bool) preg_match('/value="usb-
 t('admin shows mode, diagnostics and history', str_contains($admLan, 'Automatic (plug and play)') && str_contains($admLan, 'no reply at all') && str_contains($admLan, 'Stored history') && str_contains($admLan, 'Connection history'));
 t('admin approval checkbox only for non-standard channel', str_contains($admLan, 'value="meshtastic:!1a2b3c4d:1:Family"') && !str_contains($admLan, 'name="pub_key[]" value="meshtastic:!1a2b3c4d:0:LongFast"'));
 t('admin has no nested forms', !preg_match('#<form[^>]*>(?:(?!</form>).)*<form#s', $admLan));
+
+// ------------------------------------------------ 2026-12-10 internal radio by verified identity
+$privOrig = file_get_contents("$root/run/private.json");
+$privBase = json_decode($privOrig, true);
+$withRadio = static function (array $over) use ($root, $privBase) { put("$root/run/private.json", array_replace_recursive($privBase, $over)); };
+$adminPost = static function (array $post) use ($root): string {
+    $code = '$_SERVER["REMOTE_ADDR"]="192.168.1.14";$_SERVER["REQUEST_METHOD"]="POST";$_GET=[];$_POST=' . var_export($post + ['csrf_token' => 'tok'], true)
+        . ';session_id("meshidtest");session_start();$_SESSION["csrf_token"]="tok";session_write_close();chdir(' . var_export(__DIR__ . '/../var/www/html/public/admin', true) . ');include "mesh.php";';
+    return (string) shell_exec('PIRATEBOX_MESH_TEST_ROOT=' . escapeshellarg($root) . ' php -d display_errors=1 -d session.save_path=' . escapeshellarg($root) . ' -r ' . escapeshellarg($code) . ' 2>&1');
+};
+$selNow = static fn() => piratebox_mesh_read('selection');
+$KA = 'meshtastic:!e06e0dd4'; $KB = 'meshtastic:!0badbeef';
+put("$root/data/selection.json", ['mode' => 'auto', 'internal' => ['10c4:ea60:generic@1-1.1.2'], 'ignored' => []]);   // pre-identity, by port
+$withRadio(['link' => ['placement' => 'external'], 'radio_key' => $KA, 'identity' => ['node_id' => '!e06e0dd4'],
+            'discovery' => ['internal_radios' => [], 'legacy_internal' => ['10c4:ea60:generic@1-1.1.2'], 'legacy_match' => true]]);
+$a1 = $render('admin/mesh.php', '192.168.1.14');
+t('legacy port mark: radio shown as external, with confirm offer', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $a1)
+    && str_contains($a1, 'External radio (plugged in)') && str_contains($a1, 'no longer trusted') && str_contains($a1, 'name="action" value="designate"'));
+t('admin: no internal radio designated message', str_contains($a1, 'No internal radio is designated'));
+$r = $adminPost(['action' => 'designate', 'radio' => $KB]);      // a posted identity is ignored
+$s1 = $selNow();
+t('designate takes the identity from the connected radio, not the form', ($s1['internal_radios'] ?? null) === [$KA] && str_contains($r, 'Designated meshtastic:!e06e0dd4'));
+t('designate supersedes the by-port mark and keeps other settings', !isset($s1['internal']) && ($s1['mode'] ?? null) === 'auto' && ($s1['ignored'] ?? null) === []);
+$withRadio(['link' => ['placement' => 'internal'], 'radio_key' => $KA, 'discovery' => ['internal_radios' => [$KA], 'legacy_internal' => [], 'legacy_match' => false],
+            'identities' => [$KA => ['name' => 'PirateBox', 'short' => 'PBOX', 'node_id' => '!e06e0dd4', 'last_seen' => $now]]]);
+$a2 = $render('admin/mesh.php', '192.168.1.14');
+t('admin: internal radio shown with identity and remove', str_contains($a2, 'recognised by its identity meshtastic:!e06e0dd4') && str_contains($a2, 'PirateBox (PBOX)')
+    && str_contains($a2, 'connected now') && str_contains($a2, 'name="action" value="undesignate"') && !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $a2));
+// a different radio on the same port: external, replace offered
+$withRadio(['link' => ['placement' => 'external'], 'radio_key' => $KB, 'identity' => ['node_id' => '!0badbeef'], 'discovery' => ['internal_radios' => [$KA]]]);
+$a3 = $render('admin/mesh.php', '192.168.1.14');
+t('admin: other radio is external and replacing is explicit', str_contains($a3, 'External radio (plugged in)') && str_contains($a3, 'Designating this one replaces it') && str_contains($a3, 'not connected'));
+$r = $adminPost(['action' => 'designate']);
+t('replace: one internal radio, the connected one', ($selNow()['internal_radios'] ?? null) === [$KB] && str_contains($r, 'Replaced: meshtastic:!e06e0dd4'));
+$r = $adminPost(['action' => 'undesignate', 'radio' => $KA]);
+t('remove of a non-designated radio changes nothing', ($selNow()['internal_radios'] ?? null) === [$KB] && str_contains($r, 'not designated'));
+$r = $adminPost(['action' => 'undesignate', 'radio' => $KB]);
+t('remove works (also while disconnected)', ($selNow()['internal_radios'] ?? null) === []);
+$r = $adminPost(['action' => 'undesignate', 'radio' => '../../etc']);
+t('remove refuses malformed identities', str_contains($r, 'Unknown radio.'));
+$withRadio(['connection' => ['state' => 'connecting'], 'link' => ['placement' => 'unverified'], 'radio_key' => null]);
+$r = $adminPost(['action' => 'designate']);
+t('designate refused while identity is unverified', ($selNow()['internal_radios'] ?? null) === [] && str_contains($r, 'No radio with a confirmed identity'));
+$a4 = $render('admin/mesh.php', '192.168.1.14');
+t('admin renders the unverified state without warnings', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $a4));
+put("$root/data/selection.json", ['mode' => 'auto', 'internal' => ['10c4:ea60:generic@1-1.1.2']]);
+$adminPost(['action' => 'mode', 'mode' => 'off']);
+t('mode change keeps designations (and the shown legacy mark)', ($selNow()['internal'] ?? null) === ['10c4:ea60:generic@1-1.1.2'] && ($selNow()['mode'] ?? null) === 'off');
+$adminPost(['action' => 'forget_legacy']);
+t('forget the old by-port mark', !isset($selNow()['internal']));
+$withRadio(['link' => ['placement' => 'external'], 'radio_key' => $KA, 'identity' => ['node_id' => '!e06e0dd4']]);   // verified: only the network blocks it
+$wifiPost = (string) shell_exec('PIRATEBOX_MESH_TEST_ROOT=' . escapeshellarg($root) . ' php -d display_errors=1 -d session.save_path=' . escapeshellarg($root) . ' -r '
+    . escapeshellarg('$_SERVER["REMOTE_ADDR"]="10.0.0.70";$_SERVER["REQUEST_METHOD"]="POST";$_POST=["action"=>"designate","csrf_token"=>"tok"];session_id("meshidtest");session_start();$_SESSION["csrf_token"]="tok";session_write_close();chdir(' . var_export(__DIR__ . '/../var/www/html/public/admin', true) . ');include "mesh.php";') . ' 2>&1');
+t('designation refused from the visitor Wi-Fi', ($selNow()['internal_radios'] ?? []) === []);
+$adminPost(['action' => 'designate']);
+t('...and accepted from the management LAN with the same radio (control)', ($selNow()['internal_radios'] ?? null) === [$KA]);
+t('visitor Wi-Fi refusal message', str_contains($wifiPost, 'only accepted from the management network'));
+file_put_contents("$root/run/private.json", $privOrig);
+put("$root/data/selection.json", ['mode' => 'auto']);
 t('feed builder: unknown types dropped, strings bounded', (function () {
     $f = piratebox_mesh_feed(['messages' => [['public' => true, 'seq' => 1, 'text' => str_repeat('a', 900), 'from' => ['name' => str_repeat('n', 90)], 'route' => 'teleport']],
                               'nodes' => [['name' => 'x', 'position' => ['lat' => 'nope']]]]);

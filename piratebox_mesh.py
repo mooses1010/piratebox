@@ -44,6 +44,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import signal
 import sys
 import time
@@ -107,6 +108,12 @@ PASSIVE_S = 3                 # listen-only window before any byte is sent to a 
 TRACK_MAX, TRACK_AGE = 24, 7 * 86400   # admin-only position history per node
 GENERIC_SERIALS = {"0001", "0000", "1234", "12345678", "123456789", "0123456789", "1234567890", "abcdef", "none"}
 HEARTBEAT_S = 60
+# Verified radio identity (2026-12-10): "<protocol>:<node id>" as the radio itself
+# reports it over the serial API in the current connection (Meshtastic my_info
+# node number, MeshCore public-key prefix). USB port, bridge chip and USB serial
+# number are discovery hints only - never identity.
+RADIO_KEY_RE = re.compile(r"^[a-z]{2,20}:[A-Za-z0-9!_-]{1,64}$")
+MAX_IDENTITIES = 30
 # Opening a CP210x/CH340 port can reset an ESP32 radio (DTR/RTS auto-reset
 # wiring), so the first configuration request may arrive while it is still
 # booting and be lost. Repeat the same read-only request while "connecting".
@@ -352,6 +359,9 @@ class Mesh:
                # Probe outcomes are in memory only; this is the persistent "known radio" list:
                # {fingerprint: {"protocol", "dev_id", "first_seen", "last_seen"}}
                "fingerprints": st.get("fingerprints") if isinstance(st.get("fingerprints"), dict) else {},
+               # Radios by verified identity: {"<protocol>:<node id>": {name, short, firmware, model,
+               # first_seen, last_seen, last_device}} - what each radio said about itself.
+               "identities": st.get("identities") if isinstance(st.get("identities"), dict) else {},
                "control_done": st.get("control_done")}
         for m in out["messages"] + out["direct"]:
             if "seq" not in m:
@@ -710,6 +720,66 @@ class Mesh:
         self.set_conn("no_radio", f"{p['dev'].get('product') or p['dev']['id']}: not identified - {why}")
 
     # -- channels
+    # -- verified radio identity (2026-12-10, MESH-DESIGN.md §20)
+    def radio_key(self):
+        """'<protocol>:<node id>' reported by the radio itself during THIS
+        connection, or None while it is unknown. Never derived from USB data."""
+        if not self.transport:
+            return None
+        p, nid = self.identity.get("protocol"), self.identity.get("node_id")
+        key = f"{p}:{nid}" if p and nid else None
+        return key if key and RADIO_KEY_RE.match(key) else None
+
+    @staticmethod
+    def internal_radios(sel):
+        """Operator-designated internal radio identities (selection.json
+        "internal_radios"). Malformed entries are ignored (fail closed)."""
+        v = sel.get("internal_radios")
+        return [k for k in v if isinstance(k, str) and RADIO_KEY_RE.match(k)] if isinstance(v, list) else []
+
+    def placement(self, sel):
+        """None (no radio), "unverified" (connected, identity not reported yet),
+        "internal" (identity matches a designation) or "external". The old
+        port-based designation ("internal": [fingerprints]) confers nothing."""
+        if not self.transport or not self.conn.get("device"):
+            return None
+        key = self.radio_key()
+        if key is None:
+            return "unverified"
+        return "internal" if key in self.internal_radios(sel) else "external"
+
+    def _register_identity(self):
+        key = self.radio_key()
+        if not key:
+            return
+        reg = self.state["identities"]
+        now = int(self.now())
+        rec = reg.setdefault(key, {"protocol": self.identity.get("protocol"),
+                                   "node_id": self.identity.get("node_id"), "first_seen": now})
+        for k in ("name", "short", "firmware", "model", "region", "modem"):
+            if self.identity.get(k) is not None:
+                rec[k] = self.identity[k]
+        rec["last_seen"] = now
+        rec["last_device"] = (self.conn.get("device") or {}).get("id")
+        if len(reg) > MAX_IDENTITIES:
+            keep = set(self.internal_radios(self.selection()))
+            for k in sorted((k for k in reg if k not in keep), key=lambda k: reg[k].get("last_seen") or 0)[:len(reg) - MAX_IDENTITIES]:
+                del reg[k]
+        self.dirty = True
+
+    def _port_identity_check(self, cd):
+        """Note (log only) when a remembered USB fingerprint now carries a
+        different radio: a port or generic serial number is not identity."""
+        key = self.radio_key()
+        rec = self.state["fingerprints"].get(cd.get("fp") or "")
+        if not key or not rec:
+            return
+        prev = rec.get("radio")
+        if prev and prev != key:
+            self.log(f"a different radio is on this USB device/port than last time ({prev} before, {key} now)")
+        rec["radio"] = key
+        self.dirty = True
+
     def channel_key(self, c):
         """Identity of a channel ON A RADIO, for operator approvals. An approval
         never carries over to a different radio, index or name."""
@@ -749,6 +819,8 @@ class Mesh:
                         for k in sorted(radios, key=lambda k: radios[k].get("last_seen", 0))[:len(radios) - 20]:
                             del radios[k]
                     self.dirty = True
+                    self._port_identity_check(cd)
+            self._register_identity()
         elif t == "channel":
             self.channels[str(ev["index"])] = {"index": ev["index"], "name": ev["name"], "role": ev["role"],
                                                "key": ev.get("key")}
@@ -767,11 +839,24 @@ class Mesh:
                 # normally "Public", but its key could not be checked, so it is
                 # NOT treated as the standard public channel.
                 self.channels["0"] = {"index": 0, "name": "Public", "role": "primary", "key": None}
+            was = self.conn["state"]
             self.set_conn("connected", None, self.conn.get("device"))
+            if was != "connected":
+                # One line per connection, for the operator's journal (adm/root only):
+                # what the radio reported about itself over the serial API.
+                idn = self.identity
+                self.log("radio reports: " + " | ".join(str(x) for x in (
+                    self.radio_key() or "identity not reported", self.placement(self.selection()),
+                    f"{idn.get('name') or '?'} ({idn.get('short') or '?'})", f"firmware {idn.get('firmware') or '?'}",
+                    idn.get("model") or "model ?", idn.get("region") or "region ?", idn.get("modem") or "preset ?",
+                    f"tx_power {idn['tx_power_dbm']} dBm" if idn.get("tx_power_dbm") is not None else None,
+                    "radio TX on" if idn.get("tx_enabled") else ("radio TX OFF" if "tx_enabled" in idn else None)) if x))
         elif t == "rebooted":
             # Same port, same USB device (e.g. settings saved from the phone):
             # keep the device record, or tick() reads the radio as unplugged.
             self.set_conn("connecting", "radio restarted itself", self.conn.get("device"))
+            # Identity is re-verified from the radio's own report, not assumed.
+            self.identity = {"protocol": self.identity.get("protocol")}
             for frame in self.adapter.handshake():
                 self.transport.write(frame)
             self.hs_at, self.hs_tries = self.now(), 1
@@ -912,6 +997,8 @@ class Mesh:
                 # submitted for; it is never redirected to another radio, and
                 # nothing approved before the current connection is released.
                 "radio_id": f"{self.identity.get('protocol')}:{nid}" if nid else None,
+                # Website transmission goes only through the verified internal radio.
+                "internal": self.placement(self.selection()) == "internal",
                 "connected_at": self.conn["since"] if self.conn["state"] == "connected" else None,
                 "channel_util": self.radio.get("channel_util"), "modem": self.identity.get("modem"),
                 "max_text_bytes": caps.get("max_text_bytes", 0),
@@ -996,10 +1083,10 @@ class Mesh:
         now = int(self.now())
         sel = self.selection()
         cdev = self.conn.get("device") or {}
-        # Internal = the operator's dedicated radio built into PirateBox
-        # (selection.json "internal": [fingerprints]); everything else is an
+        # Internal = the operator's dedicated radio, matched by the identity the
+        # radio reports (selection.json "internal_radios"); everything else is an
         # external plug-and-play radio whose identity PirateBox never changes.
-        placement = ("internal" if cdev.get("fp") and cdev["fp"] in (sel.get("internal") or []) else "external") if cdev else None
+        placement = self.placement(sel)
         base = {"schema": 2, "version": VERSION, "updated_at": now,
                 "link": {"mode": sel["mode"], "placement": placement, "how": cdev.get("how")},
                 "connection": {k: self.conn[k] for k in ("state", "since", "detail")},
@@ -1016,12 +1103,18 @@ class Mesh:
         private = base | {
             "activity": summary,
             "identity": self.identity, "device": self.conn.get("device"), "radio": self.radio,
+            "radio_key": self.radio_key(), "identities": self.state["identities"],
             "channels": chans, "nodes": nodes[:MAX_NODES], "messages": self.state["messages"][-300:],
             "direct": self.state["direct"][-100:], "tx": self.state["tx"], "stats": self.state["stats"],
             "devices": [d | {"probe": self.probed.get(d["key"]), "known": self.known_protocol(d)} for d in self.devices],
             "discovery": {"mode": sel["mode"], "ignored": sel.get("ignored") or [],
                           "approve": sel.get("approve") or [], "auto_identify_new": bool(sel.get("auto_identify_new")),
-                          "internal": sel.get("internal") or [], "fingerprints": self.state["fingerprints"],
+                          "internal_radios": self.internal_radios(sel),
+                          # pre-2026-12-10 designations by USB fingerprint: shown, never trusted
+                          "legacy_internal": [f for f in (sel.get("internal") or []) if isinstance(f, str)],
+                          "legacy_match": bool(cdev.get("fp") and cdev["fp"] in (sel.get("internal") or [])
+                                               and placement != "internal"),
+                          "fingerprints": self.state["fingerprints"],
                           "probing": ({"device": pr["dev"]["id"], "stage": pr["order"][pr["stage"]],
                                        "elapsed": int(now - pr["t0"])} if pr else None),
                           "radios": self.state.get("radios") or {}},
@@ -1203,6 +1296,10 @@ class Mesh:
             self.last_discover = now
         self.process_control()
         sel = self.selection()
+        if sel.get("internal") and not getattr(self, "_legacy_noted", False):
+            self._legacy_noted = True
+            self.log("an internal-radio designation by USB port exists from before identity checks; it is not "
+                     "trusted - confirm the radio on /admin/mesh.php")
         self.mode, self.sel = sel["mode"], sel
         present = {d["key"] for d in self.devices}
         if self.probe and (sel["mode"] == "off" or self.probe["dev"]["key"] not in present):
