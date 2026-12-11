@@ -367,6 +367,39 @@ class Hub(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(os.path.join(st, "radios"))), [hub_mod.slug(hub_mod.ARCHIVE_KEY)])  # once only
         self.assertIn(hub_mod.ARCHIVE_KEY, h2.dormant)
 
+    def test_one_radio_plus_archive_is_single_radio_with_continuous_history(self):
+        """Live situation after installing 2.0: the dedicated radio plus the
+        migrated earlier history. Not two radios; one timeline."""
+        hour = str(N - 7200 - (N - 7200) % 3600)
+        legacy_state = {"nodes": {"!00c0ffee": {"node_id": "!00c0ffee", "name": "Ridge", "heard_live": N - 7000}},
+                        "activity": {hour: [40, 0, 5, 3.0, 0.4, 60]}, "stats": {"last_packet_at": N - 7000},
+                        "conn_log": [], "tx": {}, "history": [], "identities": {}, "fingerprints": {}}
+        legacy_msgs = {"messages": [{"seq": 7, "scope": "channel", "channel": 0, "text": "earlier", "rx_time": N - 7000,
+                                     "std": True, "proto": "meshtastic", "radio": "!e06e0dd4"}], "direct": [], "seq": 7}
+        for f, d in (("state.json", legacy_state), ("messages.json", legacy_msgs)):
+            with open(os.path.join(self.state, f), "w") as fh:
+                json.dump(d, fh)
+        self.sel({"internal_radios": [KA]})
+        self.h = self.make()
+        self.plug("ttyUSB0", A, devnum=5)
+        self.ticks(8)
+        e = self.eng(KA)
+        e.handle({"type": "message", "scope": "channel", "channel": 0, "from": "!0000beef", "text": "now",
+                  "rx_time": self.t[0], "packet_id": 5})
+        self.assertGreater(e.state["messages"][-1]["seq"], 7)            # continues after the archive
+        pub, priv = self.status()
+        self.assertEqual(pub["combined"]["radios_real"], 1)
+        self.assertEqual(pub["link"]["placement"], "internal")
+        self.assertEqual(pub["activity"]["heard_ever"], 1 + len([n for n in e.state["nodes"].values() if n.get("heard_live")]))
+        self.assertIn(40, [r[1] for r in pub["activity"]["history"]])   # earlier hour still in the chart
+        self.assertEqual(sorted(m["text"] for m in priv["messages"]), ["earlier", "now"])
+        self.assertEqual(len({m["seq"] for m in priv["messages"]}), 2)
+        self.assertNotIn("!00c0ffee", e.state["nodes"])                  # stored files unchanged
+        self.h.stop()
+        self.h = self.make()                                              # restart: numbering not bumped again
+        self.ticks(8)
+        self.assertEqual(self.eng(KA).state["seq"], e.state["seq"])
+
     def test_single_radio_status_keeps_the_old_top_level_shape(self):
         self.plug("ttyUSB0", A, devnum=5)
         self.ticks(8)

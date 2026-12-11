@@ -801,7 +801,10 @@ prototype topology - direct Pi USB power alone was unreliable; see
 still-unresolved undervoltage condition this is correlated with, not
 proven caused by). No GPIO pins in the table above are affected by this
 subsystem - the ESP32-S3's own GPIO/pin usage is tracked separately in
-`docs/ESP32-SUPERVISOR-DESIGN.md` §7a. **Update (2026-09-07, same day):
+`docs/ESP32-SUPERVISOR-DESIGN.md` §7a. **Current arrangement (2026-12-10):
+supervisor intentionally disconnected for now, no external USB hub attached,
+all USB devices directly on the Pi (see ESP32-SUPERVISOR-DESIGN.md §13 and
+MESH-DESIGN.md §19).** **Update (2026-09-07, same day):
 the BH1750 ambient light sensor (see its own row above) was physically
 migrated from the Pi's I2C1 bus to this board's own I2C bus (GPIO8/9)**
 - the ESP32's on-die temperature sensor and the migrated BH1750 are

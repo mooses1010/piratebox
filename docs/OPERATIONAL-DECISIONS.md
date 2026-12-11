@@ -6,6 +6,15 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Dedicated internal radio closed out; earlier history is not a radio (2026-12-10, closeout)
+
+- **The dedicated Heltec V3 milestone is complete.** Further mesh capabilities are recorded as **deferred**, not open work:
+  - multi-radio hardware tests, more radios, MeshCore, simultaneous protocols;
+  - website transmission, bridging;
+  - Bluetooth naming, USB hub experiments.
+- **The migrated "Earlier history" archive no longer counts as a radio.** With one real radio, that radio's status continues the earlier history as one timeline: they never overlap in time, so nothing is double-counted. Installing daemon 2.0 had shown a radio selector, and restarted the charts and counts, for a single-radio PirateBox.
+- **Physical USB arrangement:** no external hubs are attached; the Heltec and the Wi-Fi adapter plug straight into the Pi. The ESP32 supervisor is intentionally disconnected for now, and its powered-hub requirement applies again when it returns.
+
 ## Several mesh radios at once (2026-12-10, multi-radio)
 
 - **One daemon process runs one engine per USB radio** (`piratebox_mesh_hub.py`; MESH-DESIGN.md §21). We chose this over a process per radio: it reuses the proven single-radio engine, keeps a single systemd unit within its existing limits (`MemoryMax=64M`, `CPUQuota=30%`, `TasksMax=8`), and needs no new dependency. Up to 4 radios are opened at once.

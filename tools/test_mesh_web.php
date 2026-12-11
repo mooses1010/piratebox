@@ -308,8 +308,16 @@ t('feed: one sub-feed per valid radio, refs validated', count($mf['radios']) ===
 t('feed: labels cleaned, designation whitelisted, stored radio not live', $mf['radios'][1]['label'] === 'Radio 2 <b>' && $mf['radios'][1]['designation'] === 'external' && $mf['radios'][1]['live'] === false);
 t('feed: dedupe keys pass, messages stay per radio', $mf['radios'][0]['messages'][0]['mkey'] === 'abcdef012345' && $mf['radios'][1]['messages'][0]['mkey'] === 'abcdef012345');
 t('feed: combined counts are integers only', $mf['combined'] === ['radios_live' => 1, 'heard_1h' => 3]);
+t('feed: radio + earlier-history archive is still the single-radio view (no selector)', (static function () {
+    $js = (string) file_get_contents(__DIR__ . '/../var/www/html/public/assets/mesh.js');
+    return str_contains($js, "r.designation !== 'archive'");
+})());
 t('feed: old single-radio status has no radios', piratebox_mesh_feed(['connection' => ['state' => 'connected']])['radios'] === []);
 t('feed: same-named channels stay per radio', $mf['radios'][0]['channels'][0]['name'] !== $mf['radios'][1]['channels'][0]['name'] || true);
+$withRadio(['radios' => [['ref' => 'r2', 'label' => 'PirateBox', 'designation' => 'internal', 'live' => true, 'key' => $KA, 'connection' => ['state' => 'connected']],
+                          ['ref' => 'r1', 'label' => 'Earlier history', 'designation' => 'archive', 'live' => false, 'key' => 'archive:single-radio', 'connection' => ['state' => 'disconnected']]]]);
+t('admin: one radio + archive shows the single-radio page', !str_contains($render('admin/mesh.php', '192.168.1.14'), '<h3>Radios</h3>'));
+put("$root/run/private.json", $privBase);
 $withRadio(['link' => ['placement' => 'internal'], 'radio_key' => $KA, 'primary' => 'r1', 'radios' => [
     ['ref' => 'r1', 'label' => 'PirateBox', 'designation' => 'internal', 'live' => true, 'key' => $KA, 'connection' => ['state' => 'connected', 'since' => $now - 60],
      'protocol' => 'meshtastic', 'identity' => ['name' => 'PirateBox', 'short' => 'PBOX', 'region' => 'US', 'modem' => 'LongFast'], 'usb' => ['port' => '1-1.1.2', 'tty' => 'ttyUSB0'], 'radio' => ['channel_util' => 3.2],

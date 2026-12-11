@@ -668,7 +668,7 @@ if (!function_exists('piratebox_display_str')) {
     function piratebox_display_mesh_radios(array $m, array $primaryMsgs): array
     {
         $list = is_array($m['radios'] ?? null) ? $m['radios'] : [];
-        if (count($list) < 2) return [];
+        if (count(array_filter($list, static fn($x) => is_array($x) && ($x['designation'] ?? '') !== 'archive')) < 2) return [];   // archive is not a radio
         $radios = [];
         $msgs = [];
         $seen = [];

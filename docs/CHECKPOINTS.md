@@ -2277,3 +2277,13 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Radio:** `meshtastic:!e06e0dd4` connected and internal. 14 nodes heard per hour, 148 packets in 24 h, channel use about 2%, own airtime 0.44%. **No public LongFast messages received yet.** No USB or serial errors since the 20:30 daemon start.
 - **Health:** throttled `0x50000` (the one plug-in undervoltage, no new events). UPS 3.94 V, charging 0.43 A (1.7 W). 49 °C. 311 MB memory available. Daemon 24 MB RSS.
 - **Not physically validated:** a second radio, MeshCore + Meshtastic, identical CP2102s, port moves. No JavaScript engine is installed on the Pi, so the new JavaScript was checked only structurally (brackets/strings) and not visually in a browser.
+
+## 2026-12-10 (closeout) - Dedicated internal radio complete
+- **Radio:** `meshtastic:!e06e0dd4`, PirateBox / PBOX, firmware 2.7.26.54e0d8d, US, LongFast. Designated internal by verified identity.
+- **Daemon:** 2.0 (multi-radio hub), installed by the operator at 21:14. It created the earlier-history archive and reconnected the radio automatically. No restarts, and no USB, serial or undervoltage events since.
+- **USB:** no external hubs. The Heltec is on Pi USB port `1-1.1.2` (`/dev/ttyUSB0`), the MT7612U Wi-Fi adapter on `1-1.2`. The ESP32 supervisor is intentionally disconnected.
+- **Fix:** the archive is no longer treated as a second radio, and the single radio's status continues the earlier history. Web parts are deployed; the daemon part needs `sudo ./setup_piratebox_mesh.sh`.
+- **Tests:** full suite **63/63**.
+- **Reception:** receiving; channel use 1.6%, own airtime 0.29%. **No public LongFast messages received since commissioning.**
+- **Health:** throttled `0x50000` (the plug-in event only). UPS 3.99 V, charging 0.48 A (1.9 W), autoshutdown armed. 49.9 °C, 323 MB available. Daemon 27 MB RSS, 3.3% CPU.
+- **Deferred:** physical multi-radio testing, MeshCore, website TX, bridging, Bluetooth naming, USB hubs.

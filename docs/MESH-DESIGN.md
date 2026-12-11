@@ -475,8 +475,19 @@ PirateBox's own permanent radio, replacing reliance on the operator's backpack r
 **Limitations (not changed in this commissioning):**
 - ~~Internal/external association is per USB port, not per radio.~~ **Resolved 2026-12-10 (§20):** the designation is the radio's verified node ID.
 - **One radio at a time.** With the dedicated radio connected, another radio plugged in is listed but not opened. It is used only if the dedicated radio is unplugged, set to ignored, or another radio is selected manually.
-- **Shared cable:** the radio currently uses the ESP32 supervisor's USB cable, so the supervisor is offline until a second data cable is fitted.
-- **Power:** plugging the radio in produced one undervoltage event on the Pi (inrush). Moving it to the externally powered hub, which the supervisor needed on this Pi, is recommended.
+- **USB arrangement (confirmed 2026-12-10, closeout):** no external USB hubs are attached. Two devices are plugged directly into the Pi's own USB ports (both behind the Pi's onboard hub chips):
+  - the Heltec, at USB port `1-1.1.2`, `/dev/ttyUSB0`;
+  - the MT7612U Wi-Fi adapter, at `1-1.2`.
+
+  The ESP32 supervisor is intentionally disconnected for now; this is not a fault.
+- **Power:** plugging the radio in produced one undervoltage event on the Pi (inrush). There have been no further events since.
+
+**Status: milestone complete (2026-12-10).** The radio is installed and running under daemon 2.0:
+- designated internal by its verified identity `meshtastic:!e06e0dd4`;
+- recovers automatically from radio reboots;
+- receiving and reporting history and telemetry.
+
+Physical hardware validation covers exactly this one radio, on a direct Pi port.
 
 ## 20. Internal radio by verified identity (2026-12-10)
 
@@ -629,6 +640,22 @@ PirateBox's own permanent radio, replacing reliance on the operator's backpack r
 - **Simulated.** Four simulated radios for 120 simulated seconds: about 1.2 MB extra RSS over the single-radio harness, and 4.5 s CPU. That figure includes the mock radios generating traffic, so it is an upper bound for the daemon itself. Store size is about 7 KB for 4 × 300 nodes.
 - **Live daemon** (old single-radio version, before install): 24 MB RSS, about 5% CPU. Limits remain `MemoryMax=64M`, `CPUQuota=30%`.
 - **No extra cost per radio** beyond its serial port: no extra threads, processes or dependencies.
+
+**Validation levels (closeout, 2026-12-10).**
+
+| Level | What it covers |
+|---|---|
+| Implemented | Everything above. |
+| Verified on real hardware | Only the dedicated Heltec, alone, on a direct Pi port: discovery, identity, internal designation, migration, reception, status and feeds. |
+| Simulated only | Two or more radios, MeshCore together with Meshtastic, identical CP2102 boards, moving radios between ports and hubs (`tools/test_mesh_hub.py`). |
+
+**Earlier history and the single radio (closeout fix):**
+- The migrated archive is not a radio. One radio plus the archive is the normal single-radio view: no selector and no Radios table.
+- That radio's status continues the earlier history as one timeline. The archive and the radio's own store never overlap in time.
+- New message numbers continue after the archive's.
+- Nothing on disk is merged or changed.
+
+**Deferred (future possibilities, not open work):** physical multi-radio testing, more radios, MeshCore expansion, simultaneous protocols, website-originated transmission, bridging, further communications features, Bluetooth naming, USB hub experiments.
 
 **Remaining limitations.**
 
