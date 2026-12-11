@@ -105,7 +105,7 @@ class Policy(unittest.TestCase):
     def setUp(self):
         self.p = pol.clean_policy({"web_tx_enabled": True, "tx_channels": [0], "limits": {"spacing_s": 5, "cooldown_s": 0}})
         self.radio = {"connected": True, "ready": True, "max_text_bytes": 200, "channel_util": 5.0, "direct_messages": True,
-                      "radio_id": "meshtastic:!0000abcd", "connected_at": N - 3600}
+                      "radio_id": "meshtastic:!0000abcd", "connected_at": N - 3600, "internal": True}
 
     def e(self, kind="guest", principal="g1", text="hi", **kw):
         return {"id": "x", "kind": kind, "principal": principal, "channel": 0, "dest": None, "text": text, "created": N,
@@ -166,6 +166,18 @@ class Policy(unittest.TestCase):
         self.assertIn("not released", pol.decide(stale, [], self.p, r, N)[1])
         # while disconnected it waits (and will then fail on reconnect, never replay)
         self.assertEqual(pol.decide(ok, [], self.p, {"connected": False}, N)[0], "wait")
+
+    def test_only_verified_internal_radio_transmits(self):
+        # 2026-12-10: correct binding is not enough - the radio must also be the
+        # designated internal radio by its reported identity. Missing / non-True
+        # "internal" (identity unknown, external radio) fails closed.
+        ok = self.e(radio="meshtastic:!0000abcd", approved_at=N - 10)
+        self.assertEqual(pol.decide(ok, [], self.p, self.radio, N)[0], "send")
+        for r in (self.radio | {"internal": False}, {k: v for k, v in self.radio.items() if k != "internal"},
+                  self.radio | {"internal": "yes"}):
+            v, why = pol.decide(ok, [], self.p, r, N)
+            self.assertEqual(v, "fail")
+            self.assertIn("verified internal radio", why)
 
     def test_expiry_and_no_radio(self):
         self.assertEqual(pol.decide(self.e(created=N - 7200), [], self.p, self.radio, N)[0], "fail")
@@ -247,7 +259,8 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.opened, [])
 
     def test_full_flow_mock_and_tx_off_by_default(self):
-        self.put("selection.json", {"enabled": True, "protocol": "mock-meshtastic"})
+        self.put("selection.json", {"enabled": True, "protocol": "mock-meshtastic",
+                                    "internal_radios": ["meshtastic:!1a2b3c4d"]})  # the simulated radio is the internal one
         self.put("policy.json", {"tx_channels": [0]})  # channel open, but website transmission left at its default (off)
         self.run_ticks(3)
         self.assertEqual(self.m.conn["state"], "connected")
@@ -492,7 +505,8 @@ class Engine(unittest.TestCase):
         self.assertIn("exclusive=True", src)
 
     def test_unplug_reports_unknown_not_failed(self):
-        self.put("selection.json", {"enabled": True, "protocol": "mock-meshtastic"})
+        self.put("selection.json", {"enabled": True, "protocol": "mock-meshtastic",
+                                    "internal_radios": ["meshtastic:!1a2b3c4d"]})  # the simulated radio is the internal one
         self.put("policy.json", {"web_tx_enabled": True, "tx_channels": [0]})
         self.run_ticks(3)
         self.put("outbox.json", {"items": [{"id": "m1", "kind": "operator", "principal": "op", "channel": 0, "text": "x", "status": "approved",
@@ -532,6 +546,7 @@ class Discovery(unittest.TestCase):
         os.makedirs(self.by_id)
         self.t = [N]
         self.opened, self.kinds, self.transports = [], {}, []
+        self.nodes = {}   # device id -> simulated radio node number (its identity)
 
         def factory(sel, dev):
             self.opened.append((dev["id"], sel["protocol"]))
@@ -541,6 +556,7 @@ class Discovery(unittest.TestCase):
             if kind in ("meshtastic", "meshcore"):
                 tr = mesh.MockTransport(kind)
                 tr.radio.now = lambda: self.t[0]
+                tr.radio.my = self.nodes.get(dev["id"], tr.radio.my)
             else:
                 tr = _Silent(b"MeshCore Repeater v1.9.0\r\nlog: advert sent\r\n" if kind == "cli" else b"")
             self.transports.append(tr)
@@ -743,6 +759,147 @@ class Discovery(unittest.TestCase):
         details = [e[2] for e in self.m.state["conn_log"]]
         self.assertNotIn("radio unplugged", details)
         self.assertIn("radio restarted itself", details)
+
+    # ---- verified internal radio identity (2026-12-10, MESH-DESIGN.md §20)
+    A, B = 0xE06E0DD4, 0x0BADBEEF          # two radios; A is designated internal
+    KA, KB = "meshtastic:!e06e0dd4", "meshtastic:!0badbeef"
+    CP = "usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0"
+
+    def designate(self, *keys, **extra):
+        self.put("selection.json", {"mode": "auto", "auto_identify_new": True, "internal_radios": list(keys)} | extra)
+
+    def radio(self, name, node, tty, devnum, serial="0001", vid="10c4", pid="ea60"):
+        self.nodes[name] = node
+        self.plug(name, tty, serial, vid, pid, devnum=devnum)
+
+    def placement(self):
+        return self.m.status(pol.clean_policy({}))[0]["link"]["placement"]
+
+    def test_internal_radio_keeps_designation_on_another_port(self):
+        self.designate(self.KA)
+        self.radio(self.CP, self.A, "ttyUSB0", 5)
+        self.ticks(8)
+        self.assertEqual(self.m.radio_key(), self.KA)
+        self.assertEqual(self.placement(), "internal")
+        self.assertTrue(self.m.radio_view()["internal"])
+        self.unplug(self.CP)
+        self.ticks(5)
+        self.assertIsNone(self.placement())
+        self.radio(self.CP, self.A, "ttyUSB1", 12)            # same radio, other port/hub: other fingerprint
+        self.ticks(8)
+        self.assertNotEqual(self.m.conn["device"]["fp"], "10c4:ea60:generic@ttyUSB0")
+        self.assertEqual(self.placement(), "internal")
+
+    def test_other_radio_on_designated_port_is_external(self):
+        logs = []
+        self.m.log = logs.append
+        self.designate(self.KA)
+        self.radio(self.CP, self.A, "ttyUSB0", 5)
+        self.ticks(8)
+        self.assertEqual(self.placement(), "internal")
+        self.unplug(self.CP)
+        self.ticks(5)
+        self.radio(self.CP, self.B, "ttyUSB0", 13)             # same name, port, generic serial
+        self.ticks(8)
+        self.assertEqual(self.m.conn["state"], "connected")    # discovery: known USB device, reconnects
+        self.assertEqual(self.m.radio_key(), self.KB)          # identity: a different radio
+        self.assertEqual(self.placement(), "external")
+        self.assertFalse(self.m.radio_view()["internal"])
+        self.assertTrue(any("different radio" in m for m in logs))
+        self.assertEqual(self.m.internal_radios(self.m.selection()), [self.KA])   # designation untouched
+
+    def test_identical_generic_serials_decided_by_identity(self):
+        self.designate(self.KB)
+        self.radio("usb-Silicon_Labs_CP2102-if00-port0", self.A, "ttyUSB0", 5)
+        self.radio("usb-Silicon_Labs_CP2102_B-if00-port0", self.B, "ttyUSB1", 6)
+        self.ticks(12)
+        devs = {d["id"]: d for d in self.m.devices}
+        self.assertEqual({d["serial"] for d in devs.values()}, {"0001"})
+        self.assertEqual(len({d["fp"] for d in devs.values()}), 2)   # told apart by port only
+        self.assertEqual(self.m.conn["state"], "connected")
+        self.assertEqual(len(self.opened), 1)                         # still one radio at a time
+        key = self.m.radio_key()
+        self.assertEqual(self.placement(), "internal" if key == self.KB else "external")
+        self.assertEqual(key, self.KA)                                # first by name: A, which is not designated
+        self.assertEqual(self.placement(), "external")
+
+    def test_reboot_reverifies_identity(self):
+        self.designate(self.KA)
+        self.radio(self.CP, self.A, "ttyUSB0", 5)
+        self.ticks(8)
+        self.assertEqual(self.placement(), "internal")
+        self.m.handle({"type": "rebooted"})
+        self.assertEqual(self.placement(), "unverified")      # not assumed while the radio restarts
+        self.assertFalse(self.m.radio_view()["internal"])
+        self.ticks(8)
+        self.assertEqual(self.placement(), "internal")
+        self.assertEqual(len(self.opened), 1)
+
+    def test_designation_and_identities_survive_restart(self):
+        self.designate(self.KA)
+        self.radio(self.CP, self.A, "ttyUSB0", 5)
+        self.ticks(8)
+        self.m.disconnect("stopped")
+        self.m.save_state(force=True)
+        self.m = self.make()                                   # service restart / reboot
+        self.assertIn(self.KA, self.m.state["identities"])
+        self.assertEqual(self.m.state["identities"][self.KA]["node_id"], "!e06e0dd4")
+        self.ticks(8)
+        self.assertEqual(self.placement(), "internal")
+
+    def test_unknown_or_malformed_identity_fails_safe(self):
+        self.designate(self.KA, "meshtastic:!e06e0dd4 OR 1", 5, None)
+        self.radio(self.CP, self.A, "ttyUSB0", 5)
+        self.ticks(8)
+        self.assertEqual(self.m.internal_radios(self.m.selection()), [self.KA])
+        self.m.identity.pop("node_id")                         # identity not (yet) reported
+        self.assertIsNone(self.m.radio_key())
+        self.assertEqual(self.placement(), "unverified")
+        self.assertFalse(self.m.radio_view()["internal"])
+        self.m.identity["node_id"] = "!e06e0dd4"
+        self.put("selection.json", {"mode": "auto", "internal_radios": "meshtastic:!e06e0dd4"})   # not a list
+        self.assertEqual(self.placement(), "external")
+
+    def test_port_designation_from_before_identity_is_not_trusted(self):
+        logs = []
+        self.m.log = logs.append
+        self.put("selection.json", {"mode": "auto", "auto_identify_new": True, "internal": ["10c4:ea60:generic@ttyUSB0"]})
+        self.radio(self.CP, self.A, "ttyUSB0", 5)
+        self.ticks(8)
+        self.assertEqual(self.m.conn["state"], "connected")
+        self.assertEqual(self.placement(), "external")
+        self.assertFalse(self.m.radio_view()["internal"])
+        disc = self.m.status(pol.clean_policy({}))[1]["discovery"]
+        self.assertEqual(disc["internal_radios"], [])
+        self.assertEqual(disc["legacy_internal"], ["10c4:ea60:generic@ttyUSB0"])
+        self.assertTrue(disc["legacy_match"])                  # admin offers a confirmation
+        self.assertTrue(any("not trusted" in m for m in logs))
+        sel = json.load(open(os.path.join(self.data, "selection.json")))
+        self.assertNotIn("internal_radios", sel)               # the daemon never writes a designation
+
+    def test_designation_never_opens_the_supervisor(self):
+        self.designate(self.KA)
+        self.radio("usb-1a86_USB_Single_Serial_5CBB028993-if00", self.A, "ttyACM0", 7, serial="5CBB028993", vid="1a86", pid="55d4")
+        self.ticks(30)
+        self.assertEqual(self.opened, [])
+        self.assertIsNone(self.placement())
+
+    def test_external_radio_cannot_transmit_even_when_bound(self):
+        self.designate(self.KA)
+        self.put("policy.json", {"web_tx_enabled": True, "tx_channels": [0]})
+        self.radio(self.CP, self.B, "ttyUSB0", 5)
+        self.ticks(8)
+        rv = self.m.radio_view()
+        self.assertEqual(rv["radio_id"], self.KB)
+        self.put("outbox.json", {"items": [{"id": "m1", "kind": "operator", "principal": "op", "channel": 0, "dest": None,
+                                            "text": "x", "status": "approved", "created": self.t[0],
+                                            "approved_at": self.t[0], "radio": rv["radio_id"]}]})
+        self.ticks(3)
+        self.assertEqual(self.m.state["tx"]["m1"]["state"], "failed")
+        self.assertIn("verified internal radio", self.m.state["tx"]["m1"]["detail"])
+        before = len(self.transports[-1].radio.received)
+        self.ticks(3)
+        self.assertFalse(any(b"x" == f[-1:] and len(f) > 20 for f in self.transports[-1].radio.received[before:]))
 
     def test_manual_auto_protocol_probes_chosen_unknown_device(self):
         self.plug("usb-FTDI_odd-if00", "ttyUSB3", "F1", "0403", "6001", kind="meshtastic")

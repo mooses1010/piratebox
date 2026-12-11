@@ -167,7 +167,8 @@ def decide(entry, history, policy, radio, now):
               "created", "approved_at", "pass_limits": {...}|None}
     history: [{"at", "kind", "principal", "hash", "airtime"}] - what PirateBox itself sent
     radio:   {"connected", "ready", "channel_util", "max_text_bytes", "modem", "direct_messages",
-              "radio_id" ("<protocol>:<node id>"), "connected_at" (start of the current connection)}
+              "radio_id" ("<protocol>:<node id>"), "connected_at" (start of the current connection),
+              "internal" (True only when the radio's reported identity is the designated internal radio)}
     entry["radio"] must equal radio["radio_id"] (set by the website at submission).
     Returns (verdict, reason): verdict is "send", "wait" (try again later) or "fail" (final)."""
     lim = policy["limits"]
@@ -205,6 +206,10 @@ def decide(entry, history, policy, radio, now):
         return "fail", "not bound to a radio - submit it again while the radio is connected"
     if radio.get("radio_id") != bound:
         return "fail", "it was queued for a different radio - PirateBox never redirects messages"
+    # Only PirateBox's own radio, matched by the identity it reports (never by
+    # USB port or serial number), may carry website messages (2026-12-10).
+    if radio.get("internal") is not True:
+        return "fail", "website messages are sent only through PirateBox's verified internal radio"
     approved = entry.get("approved_at") or entry.get("created") or 0
     if radio.get("connected_at") and approved < radio["connected_at"]:
         return "fail", "approved before the radio last (re)connected - not released automatically"

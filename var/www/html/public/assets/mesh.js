@@ -123,7 +123,7 @@
         return { key: 'active', tone: 'ok', label: 'Listening · mesh active', text: a.heard_15m + ' node' + (a.heard_15m === 1 ? '' : 's') + ' heard in the last 15 minutes; last packet ' + ago(last) + '.' };
     }
     function radioLabel() {
-        var lk = feed.link || {}, parts = [lk.placement === 'internal' ? 'PirateBox\'s internal radio' : 'External radio'];
+        var lk = feed.link || {}, parts = [lk.placement === 'internal' ? 'PirateBox\'s internal radio' : lk.placement === 'unverified' ? 'Radio (checking its identity)' : 'External radio'];
         if (feed.identity && feed.identity.name) parts.push(feed.identity.name);
         if (feed.protocol) parts.push(protoName(feed.protocol));
         return parts.join(' · ');
@@ -724,7 +724,7 @@
         add(c, add(el('p', 'mesh-radio-state'), add(pill(null, L.tone), live(L.key === 'active'), el('span', null, L.label))));
         var on = feed.state === 'connected' || feed.state === 'connecting';
         add(c, dl([
-            ['Radio', on ? (lk.placement === 'internal' ? 'PirateBox\'s internal radio' : 'External radio, plugged in by USB') : null],
+            ['Radio', on ? (lk.placement === 'internal' ? 'PirateBox\'s internal radio' : lk.placement === 'unverified' ? 'Checking the radio\'s identity' : 'External radio, plugged in by USB') : null],
             ['Protocol', protoName(feed.protocol) || null],
             ['Name', feed.identity && feed.identity.name ? feed.identity.name + (feed.identity.short ? ' (' + feed.identity.short + ')' : '') : null],
             ['Model', rs.model || null], ['Firmware', rs.firmware || null],

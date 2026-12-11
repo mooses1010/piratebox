@@ -13,6 +13,25 @@ function g_render(string $file, array $get = []): string {
     return (string) shell_exec('php -d display_errors=1 -r ' . escapeshellarg($code) . ' 2>&1');
 }
 
+/**
+ * Real PHP diagnostics in rendered output, as PHP prints them: a line starting
+ * "Warning:", "Notice:", "Deprecated:", "Parse error:" or "Fatal error:"
+ * (optionally "PHP " from the error log on stderr) and ending with its source
+ * location (" on line N", or ":N" for an uncaught error). Page text that merely
+ * contains such a word - a synced news headline "Warning: This story ..." -
+ * is content, not a diagnostic (2026-12-10).
+ */
+function g_php_diagnostics(string $out): array {
+    preg_match_all('/^(?:PHP )?(?:Warning|Notice|Deprecated|Parse error|Fatal error):\s.*(?: on line \d+|:\d+)$/m', $out, $m);
+    return $m[0];
+}
+// The detector itself, against PHP's real output and the headline that tripped the old regex.
+$realDiag = static fn(string $code) => (string) shell_exec('php -d display_errors=1 -r ' . escapeshellarg($code) . ' 2>&1');
+g_ok('detector: catches a real warning', count(g_php_diagnostics($realDiag('echo "<p>x</p>"; echo $undef;'))) >= 1);
+g_ok('detector: catches real notice and deprecation', count(g_php_diagnostics($realDiag('trigger_error("n", E_USER_NOTICE); trigger_error("d", E_USER_DEPRECATED);'))) >= 2);
+g_ok('detector: catches an uncaught error', count(g_php_diagnostics($realDiag('nonexistent_fn();'))) >= 1);
+g_ok('detector: news text is not a diagnostic', g_php_diagnostics("<li>\nWarning: This story could make you laugh out loud.\n</li>\nNotice: road closed on line 9 of the bus map tonight</p>") === []);
+
 // ---------------------------------------------------------------- map packs
 $geoDir = "$WEB/public/assets/geo";
 $man = json_decode((string) @file_get_contents("$geoDir/packs.json"), true);
@@ -120,7 +139,9 @@ g_ok('quick contacts flow in balanced columns', str_contains($css, '.li-dial-gri
 
 // ---------------------------------------------------------------- Situation Room
 $sit = g_render("$WEB/public/situation/index.php");
-g_ok('situation room renders cleanly', $sit !== '' && !preg_match('/(Warning|Notice|Fatal error|Deprecated):/', $sit));
+$sitDiag = g_php_diagnostics($sit);
+g_ok('situation room renders cleanly', $sit !== '' && $sitDiag === []);
+foreach ($sitDiag as $d) echo "  PHP diagnostic: $d\n";
 if (str_contains($sit, 'sit-fc-days')) {
     preg_match_all('#<li class="sit-fc-row">(.*?)</details>#s', $sit, $rows);
     g_ok('forecast has one row per date', count($rows[1]) >= 1 && count($rows[1]) <= 8);

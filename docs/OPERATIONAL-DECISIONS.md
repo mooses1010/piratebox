@@ -6,6 +6,17 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Internal radio bound to verified radio identity; test baseline restored (2026-12-10, later)
+
+- **USB discovery approval and radio identity are now separate.** The fingerprint list (including the port, for generic serials) still decides only which USB devices may be opened. Which radio is connected comes from the radio's own serial-API report (`<protocol>:<node id>`) in the current connection (MESH-DESIGN.md §20).
+- **The internal designation is `selection.json` `internal_radios`**, set only from the radio connected at that moment. It follows the radio to any port; a different radio on the old port is external.
+- **Website transmission additionally requires the verified internal radio.** This is defence in depth on top of the §17 binding. External radios stay receive-only for website messages until a deliberate future decision. TX remains OFF.
+- **Migration does not trust the old by-port mark.** The operator confirms once with *Designate*. Chosen over auto-migrating, because the old mark cannot tell which radio was meant.
+- **On radio reboot, identity is cleared and re-read** instead of assumed.
+- **Test baseline:**
+  - `test_glance.py` now puts the repo root on `sys.path`, like the other suites. The import already worked at runtime, where both files sit in `/usr/local/bin`.
+  - `test_geo.php` now matches real PHP diagnostics only: line start, then location, `on line N` or `:N`. It checks this against real PHP output. A synced headline "Warning: This story ..." had tripped the old bare-word regex. No content was removed and no warnings were suppressed.
+
 ## Dedicated mesh radio commissioned; radio reboot no longer read as unplug (2026-12-10)
 
 - **The Heltec WiFi LoRa 32 V3 is PirateBox's own radio** (MESH-DESIGN.md §19). The operator configured it with the Meshtastic phone app. PirateBox still never configures radios, and the daemon was not given that ability.
