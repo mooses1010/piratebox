@@ -22,16 +22,87 @@
     try { boot = JSON.parse(bootEl.textContent); } catch (e) { return; }
     app.classList.add('mesh-js');
 
-    var feed = boot.feed, home = boot.home, tz = boot.tz || undefined, preview = !!boot.preview;
-    var skew = feed.now - Date.now() / 1000;          // PirateBox's clock is authoritative
+    var root = boot.feed, home = boot.home, tz = boot.tz || undefined, preview = !!boot.preview;
+    var skew = root.now - Date.now() / 1000;          // PirateBox's clock is authoritative
+
+    // ------------------------------------------------------------ several radios (2026-12-10)
+    // One radio: the feed is used as it always was. Several: the visitor picks
+    // one radio, or "All radios" - a view assembled here from the per-radio
+    // feeds: channels stay per radio (same name, different radio = different
+    // channel), the same message heard by two radios is shown once (the daemon's
+    // opaque dedupe key), a node heard by two radios is one node, and counts come
+    // from the daemon's de-duplicated totals. Packets are never summed.
+    var view = 'all';
+    try { view = sessionStorage.getItem('pbMeshView') || 'all'; } catch (e) { view = 'all'; }
+    function radios() { return root.radios || []; }
+    function multi() { return radios().length > 1; }
+    function chanOf(r, i) { for (var k = 0; k < (r.channels || []).length; k++) if (r.channels[k].index === i) return r.channels[k].name; return 'Channel ' + i; }
+    function deriveFeed() {
+        if (!multi()) { view = 'all'; return root; }
+        var R = radios(), shared = { now: root.now, running: root.running, installed: root.installed, web_tx_enabled: root.web_tx_enabled,
+            radios: R, combined: root.combined || {}, primary: root.primary };
+        var pick = R.filter(function (r) { return r.ref === view; })[0];
+        if (pick) return Object.assign({}, pick, shared, { viewLabel: pick.label });
+        view = 'all';
+        var prim = R.filter(function (r) { return r.ref === root.primary; })[0] || R[0];
+        var f = Object.assign({}, prim, shared, { allRadios: true, historyLabel: prim.label });
+        var chans = [], msgs = [], byKey = {}, nodes = [], byNode = {};
+        R.forEach(function (r, pos) {
+            var tag = r.label;
+            (r.channels || []).forEach(function (c) { chans.push(Object.assign({}, c, { index: pos * 100 + c.index, name: c.name + ' · ' + tag, radioLabel: tag })); });
+            (r.messages || []).forEach(function (m) {
+                if (m.mkey && byKey[m.mkey]) { if (byKey[m.mkey].via.indexOf(tag) < 0) byKey[m.mkey].via.push(tag); return; }
+                var c = Object.assign({}, m, { channel: pos * 100 + m.channel, seq: pos * 1e7 + m.seq, via: [tag],
+                    channel_name: (m.channel_name || chanOf(r, m.channel)) + ' · ' + tag, proto: m.proto || r.protocol });
+                if (m.mkey) byKey[m.mkey] = c;
+                msgs.push(c);
+            });
+            (r.nodes || []).forEach(function (n) {
+                var k = n.nkey || (r.ref + ':' + (n.node_id || n.name || n.short || ''));
+                var cur = byNode[k];
+                if (cur) {
+                    cur.sources.push(tag);
+                    if ((n.last_heard || 0) > (cur.last_heard || 0)) { var src = cur.sources; Object.assign(cur, n, { sources: src }); }
+                    return;
+                }
+                byNode[k] = Object.assign({}, n, { sources: [tag], key: k });
+                nodes.push(byNode[k]);
+            });
+        });
+        msgs.sort(function (a, b) { return (a.rx_time - b.rx_time) || (a.seq - b.seq); });
+        f.channels = chans; f.messages = msgs; f.nodes = nodes;
+        var a = Object.assign({}, prim.activity || {}), cm = root.combined || {};
+        ['heard_15m', 'heard_1h', 'heard_24h', 'heard_ever', 'public_messages_24h'].forEach(function (k) { if (cm[k] !== undefined) a[k] = cm[k]; });
+        delete a.packets_1h; delete a.packets_24h;          // one packet heard by two radios is one transmission
+        f.activity = a;
+        var lv = R.filter(function (r) { return r.live && r.state === 'connected'; });
+        if (lv.length && f.state !== 'connected') f = Object.assign(f, { state: 'connected' });
+        return f;
+    }
+    var feed = deriveFeed();
     var messages = feed.messages.slice();
     var maxSeq = messages.reduce(function (a, m) { return Math.max(a, m.seq); }, 0);
-    var SEEN_KEY = preview ? 'pbMeshSeenPreview' : 'pbMeshSeen';
-    var seen = null;
-    try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); } catch (e) { seen = null; }
-    if (!seen || typeof seen !== 'object') {        // first visit: nothing is "unread"
-        seen = {};
-        messages.forEach(function (m) { seen[m.channel] = Math.max(seen[m.channel] || 0, m.seq); });
+    var SEEN_BASE = preview ? 'pbMeshSeenPreview' : 'pbMeshSeen', SEEN_KEY, seen;
+    function loadSeen() {
+        SEEN_KEY = SEEN_BASE + (multi() ? ':' + view : '');
+        seen = null;
+        try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); } catch (e) { seen = null; }
+        if (!seen || typeof seen !== 'object') {        // first visit: nothing is "unread"
+            seen = {};
+            messages.forEach(function (m) { seen[m.channel] = Math.max(seen[m.channel] || 0, m.seq); });
+        }
+    }
+    loadSeen();
+    function switchView(v) {
+        view = v;
+        try { sessionStorage.setItem('pbMeshView', v); } catch (e) { /* private mode */ }
+        feed = deriveFeed();
+        messages = feed.messages.slice();
+        filter = 'all';
+        mapApi = null;
+        loadSeen();
+        render(current);
+        badges();
     }
     var current = 'overview', filter = 'all', range = { activity: 24, telemetry: 24 };
     var nodeSort = 'heard', nodeFilter = 'all', nodeQuery = '', openNodes = {};
@@ -155,8 +226,17 @@
         if (!bar) return;
         var L = linkState();
         clear(bar);
+        if (multi()) {
+            var sel = el('select', 'mesh-radio-pick');
+            sel.setAttribute('aria-label', 'Which radio to show');
+            [['all', 'All radios (' + radios().length + ')']].concat(radios().map(function (r) {
+                return [r.ref, r.label + (r.designation === 'internal' ? ' · internal' : '') + (r.live ? '' : ' · history only')];
+            })).forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; if (o[0] === view) op.selected = true; sel.appendChild(op); });
+            sel.addEventListener('change', function () { switchView(sel.value); });
+            add(bar, sel);
+        }
         add(bar, add(pill(null, L.tone), live(L.key === 'active'), el('span', null, L.label)));
-        if (feed.state === 'connected') add(bar, pill(radioLabel(), 'quiet'));
+        if (feed.state === 'connected' && !feed.allRadios) add(bar, pill(radioLabel(), 'quiet'));
         var r = readable();
         if (r.length === 1) add(bar, pill(r[0].name, 'quiet'));
         add(bar, pill(feed.web_tx_enabled ? 'Sending with pass' : 'Receive-only', 'quiet'));
@@ -310,6 +390,7 @@
             if (u) add(row, el('span', 'mesh-badge', u));
             add(ch, row);
         });
+        if (feed.allRadios) radiosCard(put(s, el('div', 'mesh-grid')));
         var mx = put(s, el('div', 'mesh-metrics'));
         mx.setAttribute('role', 'list');
         function m(node) { node.setAttribute('role', 'listitem'); add(mx, node); }
@@ -384,13 +465,15 @@
         var rt = m.mine ? '' : routeText(m);
         if (rt) meta.push(rt);
         if (!m.mine && has(m.snr)) meta.push('SNR ' + m.snr + ' dB');
+        if (m.via && m.via.length > 1) meta.push('heard by ' + m.via.length + ' radios');
         if (compact) add(body, el('div', 'mesh-meta', meta.join(' · ')));
         else {
             var tech = el('details', 'mesh-tech');
             add(tech, el('summary', null, meta.join(' · ') || 'details'));
             add(tech, dl([['Received by PirateBox', full(m.rx_time)], ['Channel', m.channel_name || chanName(m.channel)],
                 ['Protocol', protoName(m.proto || feed.protocol) || null], ['Path', routeText(m) || 'not reported'],
-                ['SNR', has(m.snr) ? m.snr + ' dB' : null], ['RSSI', m.rssi ? m.rssi + ' dBm' : null], ['Node ID', m.from.node_id || null]]));
+                ['SNR', has(m.snr) ? m.snr + ' dB' : null], ['RSSI', m.rssi ? m.rssi + ' dBm' : null], ['Node ID', m.from.node_id || null],
+                ['Heard by', m.via ? m.via.join(', ') : null]]));
             add(body, tech);
         }
         return add(li, av, body);
@@ -516,7 +599,7 @@
         return add(box, bars, el('span', null, q + ' · ' + n.snr + ' dB'));
     }
     function pathText(n) { return n.route === 'mqtt' ? 'via internet' : (n.hops === 0 ? 'direct' : (n.hops ? n.hops + ' hop' + (n.hops === 1 ? '' : 's') : '–')); }
-    function nodeKey(n) { return n.node_id || n.name || n.short || ''; }
+    function nodeKey(n) { return n.key || n.node_id || n.name || n.short || ''; }
     RENDER.nodes = function () {
         var s = clear(slot('nodes')), a = A();
         if (!feed.visibility.nodes) {
@@ -596,7 +679,7 @@
                     var p = n.position, panel = put(art, el('div', 'mesh-node-more'));
                     add(panel, dl([
                         ['Status', nClassText(n) + (n.last_heard ? ' · ' + full(n.last_heard) : '')],
-                        ['Node ID', n.node_id || null], ['Role', n.role || null],
+                        ['Node ID', n.node_id || null], ['Heard by', n.sources ? n.sources.join(', ') : null], ['Role', n.role || null],
                         ['How it was heard', n.route === 'mqtt' ? 'via the internet (MQTT), not over the air' : (n.hops === 0 ? 'directly over the air' : (n.hops ? 'relayed over the air, ' + n.hops + ' hop' + (n.hops === 1 ? '' : 's') : null))],
                         ['SNR / RSSI', [has(n.snr) ? n.snr + ' dB' : '', n.rssi ? n.rssi + ' dBm' : ''].filter(Boolean).join(' / ') || null],
                         ['Battery', n.ext_power ? 'external power' : (has(n.battery) ? n.battery + '%' + (n.voltage ? ' · ' + n.voltage + ' V' : '') : null)],
@@ -643,8 +726,27 @@
     };
 
     // ---------------------------------------------------------------- telemetry
+    function viewNote(s, what) {
+        if (feed.allRadios) add(s, el('p', 'mesh-view-note muted sit-small', what + ' for ' + feed.historyLabel + '. Choose a radio above to see another one.'));
+    }
+    function radiosCard(parent) {
+        if (!multi()) return;
+        var c = put(parent, card('Radios', radios().length + ' radios · nothing is forwarded between them', 'mesh-span-3'));
+        var ul = put(c, el('ul', 'mesh-radio-list'));
+        radios().forEach(function (r) {
+            var st = !r.live ? 'history only, not connected' : (r.state === 'connected' ? 'listening' : (r.state || 'connecting'));
+            var li = add(el('li'), el('b', null, r.label), el('span', 'muted', ' · ' + [r.designation === 'internal' ? 'PirateBox\'s internal radio' : r.designation === 'archive' ? 'earlier history' : 'additional radio',
+                protoName(r.protocol), st].filter(Boolean).join(' · ')));
+            if (r.live && r.state === 'connected') add(li, live(true));
+            var b = el('button', 'mesh-linkbtn', 'show');
+            b.type = 'button';
+            b.addEventListener('click', function () { switchView(r.ref); });
+            add(ul, add(li, el('span', null, ' '), b));
+        });
+    }
     RENDER.telemetry = function () {
         var s = clear(slot('telemetry')), r = feed.radio || {}, a = A();
+        viewNote(s, 'Radio telemetry is shown');
         var grid = put(s, el('div', 'mesh-grid'));
         var cu = history(24).filter(collected).map(function (x) { return x[4]; }).filter(has);
         var avg = cu.length ? cu.reduce(function (x, y) { return x + y; }, 0) / cu.length : null;
@@ -689,6 +791,7 @@
     // ---------------------------------------------------------------- activity
     RENDER.activity = function () {
         var s = clear(slot('activity')), a = A();
+        viewNote(s, 'Node counts combine all radios (each node counted once); hourly charts are');
         if (a.heard_15m === undefined && !a.history) { add(s, add(card('Network activity'), none('The operator keeps activity counts private.'))); return; }
         var grid = put(s, el('div', 'mesh-grid'));
         if (a.heard_15m !== undefined) {
@@ -719,6 +822,8 @@
     ];
     RENDER.radio = function () {
         var s = clear(slot('radio')), L = linkState(), rs = feed.radio_settings || {}, lk = feed.link || {};
+        if (feed.allRadios) radiosCard(put(s, el('div', 'mesh-grid')));
+        viewNote(s, 'Details below are');
         var grid = put(s, el('div', 'mesh-grid mesh-grid-2'));
         var c = put(grid, card('Radio link', null));
         add(c, add(el('p', 'mesh-radio-state'), add(pill(null, L.tone), live(L.key === 'active'), el('span', null, L.label))));
@@ -758,9 +863,31 @@
     function poll() {
         if (preview || busy || document.hidden) return;
         busy = true;
-        fetch('?fetch=feed&since=' + maxSeq, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        fetch('?fetch=feed&since=' + (multi() ? 0 : maxSeq), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
             .then(function (j) {
                 feedOk = true;
+                if ((j.radios || []).length > 1 || multi()) {
+                    // several radios: the full per-radio feeds are rebuilt each poll
+                    var wasMulti = multi(), before = {};
+                    messages.forEach(function (m) { before[m.seq] = 1; });
+                    root = j;
+                    skew = j.now - Date.now() / 1000;
+                    var atB = nearBottom();
+                    feed = deriveFeed();
+                    messages = feed.messages.slice();
+                    if (multi() !== wasMulti) { maxSeq = 0; loadSeen(); }
+                    var nw = messages.filter(function (m) { return !before[m.seq]; });
+                    maxSeq = messages.reduce(function (a, m) { return Math.max(a, m.seq); }, 0);
+                    if (current === 'messages') {
+                        if (!atB) newBelow += nw.filter(function (m) { return filter === 'all' || m.channel === filter; }).length;
+                        renderBar();
+                        RENDER.messages();
+                        if (atB && nw.length) { scrollChat(true); markSeen(); }
+                    } else if (current !== 'nodes' || !document.activeElement || document.activeElement.className !== 'mesh-search') render(current);
+                    badges();
+                    return;
+                }
+                root = j;
                 var fresh = (j.messages || []).filter(function (m) { return m.seq > maxSeq; });
                 feed = j;
                 skew = j.now - Date.now() / 1000;

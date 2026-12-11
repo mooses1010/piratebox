@@ -429,7 +429,7 @@ Writes are atomic (temp + rename). Dedupe: Meshtastic packet id + sender; MeshCo
   and updated engine flows) and `tools/test_mesh_web.php` (refusal with
   no radio; binding recorded).
 
-**Planned, not implemented this pass: simultaneous radios.** The data
+**Planned, not implemented this pass: simultaneous radios.** *(Implemented 2026-12-10: see §21.)* The data
 model is already keyed per radio (§13): known radios, channel keys
 `protocol:node_id:index:name`, and stored messages carrying `proto`,
 `radio` and `ckey`. The next step:
@@ -546,4 +546,94 @@ PirateBox's own permanent radio, replacing reliance on the operator's backpack r
 - **One radio at a time** (§17 plan unchanged).
 - **Colliding by-id names:** two identical generic CP2102 radios produce the same `/dev/serial/by-id` name, so Linux exposes only one of them there. Discovery by `by-id` cannot see the second until multi-radio discovery also uses `by-path`.
 - **Bluetooth name:** the advertised name is not reported over the serial API. It could not be read from the Pi, because the Pi's Bluetooth is soft-blocked and enabling it is an operator decision.
+
+## 21. Several radios at once (2026-12-10)
+
+**Status:** implemented on branch `multi-radio`. Web parts are deployed by `piratebox_deploy.sh`. The daemon parts need `sudo ./setup_piratebox_mesh.sh`, which installs the new `piratebox_mesh_hub.py`. **Validation:** physical validation with the one real radio only. Every two-radio, MeshCore-plus-Meshtastic and identical-serial scenario is **simulated** (`tools/test_mesh_hub.py`, mock radios behind a fake sysfs tree in a temp directory; nothing touches hardware or production state).
+
+**Architecture.** `piratebox_mesh.py daemon` now runs a `Hub` (`piratebox_mesh_hub.py`):
+
+- **One process, one engine per radio.** Each engine is the existing `Mesh` class, one per USB radio, so the existing protocol adapters, probing and retry logic are reused unchanged. No thread or process per radio.
+- **Isolation.** An engine only ever sees its own device. A radio that fails, reboots, is incompatible or is unplugged never closes, reopens or delays another. Each engine's `tick()` is wrapped, so an exception closes only that radio.
+- **Limits.**
+  - `MAX_LIVE = 4` radios open at once. Further devices are listed as "awaiting capacity" and are not opened.
+  - `MAX_DORMANT = 6` disconnected radios' histories are held in memory.
+  - Status is written every 2 s. Disconnected radios' status is recomputed at most once a minute.
+- **Modes.** Automatic mode opens every eligible device, using the unchanged discovery-approval rules (§13). Manual mode is exactly one chosen device, as before. "Off" opens nothing.
+
+**USB enumeration with identical serial numbers.**
+
+- **Discovery source.** Discovery now walks `/sys/class/tty`, not `/dev/serial/by-id`. udev gives two CP2102 boards with serial `0001` the *same* by-id name, so only one of them was visible.
+- **Device names.**
+  - A device with a **generic** serial (`0001`, short, repeated characters) is always named `<by-id name>@<USB port>`, e.g. `…_0001-if00-port0@1-1.1.2`.
+  - Unique serials keep the by-id name.
+  - A name never changes because another device came or went.
+- **Opening.** A device is opened at `/dev/<tty>`, after re-checking its USB device number and serial number.
+- **Retry key.** The per-attachment retry key is `<tty>@<busnum-devnum>`, which changes on every re-plug.
+- **Ports locate, identities trust.** The port only *locates* a device and drives discovery approval for generic serials. It never establishes identity (§20).
+
+**Identity and history.**
+
+- **Pre-attach.** An engine starts without a store. Once the radio reports `<protocol>:<node id>` over its serial API *in this connection*, the hub attaches it to `<state>/radios/<slug>/`. That store holds the radio's own nodes, messages, activity, telemetry, connection log and TX ledger.
+- **Following the radio.** History follows the radio to any port or hub. A different radio on the old port gets its own store.
+- **Same radio twice.** The same identity on two USB devices (e.g. CP2102 and native USB of one board): the second connection is closed.
+- **Shared registry.** Known-device fingerprints, the identity registry, public refs (`r1`, `r2`, …) and an HMAC salt live in `<state>/hub.json` (0600).
+- **Migration.**
+  - The old single-radio `state.json` / `messages.json` cannot be attributed to one radio, so it is **copied** (originals untouched) into a read-only archive store, shown as "Earlier history".
+  - Fingerprints and identities carry over.
+  - Runs once.
+
+**Status files (schema 3).**
+
+- **Compatibility.** The top level is unchanged: it is the **primary** radio, which is the internal radio when connected, otherwise the oldest connected one. Single-radio pages and older readers keep working.
+- **New fields.**
+  - `radios`: one public/private status per radio, with `ref`, `label`, `designation` (`internal` / `external` / `archive`) and `live`.
+  - `primary`.
+  - `combined`: de-duplicated counts. A node heard by two radios counts once; packets are never summed, because one transmission heard twice is one packet.
+- **Opaque dedupe keys.** Public messages carry `mkey` and nodes carry `nkey`: salted 12-hex HMACs of protocol + sender/node + packet id. They de-duplicate across radios without publishing node IDs.
+- **Public labels.** Labels are generic ("PirateBox radio", "Radio 2 (Meshtastic)") unless `show_identity_public` is on.
+
+**Transmission (website TX stays OFF).** Strengthened for later:
+
+- **Bound to one radio.** Every outbox entry is bound to one radio identity (`radio`). Only that radio's engine processes it; no fallback, no redirect.
+- **Bound to one channel.** Channel messages are now also bound to the exact channel `ckey` = `<protocol>:<node id>:<index>:<name>`. `policy.decide` fails the entry if that channel is missing or has changed (same index, different channel).
+- **Internal radio only.** `piratebox_mesh_submit` picks the connected, verified **internal** radio explicitly from `radios`. With only external radios connected, nothing is queued.
+- **No bypass.** External radios never inherit internal authorization. A reconnect re-verifies identity before anything is sent (§20).
+- **No forwarding.** Nothing is forwarded between radios or protocols.
+
+**Interfaces.**
+
+- **Admin `/admin/mesh.php`.**
+  - With two or more radios, a **Radios** table: name, designation, protocol, identity, firmware/model, connection state and since, USB port and tty, region/modem, channel use, own TX airtime, nodes heard per hour, and a per-radio **Make internal** button.
+  - *Designate* now takes the radio's identity from the form, but accepts it only if that identity is connected and verified right now. With two radios and no choice, it refuses.
+  - The single-radio page is unchanged.
+- **Admin map.** One marker per protocol + node across radios, with "Heard by" naming the radios. A position heard by either radio is kept.
+- **Visitor `/mesh/`.**
+  - With two or more radios, a selector in the status strip offers **All radios** or a single radio. One radio: no selector, unchanged.
+  - **All radios** view:
+    - Channels are per radio ("LongFast · PirateBox radio"); same-named channels on different radios are never merged.
+    - A message heard by both radios is shown once, with "heard by 2 radios".
+    - Nodes are united by `nkey`, with "Heard by".
+    - Heard counts are the daemon's de-duplicated totals. Packet counts are not summed.
+    - Telemetry, activity charts and radio details state which radio they show.
+    - A Radios card on Overview and Radio lists each radio (internal / additional / earlier history, protocol, listening / history only).
+  - Unread counts are kept per view. Disconnected radios' history is shown as "history only", never as live.
+  - All existing privacy policies apply to each sub-feed, because the same `piratebox_mesh_feed_one()` builds each one.
+- **Live Display Mesh Watch.**
+  - With two or more radios: one compact line per radio (internal / additional, protocol, listening or not, channel use, heard per hour), de-duplicated node counts, and public messages from all radios (shown once, labelled by radio).
+  - Single radio: the screen is unchanged.
+  - Still public data only; never positions, DMs or private channels.
+
+**Resources (measured 2026-12-10).**
+
+- **Simulated.** Four simulated radios for 120 simulated seconds: about 1.2 MB extra RSS over the single-radio harness, and 4.5 s CPU. That figure includes the mock radios generating traffic, so it is an upper bound for the daemon itself. Store size is about 7 KB for 4 × 300 nodes.
+- **Live daemon** (old single-radio version, before install): 24 MB RSS, about 5% CPU. Limits remain `MemoryMax=64M`, `CPUQuota=30%`.
+- **No extra cost per radio** beyond its serial port: no extra threads, processes or dependencies.
+
+**Remaining limitations.**
+
+- **Physical validation needs real hardware.** Only one physical radio exists. Two radios at once, MeshCore together with Meshtastic, two identical CP2102 boards, and moving the internal radio between ports and hubs are simulated only, and need physical checks when the hardware is available.
+- **Same port and name after replug.** Two boards with identical generic serials that are swapped between two ports swap device names. Identity (and therefore history and designation) still follows each radio.
+- **Website TX** remains disabled. Only the internal radio could ever send.
+- **Charts in "All radios".** Hourly charts are per radio (the primary's in "All radios"). A combined hourly chart would need per-hour de-duplication in the daemon.
 

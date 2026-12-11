@@ -83,7 +83,7 @@ put("$fs/state/data/usgs_quakes.json", ['items' => [
 put("$fs/state/data/news_npr.json", ['source' => 'NPR', 'items' => [
     ['title' => '<script>alert(1)</script> Headline', 'summary' => 'Summary', 'published' => $now - 100, 'url' => 'https://example.org/x'],
 ]]);
-put("$root/mesh/run/public.json", [
+put("$root/mesh/run/public.json", $meshPub = [
     'updated_at' => $now, 'connection' => ['state' => 'connected', 'since' => $now - 60, 'detail' => null], 'protocol' => 'meshtastic',
     'capabilities' => ['channel_utilization' => true, 'max_text_bytes' => 200],
     'policy' => ['public_channels' => [0]], 'web_tx_enabled' => false, 'limits' => ['guest_per_window' => 3],
@@ -290,6 +290,26 @@ t('fs schedule: profile and times pass', $sch['profile'] === 'home' && $sch['nex
 t('fs schedule: nothing else leaks', !array_key_exists('fingerprint', $sch) && !array_key_exists('profile_setting', $sch));
 t('fs schedule: unknown profile dropped', piratebox_display_fs_schedule(['schedule' => ['profile' => '<script>']])['profile'] === null);
 t('fs schedule: absent -> null', piratebox_display_fs_schedule([]) === null);
+
+// ---- several radios (2026-12-10): compact per-radio strip, deduplicated, still public-only
+t('one radio: no radio strip, screen unchanged', !isset($p['mesh']['radios']));
+$pubOne = $meshPub;
+$rA = $pubOne + ['ref' => 'r1', 'label' => 'PirateBox radio', 'designation' => 'internal', 'live' => true];
+$rA['messages'][0]['mkey'] = 'aaaaaaaaaaaa';
+$rB = ['ref' => 'r2', 'label' => 'Radio 2', 'designation' => 'external', 'live' => true, 'protocol' => 'meshcore', 'connection' => ['state' => 'connected'],
+       'activity' => ['heard_1h' => 2], 'messages' => [
+           ['channel' => 0, 'from' => ['name' => 'RDG'], 'text' => 'hello mesh', 'rx_time' => $now - 19, 'public' => true, 'mkey' => 'aaaaaaaaaaaa'],
+           ['channel' => 0, 'from' => ['name' => 'CAMP'], 'text' => 'only on B', 'rx_time' => $now - 5, 'public' => true, 'mkey' => 'bbbbbbbbbbbb'],
+           ['channel' => 3, 'from' => ['name' => 'X'], 'text' => 'PRIVATE-ON-B', 'rx_time' => $now - 4]]];
+put("$root/mesh/run/public.json", $pubOne + ['schema' => 3, 'primary' => 'r1', 'radios' => [$rA, $rB],
+    'combined' => ['radios_connected' => 2, 'heard_15m' => 1, 'heard_1h' => 3, 'heard_24h' => 4]]);
+$p2 = piratebox_display_build($now);
+$j2 = json_encode($p2['mesh']);
+t('two radios: strip with both, designation and protocol', count($p2['mesh']['radios']) === 2 && $p2['mesh']['radios'][0]['designation'] === 'internal' && $p2['mesh']['radios'][1]['protocol'] === 'meshcore');
+t('two radios: same message shown once, labelled by radio', count(array_filter($p2['mesh']['messages'], fn($m) => $m['text'] === 'hello mesh')) === 1
+    && $p2['mesh']['messages'][0]['text'] === 'only on B' && $p2['mesh']['messages'][0]['radio'] === 'Radio 2');
+t('two radios: combined counts are the deduplicated ones', $p2['mesh']['combined']['heard_1h'] === 3);
+foreach (['PRIVATE-ON-B', 'PRIVATE-FAMILY-TEXT', '!a1b2c3d4', 'aaaaaaaaaaaa', '45.111'] as $needle) t("two radios: payload omits $needle", !str_contains($j2, $needle));
 
 rmrf($root);
 echo "$pass passed, " . count($fail) . " failed\n";

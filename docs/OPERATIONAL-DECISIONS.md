@@ -6,6 +6,16 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Several mesh radios at once (2026-12-10, multi-radio)
+
+- **One daemon process runs one engine per USB radio** (`piratebox_mesh_hub.py`; MESH-DESIGN.md §21). We chose this over a process per radio: it reuses the proven single-radio engine, keeps a single systemd unit within its existing limits (`MemoryMax=64M`, `CPUQuota=30%`, `TasksMax=8`), and needs no new dependency. Up to 4 radios are opened at once.
+- **Ports locate devices; identities trust radios.** Discovery now enumerates `/sys/class/tty`, because udev collapses identical generic serials (CP2102 `0001`) into one by-id name. Generic-serial devices are named `<by-id>@<port>`. History, internal designation and transmission rights follow the radio's verified `<protocol>:<node id>`, never the port.
+- **History is stored per radio identity.** The old single-radio history is *copied* (never moved) into an "Earlier history" archive store, because it cannot honestly be attributed to one radio.
+- **Combined figures never double-count.** Nodes are de-duplicated by protocol + node ID through salted opaque keys; the same message heard twice is shown once; packet counts are never summed across radios.
+- **Transmission (still OFF):** an outgoing entry is bound to one radio and, for channel messages, to the exact channel (`ckey`). The website picks the verified internal radio explicitly. There is no fallback, no redirection and no forwarding between radios or protocols.
+- **Single-radio behaviour is unchanged:** the top level of the status/feed stays the primary radio, and the multi-radio UI appears only when two or more radios exist.
+- **Not physically validated:** only one radio exists. All multi-radio scenarios are simulated (`tools/test_mesh_hub.py`).
+
 ## Internal radio bound to verified radio identity; test baseline restored (2026-12-10, later)
 
 - **USB discovery approval and radio identity are now separate.** The fingerprint list (including the port, for generic serials) still decides only which USB devices may be opened. Which radio is connected comes from the radio's own serial-API report (`<protocol>:<node id>`) in the current connection (MESH-DESIGN.md §20).

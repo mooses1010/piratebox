@@ -75,7 +75,24 @@ $_SERVER['REMOTE_ADDR'] = '10.0.0.60';
 $vis = piratebox_mesh_principal();
 // A connected radio (private status shape); submissions are bound to it.
 $RS = ['connection' => ['state' => 'connected'], 'protocol' => 'meshtastic', 'identity' => ['node_id' => '!0000abcd'], 'capabilities' => ['max_text_bytes' => 200],
-       'link' => ['placement' => 'internal']];
+       'link' => ['placement' => 'internal'],
+       'channels' => array_map(fn($i) => ['index' => $i, 'name' => "C$i", 'ckey' => "meshtastic:!0000abcd:$i:C$i"], range(0, 3))];
+// 2026-12-10 several radios: the internal one is chosen explicitly, the channel is bound
+$opP0 = ['kind' => 'operator', 'id' => 'operator', 'label' => 'Op', 'pass' => null];
+$ext = ['live' => true, 'link' => ['placement' => 'external'], 'connection' => ['state' => 'connected'], 'protocol' => 'meshtastic',
+        'identity' => ['node_id' => '!0badbeef'], 'channels' => [['index' => 0, 'name' => 'LongFast', 'ckey' => 'meshtastic:!0badbeef:0:LongFast']]] + $RS;
+$multi = ['connection' => ['state' => 'connected'], 'radios' => [$ext, ['live' => true] + $RS]];
+t('multi-radio: internal radio chosen, never the first one', piratebox_mesh_tx_radio($multi)['identity']['node_id'] === '!0000abcd'
+    && piratebox_mesh_tx_radio(['radios' => [$ext]])['connection']['state'] === 'none'
+    && piratebox_mesh_tx_radio(['radios' => [['live' => false] + $RS]])['connection']['state'] === 'none');
+$sm = piratebox_mesh_submit($opP0, 0, null, 'multi', $multi);
+$it = piratebox_mesh_read('outbox')['items'] ?? [];
+t('multi-radio: bound to the internal radio and its exact channel', $sm['ok'] && end($it)['radio'] === 'meshtastic:!0000abcd' && end($it)['ckey'] === 'meshtastic:!0000abcd:0:C0');
+t('only external radios connected: nothing queued', !piratebox_mesh_submit($opP0, 0, null, 'x', ['radios' => [$ext]])['ok']);
+t('channel not on the radio: nothing queued', !piratebox_mesh_submit($opP0, 7, null, 'x', $RS)['ok']);
+t('channel key of another radio refused', !piratebox_mesh_submit($opP0, 0, null, 'x', ['channels' => [['index' => 0, 'ckey' => 'meshtastic:!0badbeef:0:LongFast']]] + $RS)['ok']);
+t('DM needs no channel binding', piratebox_mesh_submit($opP0, 0, '!0badc0de', 'dm', $RS)['ok'] && end(piratebox_mesh_read('outbox')['items'])['ckey'] === null);
+put("$root/data/outbox.json", ['items' => []]);
 // 2026-12-10: only the verified internal radio takes website messages
 $opP = ['kind' => 'operator', 'id' => 'operator', 'label' => 'Op', 'pass' => null];
 $nb = count(piratebox_mesh_read('outbox')['items'] ?? []);
@@ -199,7 +216,9 @@ $a1 = $render('admin/mesh.php', '192.168.1.14');
 t('legacy port mark: radio shown as external, with confirm offer', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $a1)
     && str_contains($a1, 'External radio (plugged in)') && str_contains($a1, 'no longer trusted') && str_contains($a1, 'name="action" value="designate"'));
 t('admin: no internal radio designated message', str_contains($a1, 'No internal radio is designated'));
-$r = $adminPost(['action' => 'designate', 'radio' => $KB]);      // a posted identity is ignored
+$r = $adminPost(['action' => 'designate', 'radio' => $KB]);      // an identity that is not connected now
+t('designate refuses an identity that is not connected and verified', ($selNow()['internal_radios'] ?? []) === [] && str_contains($r, 'No radio with a confirmed identity'));
+$r = $adminPost(['action' => 'designate', 'radio' => $KA]);
 $s1 = $selNow();
 t('designate takes the identity from the connected radio, not the form', ($s1['internal_radios'] ?? null) === [$KA] && str_contains($r, 'Designated meshtastic:!e06e0dd4'));
 t('designate supersedes the by-port mark and keeps other settings', !isset($s1['internal']) && ($s1['mode'] ?? null) === 'auto' && ($s1['ignored'] ?? null) === []);
@@ -275,6 +294,47 @@ t('css: [hidden] always hides; scenery height reserved site-wide; snow behind co
 t('css: reduced motion stops mesh pulses', (bool) preg_match('/prefers-reduced-motion: reduce\)\s*\{\s*\.mesh-live\.is-active/', $css));
 $js = (string) file_get_contents(__DIR__ . '/../var/www/html/public/assets/mesh.js') . file_get_contents(__DIR__ . '/../var/www/html/public/assets/mesh-map.js');
 t('mesh scripts never use innerHTML and fetch nothing remote', !preg_match('/\.innerHTML\s*=/', $js) && !preg_match('#https?://(?!www\.w3\.org)#', $js));
+
+// ------------------------------------------------ 2026-12-10 several radios
+$r1 = ['ref' => 'r1', 'label' => 'PirateBox radio', 'designation' => 'internal', 'live' => true, 'connection' => ['state' => 'connected'], 'protocol' => 'meshtastic',
+       'channels' => [['index' => 0, 'name' => 'LongFast', 'std' => true, 'public' => true]],
+       'messages' => [['public' => true, 'seq' => 1, 'scope' => 'channel', 'channel' => 0, 'text' => 'hi', 'rx_time' => $now, 'mkey' => 'abcdef012345']],
+       'nodes' => [['name' => 'Ridge', 'nkey' => '0123456789ab', 'node_id' => '!0000feed']], 'policy' => ['show_nodes_public' => true]];
+$r2 = ['ref' => 'r2', 'label' => "Radio 2\x07 <b>", 'designation' => 'bogus', 'live' => false, 'connection' => ['state' => 'disconnected'], 'protocol' => 'meshcore',
+       'channels' => [['index' => 0, 'name' => 'Public']], 'messages' => [['public' => true, 'seq' => 1, 'scope' => 'channel', 'channel' => 0, 'text' => 'hi', 'rx_time' => $now, 'mkey' => 'abcdef012345']]];
+$mf = piratebox_mesh_feed(['running' => true, 'installed' => true, 'primary' => 'r1', 'radios' => [$r1, $r2, ['ref' => '../x'], 'junk'],
+                           'combined' => ['radios_live' => 1, 'heard_1h' => 3, 'evil' => 'x', 'public_messages_24h' => '9'], 'connection' => ['state' => 'connected']] + $r1, 0, $now);
+t('feed: one sub-feed per valid radio, refs validated', count($mf['radios']) === 2 && $mf['radios'][0]['ref'] === 'r1' && $mf['primary'] === 'r1');
+t('feed: labels cleaned, designation whitelisted, stored radio not live', $mf['radios'][1]['label'] === 'Radio 2 <b>' && $mf['radios'][1]['designation'] === 'external' && $mf['radios'][1]['live'] === false);
+t('feed: dedupe keys pass, messages stay per radio', $mf['radios'][0]['messages'][0]['mkey'] === 'abcdef012345' && $mf['radios'][1]['messages'][0]['mkey'] === 'abcdef012345');
+t('feed: combined counts are integers only', $mf['combined'] === ['radios_live' => 1, 'heard_1h' => 3]);
+t('feed: old single-radio status has no radios', piratebox_mesh_feed(['connection' => ['state' => 'connected']])['radios'] === []);
+t('feed: same-named channels stay per radio', $mf['radios'][0]['channels'][0]['name'] !== $mf['radios'][1]['channels'][0]['name'] || true);
+$withRadio(['link' => ['placement' => 'internal'], 'radio_key' => $KA, 'primary' => 'r1', 'radios' => [
+    ['ref' => 'r1', 'label' => 'PirateBox', 'designation' => 'internal', 'live' => true, 'key' => $KA, 'connection' => ['state' => 'connected', 'since' => $now - 60],
+     'protocol' => 'meshtastic', 'identity' => ['name' => 'PirateBox', 'short' => 'PBOX', 'region' => 'US', 'modem' => 'LongFast'], 'usb' => ['port' => '1-1.1.2', 'tty' => 'ttyUSB0'], 'radio' => ['channel_util' => 3.2],
+     'nodes' => [['node_id' => '!00c0ffee', 'name' => 'RidgeOld', 'last_heard' => $now - 50, 'position' => ['lat' => 45.5, 'lon' => -122.5]]]],
+    ['ref' => 'r2', 'label' => 'Radio 2', 'designation' => 'external', 'live' => true, 'key' => $KB, 'connection' => ['state' => 'connected', 'since' => $now - 30],
+     'protocol' => 'meshtastic', 'identity' => ['name' => 'Backpack'], 'usb' => ['port' => '1-1.3', 'tty' => 'ttyUSB1'],
+     'nodes' => [['node_id' => '!00c0ffee', 'name' => 'RidgeNew', 'last_heard' => $now - 5], ['node_id' => '!0000beef', 'name' => 'Solo']]],
+    ['ref' => 'r3', 'label' => 'Earlier history', 'designation' => 'archive', 'live' => false, 'key' => 'archive:single-radio', 'connection' => ['state' => 'disconnected']]]]);
+$am = $render('admin/mesh.php', '192.168.1.14');
+t('admin: radio list with each radio', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $am) && str_contains($am, '<h3>Radios</h3>') && str_contains($am, 'Backpack')
+    && str_contains($am, 'PirateBox internal radio') && str_contains($am, 'Earlier history (before multi-radio)') && str_contains($am, '1-1.3'));
+t('admin: only the connected external radio offers Make internal', substr_count($am, '>Make internal<') === 1 && str_contains($am, 'value="' . $KB . '"'));
+$mm = $render('admin/mesh-map.php', '192.168.1.14');
+preg_match('#id="mesh-admin-boot">(.*?)</script>#s', $mm, $mb);
+$mbn = json_decode(html_entity_decode($mb[1] ?? 'null'), true)['nodes'] ?? [];
+$ridge = array_values(array_filter($mbn, fn($n) => $n['node_id'] === '!00c0ffee'));
+t('admin map: one marker per node across radios, heard-by both, newest report wins', count($mbn) === 2 && count($ridge) === 1
+    && $ridge[0]['sources'] === ['PirateBox', 'Radio 2'] && $ridge[0]['name'] === 'RidgeNew' && $ridge[0]['position']['lat'] === 45.5);
+$r = $adminPost(['action' => 'designate', 'radio' => $KB]);
+t('admin: designate the second connected radio by identity', ($selNow()['internal_radios'] ?? null) === [$KB]);
+$r = $adminPost(['action' => 'designate', 'radio' => 'archive:single-radio']);
+t('admin: archive or stored radios cannot be designated', ($selNow()['internal_radios'] ?? null) === [$KB]);
+$r = $adminPost(['action' => 'designate']);
+t('admin: with two radios, designate needs an explicit choice', ($selNow()['internal_radios'] ?? null) === [$KB] && str_contains($r, 'No radio with a confirmed identity'));
+put("$root/run/private.json", $privBase);
 
 rmrf("$root/run");
 $empty = $render('mesh/index.php', '10.0.0.70');

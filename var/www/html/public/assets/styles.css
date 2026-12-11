@@ -5686,3 +5686,10 @@ span.li-dot { background: var(--c, var(--accent)); }
 .sit-held summary { cursor: pointer; }
 /* Open water reads as water on every shared map (the land layers sit on top). */
 .mesh-map, .li-map-svg { background: var(--bg-page); background: color-mix(in srgb, var(--bg-page) 55%, #1d5f9a 45%); }
+
+/* Mesh: several radios (2026-12-10, MESH-DESIGN.md §21) */
+.mesh-radio-pick { font: inherit; font-size: .85rem; padding: .25rem .5rem; border-radius: 1rem; background: var(--bg-panel); color: var(--text-primary); border: 1px solid var(--border-subtle); max-width: 100%; }
+.mesh-radio-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.mesh-radio-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.mesh-linkbtn { background: none; border: 0; padding: 0; color: var(--link, inherit); text-decoration: underline; cursor: pointer; font: inherit; font-size: .85rem; }
+.mesh-view-note { margin: 0 0 .6rem; }

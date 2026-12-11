@@ -53,7 +53,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import piratebox_mesh_policy as policy_mod  # noqa: E402
 import piratebox_mesh_proto as proto  # noqa: E402
 
-VERSION = "1.0"
+VERSION = "2.0"
 DATA_DIR = "/var/www/html/data/mesh"
 STATE_DIR = "/var/lib/piratebox-mesh"
 RUN_DIR = "/run/piratebox-mesh"
@@ -166,16 +166,43 @@ def write_atomic(path, data, mode=0o644, durable=True):
     os.replace(tmp, path)
 
 
+def read_selection(data_dir):
+    """selection.json: {"mode": "auto"|"manual"|"off", ...}. No file = auto (the
+    default). Files written before modes existed: enabled -> manual, released -> off."""
+    path = os.path.join(data_dir, "selection.json")
+    if not os.path.exists(path):
+        return {"mode": "auto"}
+    sel = read_json(path, {})
+    if not isinstance(sel, dict):
+        return {"mode": "off"}   # unreadable: fail closed
+    mode = sel.get("mode")
+    if mode not in ("auto", "manual", "off"):
+        mode = "manual" if sel.get("enabled") else ("off" if "enabled" in sel else "auto")
+    if mode == "manual" and not sel.get("protocol"):
+        mode = "off"
+    sel["mode"] = mode
+    return sel
+
+
 # ------------------------------------------------------------------ discovery
 def _sysfs_usb(tty_name, sys_root="/sys"):
     """USB descriptor strings for /dev/<tty_name>, read from sysfs only."""
     dev = os.path.realpath(os.path.join(sys_root, "class/tty", tty_name, "device"))
+    child = None
     for _ in range(4):  # interface -> usb device
         if os.path.exists(os.path.join(dev, "idVendor")):
             break
-        dev = os.path.dirname(dev)
+        child, dev = dev, os.path.dirname(dev)
     else:
         return {}
+    iface = None
+    for d in (os.path.join(sys_root, "class/tty", tty_name, "device"), child):
+        try:
+            with open(os.path.join(d, "bInterfaceNumber")) as f:
+                iface = f.read(8).strip() or None
+            break
+        except (OSError, TypeError):
+            continue
 
     def rd(n):
         try:
@@ -185,7 +212,7 @@ def _sysfs_usb(tty_name, sys_root="/sys"):
             return None
     return {"vid": rd("idVendor"), "pid": rd("idProduct"), "serial": rd("serial"),
             "manufacturer": rd("manufacturer"), "product": rd("product"),
-            "usbdev": f"{rd('busnum')}-{rd('devnum')}", "port": os.path.basename(dev)}
+            "usbdev": f"{rd('busnum')}-{rd('devnum')}", "port": os.path.basename(dev), "iface": iface}
 
 
 def generic_serial(serial):
@@ -209,17 +236,52 @@ def hint_for(vid, pid):
     return RADIO_HINTS.get(f"{vid}:{pid}") or RADIO_HINTS.get(f"{vid}:")
 
 
+USB_TTY_PREFIXES = ("ttyUSB", "ttyACM")
+
+
 def discover(by_id=BY_ID, sys_root="/sys", excluded=EXCLUDED_SERIALS):
-    """List USB serial devices without opening any of them."""
-    out = []
+    """List USB serial devices without opening any of them.
+
+    Enumerated from sysfs (every ttyUSB*/ttyACM* with a USB parent), not from
+    /dev/serial/by-id: two bridges with the same vendor/product/serial (e.g.
+    two CP2102 radios with the generic serial 0001) share ONE by-id name, and
+    udev points it at whichever appeared last, so the other was invisible
+    (2026-12-10, MESH-DESIGN.md §21). Device names ("id") stay the by-id name
+    when it is unambiguous; members of a colliding group are named
+    "<by-id name>@<USB port path>" (stable per physical port). The port is a
+    locator only - never radio identity."""
+    links = {}
     for link in sorted(glob.glob(os.path.join(by_id, "*"))):
-        name = os.path.basename(link)
-        tty = os.path.basename(os.path.realpath(link))
+        links.setdefault(os.path.basename(os.path.realpath(link)), []).append(os.path.basename(link))
+    try:
+        ttys = sorted(t for t in os.listdir(os.path.join(sys_root, "class/tty")) if t.startswith(USB_TTY_PREFIXES))
+    except OSError:
+        ttys = []
+    found = []
+    for tty in ttys:
         usb = _sysfs_usb(tty, sys_root)
+        if not usb.get("vid"):
+            continue
+        found.append((tty, usb))
+    groups = {}
+    for tty, usb in found:
+        groups.setdefault((usb.get("vid"), usb.get("pid"), usb.get("serial") or "", usb.get("iface")), []).append(tty)
+    out = []
+    for tty, usb in found:
+        group = groups[(usb.get("vid"), usb.get("pid"), usb.get("serial") or "", usb.get("iface"))]
         serial = usb.get("serial") or ""
+        own, names = sorted(links.get(tty, [])), sorted(n for t in group for n in links.get(t, []))
+        base = (own or names or [f"usb-{usb.get('vid')}_{usb.get('pid')}_{serial or 'noserial'}"
+                                 f"-if{usb.get('iface') or '00'}"])[0]
+        # A generic serial number (0001, ...) is shared by many units, so such a
+        # device is ALWAYS named by its port - its name never changes because
+        # another device came or went (ignore lists and manual choices stay
+        # attached to the same physical device). Unique serials keep the by-id name.
+        name = f"{base}@{usb.get('port')}" if (generic_serial(serial) or len(group) > 1) else base
         reserved = any(x and (x == serial or x in name) for x in excluded)
         out.append({
-            "id": name, "tty": tty, "vid": usb.get("vid"), "pid": usb.get("pid"),
+            "id": name, "tty": tty, "path": f"/dev/{tty}", "usbdev": usb.get("usbdev"), "collision": len(group) > 1,
+            "vid": usb.get("vid"), "pid": usb.get("pid"),
             "serial": serial or None, "manufacturer": usb.get("manufacturer"), "product": usb.get("product"),
             "reserved": reserved,
             "reserved_reason": "ESP32-S3 hardware supervisor - never used for mesh" if reserved else None,
@@ -227,8 +289,9 @@ def discover(by_id=BY_ID, sys_root="/sys", excluded=EXCLUDED_SERIALS):
             "probe_ok": not reserved and (usb.get("vid") or "") in PROBE_VENDORS,
             "port": usb.get("port"), "fp": fingerprint(usb, serial),
             # changes on every re-plug (new USB device number), so a device that
-            # failed identification is retried only after it is plugged in again
-            "key": f"{name}@{usb.get('usbdev')}",
+            # failed identification is retried only after it is plugged in again;
+            # independent of naming, so other devices never change it
+            "key": f"{tty}@{usb.get('usbdev')}",
         })
     return out
 
@@ -319,7 +382,13 @@ def channel_standard(c, modem, protocol):
 
 class Mesh:
     def __init__(self, data_dir=DATA_DIR, state_dir=STATE_DIR, run_dir=RUN_DIR, by_id=BY_ID,
-                 sys_root="/sys", clock=now_s, transport_factory=None, log=None):
+                 sys_root="/sys", clock=now_s, transport_factory=None, log=None, hub=None):
+        # hub: piratebox_mesh_hub.Hub when this engine is one of several radios
+        # (MESH-DESIGN.md §21). The hub then does discovery, control, status
+        # files and the shared registries; state_dir is the radio's own store,
+        # None until the radio has reported its identity.
+        self.hub = hub
+        self.attached = None
         self.data_dir, self.state_dir, self.run_dir = data_dir, state_dir, run_dir
         self.by_id, self.sys_root, self.now = by_id, sys_root, clock
         self.transport_factory = transport_factory or self._default_transport
@@ -342,11 +411,20 @@ class Mesh:
         self.probe = None   # identification in progress
         self.probed = {}    # device key -> {"state", "detail", "at", "retry_at", "protocol"}
         self.mode = "auto"
+        if hub:
+            self.share_registries()
+
+    def share_registries(self):
+        """Under a hub, known-radio fingerprints, the identity registry and probe
+        outcomes are one shared set for all radios (USB device facts)."""
+        self.state["fingerprints"] = self.hub.reg["fingerprints"]
+        self.state["identities"] = self.hub.reg["identities"]
+        self.probed = self.hub.probed
 
     # -- persistence
     def _load_state(self):
-        st = read_json(os.path.join(self.state_dir, "state.json"), {}) or {}
-        msgs = read_json(os.path.join(self.state_dir, "messages.json"), None)
+        st = (read_json(os.path.join(self.state_dir, "state.json"), {}) or {}) if self.state_dir else {}
+        msgs = read_json(os.path.join(self.state_dir, "messages.json"), None) if self.state_dir else None
         if not isinstance(msgs, dict):
             msgs = {"messages": st.get("messages") or [], "direct": st.get("direct") or [], "seq": 0}
         out = {"nodes": st.get("nodes") or {}, "messages": msgs.get("messages") or [],
@@ -370,6 +448,8 @@ class Mesh:
         return out
 
     def save_messages(self):
+        if not self.state_dir:
+            return
         try:
             write_atomic(os.path.join(self.state_dir, "messages.json"),
                          {k: self.state[k] for k in ("messages", "direct", "seq")}, 0o600)
@@ -381,11 +461,12 @@ class Mesh:
     def save_state(self, force=False):
         if self.msg_dirty or force:
             self.save_messages()
-        if not (self.dirty or force):
+        if not (self.dirty or force) or not self.state_dir:
             return
+        skip = ("messages", "direct", "seq") + (("fingerprints", "identities") if self.hub else ())
         try:
             write_atomic(os.path.join(self.state_dir, "state.json"),
-                         {k: v for k, v in self.state.items() if k not in ("messages", "direct", "seq")}, 0o600)
+                         {k: v for k, v in self.state.items() if k not in skip}, 0o600)
             self.dirty = False
             self.last_save = self.now()
         except OSError as e:
@@ -395,30 +476,22 @@ class Mesh:
         out = {}
         for f in ("state.json", "messages.json"):
             try:
-                out[f] = os.path.getsize(os.path.join(self.state_dir, f))
+                out[f] = os.path.getsize(os.path.join(self.state_dir, f)) if self.state_dir else 0
             except OSError:
                 out[f] = 0
         return out
 
     def policy(self):
+        if self.hub:
+            return self.hub.pol
         return policy_mod.clean_policy(read_json(os.path.join(self.data_dir, "policy.json"), {}))
 
     def selection(self):
         """{"mode": "auto"|"manual"|"off", ...}. No file = auto (the default).
         Files written before modes existed: enabled -> manual, released -> off."""
-        path = os.path.join(self.data_dir, "selection.json")
-        if not os.path.exists(path):
-            return {"mode": "auto"}
-        sel = read_json(path, {})
-        if not isinstance(sel, dict):
-            return {"mode": "off"}   # unreadable: fail closed
-        mode = sel.get("mode")
-        if mode not in ("auto", "manual", "off"):
-            mode = "manual" if sel.get("enabled") else ("off" if "enabled" in sel else "auto")
-        if mode == "manual" and not sel.get("protocol"):
-            mode = "off"
-        sel["mode"] = mode
-        return sel
+        if self.hub:
+            return self.hub.sel
+        return read_selection(self.data_dir)
 
     # -- control requests from the admin page (history clearing)
     def process_control(self):
@@ -445,7 +518,16 @@ class Mesh:
     def _default_transport(self, sel, dev):
         if sel["protocol"].startswith("mock-"):
             return MockTransport(sel["protocol"][5:])
-        return SerialTransport(os.path.join(self.by_id, dev["id"]))
+        # Re-check, immediately before opening, that /dev/<tty> is still the USB
+        # device discovery saw (a replug can hand the tty name to another device,
+        # e.g. the reserved supervisor), then open the tty itself: by-id names
+        # can be shared by identical bridges.
+        tty = dev.get("tty")
+        usb = _sysfs_usb(tty, self.sys_root) if tty else {}
+        if (not usb or usb.get("usbdev") != dev.get("usbdev") or (usb.get("serial") or None) != dev.get("serial")
+                or any(x and x == (usb.get("serial") or "") for x in EXCLUDED_SERIALS)):
+            raise OSError("device changed before it was opened - not opened")
+        return SerialTransport(dev.get("path") or os.path.join(self.by_id, dev["id"]))
 
     def wanted_device(self, sel):
         """The selected device, if present and allowed. Never guesses."""
@@ -487,34 +569,40 @@ class Mesh:
                 del fps[k]
         self.dirty = True
 
+    def eligible(self, d, sel, now):
+        """May automatic mode open this USB device? Only when it is (a) a radio
+        PirateBox identified before, (b) approved once by the operator
+        ('Identify'), or (c) on a native mesh-radio USB chip while 'identify
+        new devices' is on. Never reserved or ignored devices. This is USB
+        discovery approval only - which RADIO it is comes from the radio's own
+        report afterwards. Returns (rank, ok)."""
+        if d["reserved"] or d["id"] in set(sel.get("ignored") or []):
+            return None, False
+        pr = self.probed.get(d["key"])
+        if pr and (pr["state"] == "unidentified" or now < pr.get("retry_at", 0)):
+            return None, False
+        known = self.known_protocol(d)
+        ok = known or d.get("fp") in set(sel.get("approve") or []) or (
+            sel.get("auto_identify_new") and d.get("probe_ok") and (d.get("vid") or "") not in BRIDGE_VENDORS)
+        if not ok:
+            if not pr:
+                self.probed[d["key"]] = {"state": "awaiting_approval", "at": int(now), "detail": (
+                    ("generic USB-serial chip - not opened automatically even with 'identify new devices' on, "
+                     "because many non-radio devices use it. Choose 'Identify' if it is a radio")
+                    if d.get("probe_ok") and sel.get("auto_identify_new") and (d.get("vid") or "") in BRIDGE_VENDORS else
+                    "new device - not opened. Choose 'Identify' to check it once (read-only)" if d.get("probe_ok") else
+                    "not a typical mesh-radio USB chip - not opened. Choose 'Identify' if it is a radio")}
+            return None, False
+        return (0 if known else 1), True
+
     def auto_candidate(self, sel):
-        """Automatic mode opens a device only when it is (a) a radio PirateBox
-        identified before, (b) approved once by the operator ('Identify'), or
-        (c) on a mesh-radio USB chip while 'identify new devices' is on.
-        Anything else is listed and left closed."""
-        ignored = set(sel.get("ignored") or [])
-        approved = set(sel.get("approve") or [])
+        """The device automatic mode should open next (see eligible())."""
         now = self.now()
         cands = []
         for d in self.devices:
-            if d["reserved"] or d["id"] in ignored:
-                continue
-            pr = self.probed.get(d["key"])
-            if pr and (pr["state"] == "unidentified" or now < pr.get("retry_at", 0)):
-                continue
-            known = self.known_protocol(d)
-            ok = known or d.get("fp") in approved or (sel.get("auto_identify_new") and d.get("probe_ok")
-                                                      and (d.get("vid") or "") not in BRIDGE_VENDORS)
-            if not ok:
-                if not pr:
-                    self.probed[d["key"]] = {"state": "awaiting_approval", "at": int(now), "detail": (
-                        ("generic USB-serial chip - not opened automatically even with 'identify new devices' on, "
-                         "because many non-radio devices use it. Choose 'Identify' if it is a radio")
-                        if d.get("probe_ok") and sel.get("auto_identify_new") and (d.get("vid") or "") in BRIDGE_VENDORS else
-                        "new device - not opened. Choose 'Identify' to check it once (read-only)" if d.get("probe_ok") else
-                        "not a typical mesh-radio USB chip - not opened. Choose 'Identify' if it is a radio")}
-                continue
-            cands.append((0 if known else 1, d["id"], d))
+            rank, ok = self.eligible(d, sel, now)
+            if ok:
+                cands.append((rank, d["id"], d))
         cands.sort(key=lambda c: c[:2])
         return cands[0][2] if cands else None
 
@@ -821,6 +909,8 @@ class Mesh:
                     self.dirty = True
                     self._port_identity_check(cd)
             self._register_identity()
+            if self.hub and self.radio_key() and self.radio_key() != self.attached:
+                self.hub.attach(self)
         elif t == "channel":
             self.channels[str(ev["index"])] = {"index": ev["index"], "name": ev["name"], "role": ev["role"],
                                                "key": ev.get("key")}
@@ -1002,15 +1092,19 @@ class Mesh:
                 "connected_at": self.conn["since"] if self.conn["state"] == "connected" else None,
                 "channel_util": self.radio.get("channel_util"), "modem": self.identity.get("modem"),
                 "max_text_bytes": caps.get("max_text_bytes", 0),
-                "direct_messages": caps.get("direct_messages", False)}
+                "direct_messages": caps.get("direct_messages", False),
+                "channel_keys": {c["index"]: c["ckey"] for c in self.channel_view()} if nid else {}}
 
     def process_outbox(self, pol):
         box = read_json(os.path.join(self.data_dir, "outbox.json"), {}) or {}
         now = self.now()
         rv = self.radio_view()
+        mine = self.radio_key()
         for e in (box.get("items") or [])[:200]:
             if not isinstance(e, dict) or e.get("status") != "approved" or not isinstance(e.get("id"), str):
                 continue
+            if self.hub and e.get("radio") != mine and not (not e.get("radio") and self.hub.is_primary(self)):
+                continue   # another radio's entry: never touched, never redirected (unbound: primary fails it)
             rec = self.state["tx"].get(e["id"])
             if rec and rec.get("state") not in (None, "queued"):
                 continue
@@ -1139,7 +1233,9 @@ class Mesh:
                                  | ({"voltage": round(n["voltage"], 2)} if isinstance(n.get("voltage"), float) and n["voltage"] > 0 else {})
                                  | ({"ext_power": True} if n.get("ext_power") else {})
                                  | ({"node_id": n.get("node_id")} if pol["show_node_ids_public"] else {})
-                                 | ({"position": pos, "pos_at": n.get("pos_at")} if pol["show_positions"] else {}))
+                                 | ({"position": pos, "pos_at": n.get("pos_at")} if pol["show_positions"] else {})
+                                 # opaque, salted: the same node heard by two radios, without its ID
+                                 | ({"nkey": self.hub.okey(self.identity.get("protocol"), n.get("node_id"))} if self.hub else {}))
         radio_pub = {}
         if pol["show_stats_public"]:
             radio_pub = {k: self.radio.get(k) for k in ("channel_util", "air_util_tx")}
@@ -1157,6 +1253,9 @@ class Mesh:
                 continue
             pub_msgs.append({k: m.get(k) for k in ("seq", "channel", "text", "rx_time", "snr", "rssi", "hops",
                                                     "route", "mine", "proto")}
+                            | ({"mkey": self.hub.okey(m.get("proto"), m.get("from"), m.get("packet_id") or
+                                                     f"{m.get('text')}|{m.get('sent_time') or m.get('rx_time')}")}
+                               if self.hub else {})
                             | {"channel_name": m.get("channel_name"), "from": self.public_sender(m, pol),
                                # explicit verdict: web readers drop anything without it (fail closed)
                                "public": True})
@@ -1291,12 +1390,15 @@ class Mesh:
     def tick(self):
         now = self.now()
         pol = self.policy()
-        if now - self.last_discover >= DISCOVER_S or not self.transport:
+        if self.hub:
+            self.devices = self.hub.devices_for(self)   # this engine's device only (auto mode)
+        elif now - self.last_discover >= DISCOVER_S or not self.transport:
             self.devices = discover(self.by_id, self.sys_root)
             self.last_discover = now
-        self.process_control()
+        if not self.hub:
+            self.process_control()
         sel = self.selection()
-        if sel.get("internal") and not getattr(self, "_legacy_noted", False):
+        if sel.get("internal") and not self.hub and not getattr(self, "_legacy_noted", False):
             self._legacy_noted = True
             self.log("an internal-radio designation by USB port exists from before identity checks; it is not "
                      "trusted - confirm the radio on /admin/mesh.php")
@@ -1385,7 +1487,8 @@ class Mesh:
         if now - self.last_save > STATE_SAVE_S:
             self.prune_messages()
             self.save_state()
-        self.write_status(pol)
+        if not self.hub:
+            self.write_status(pol)
 
 
 def main(argv=None):
@@ -1407,12 +1510,25 @@ def main(argv=None):
         # A self-contained demo against the mock radio in a scratch run dir.
         os.makedirs(a.data_dir, exist_ok=True)
         write_atomic(os.path.join(a.data_dir, "selection.json"), {"enabled": True, "protocol": f"mock-{a.protocol}"})
-    m = Mesh(a.data_dir, a.state_dir, a.run_dir)
     stop = {"flag": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
     signal.signal(signal.SIGINT, lambda *_: stop.update(flag=True))
-    m.log(f"starting (version {VERSION})")
     t0 = time.time()
+    if a.cmd == "daemon":
+        # Several radios at once (MESH-DESIGN.md §21): one engine per radio.
+        import piratebox_mesh_hub as hub_mod
+        h = hub_mod.Hub(a.data_dir, a.state_dir, a.run_dir)
+        h.log(f"starting (version {VERSION}, up to {hub_mod.MAX_LIVE} radios)")
+        while not stop["flag"] and not (a.seconds and time.time() - t0 > a.seconds):
+            try:
+                h.tick()
+            except Exception as e:  # noqa: BLE001 - never die on one bad tick
+                h.log(f"tick error: {type(e).__name__}: {e}")
+            time.sleep(0.5 if h.busy() else 3)
+        h.stop()
+        return 0
+    m = Mesh(a.data_dir, a.state_dir, a.run_dir)
+    m.log(f"starting (version {VERSION})")
     while not stop["flag"] and not (a.seconds and time.time() - t0 > a.seconds):
         try:
             m.tick()

@@ -641,7 +641,7 @@ if (!function_exists('piratebox_display_str')) {
                         'hops' => piratebox_display_int($n['hops'] ?? null)];
         }
         $id = is_array($m['identity'] ?? null) ? $m['identity'] : [];
-        return [
+        return array_replace([
             'installed' => (bool) ($m['installed'] ?? false), 'running' => (bool) ($m['running'] ?? false),
             'state' => piratebox_display_str($conn['state'] ?? 'not_running', 20),
             'detail' => piratebox_display_str($conn['detail'] ?? null, 120),
@@ -656,7 +656,54 @@ if (!function_exists('piratebox_display_str')) {
             'radio_settings' => ['region' => piratebox_display_str($rs['region'] ?? null, 20), 'modem' => piratebox_display_str($rs['modem'] ?? null, 40)],
             'activity' => $activity,
             'web_tx_enabled' => (bool) ($m['web_tx_enabled'] ?? false),
-        ];
+        ], piratebox_display_mesh_radios($m, $msgs));
+    }
+
+    /**
+     * Several radios (2026-12-10, MESH-DESIGN.md §21): a compact per-radio strip,
+     * de-duplicated node counts, and public messages from every radio (the same
+     * message heard twice shown once). Only the daemon's public view is used;
+     * nothing appears here for a single radio, so that screen is unchanged.
+     */
+    function piratebox_display_mesh_radios(array $m, array $primaryMsgs): array
+    {
+        $list = is_array($m['radios'] ?? null) ? $m['radios'] : [];
+        if (count($list) < 2) return [];
+        $radios = [];
+        $msgs = [];
+        $seen = [];
+        foreach (array_slice($list, 0, 8) as $r) {
+            if (!is_array($r)) continue;
+            $label = piratebox_display_str($r['label'] ?? null, 30) ?? 'Radio';
+            $rc = is_array($r['connection'] ?? null) ? $r['connection'] : [];
+            $rr = is_array($r['radio'] ?? null) ? $r['radio'] : [];
+            $ra = is_array($r['activity'] ?? null) ? $r['activity'] : [];
+            $radios[] = ['label' => $label, 'designation' => in_array($r['designation'] ?? null, ['internal', 'external', 'archive'], true) ? $r['designation'] : 'external',
+                         'protocol' => piratebox_display_str($r['protocol'] ?? null, 20), 'live' => ($r['live'] ?? false) === true,
+                         'state' => piratebox_display_str($rc['state'] ?? null, 20), 'channel_util' => piratebox_display_num($rr['channel_util'] ?? null, 1),
+                         'heard_1h' => array_key_exists('heard_1h', $ra) ? piratebox_display_int($ra['heard_1h']) : null,
+                         'last_packet_at' => piratebox_display_int($ra['last_packet_at'] ?? null)];
+            foreach (array_slice(is_array($r['messages'] ?? null) ? $r['messages'] : [], -20) as $x) {
+                if (!is_array($x) || ($x['public'] ?? false) !== true) continue;   // fail closed, as above
+                $k = is_string($x['mkey'] ?? null) ? $x['mkey'] : null;
+                if ($k !== null && isset($seen[$k])) continue;
+                if ($k !== null) $seen[$k] = true;
+                $from = is_array($x['from'] ?? null) ? ($x['from']['name'] ?? null) : ($x['from'] ?? null);
+                $msgs[] = ['channel' => (int) ($x['channel'] ?? 0), 'channel_name' => piratebox_display_str($x['channel_name'] ?? null, 30),
+                           'from' => piratebox_display_str($from, 30), 'route' => in_array($x['route'] ?? null, ['direct', 'relayed', 'mqtt'], true) ? $x['route'] : null,
+                           'text' => piratebox_display_str($x['text'] ?? null, 240), 'rx_time' => piratebox_display_int($x['rx_time'] ?? null),
+                           'snr' => piratebox_display_num($x['snr'] ?? null, 1), 'hops' => piratebox_display_int($x['hops'] ?? null), 'radio' => $label];
+            }
+        }
+        usort($msgs, static fn($a, $b) => ($b['rx_time'] ?? 0) <=> ($a['rx_time'] ?? 0));
+        $c = is_array($m['combined'] ?? null) ? $m['combined'] : [];
+        $combined = [];
+        foreach (['radios_connected', 'heard_15m', 'heard_1h', 'heard_24h'] as $k) {
+            if (isset($c[$k]) && is_int($c[$k])) $combined[$k] = $c[$k];
+        }
+        $out = ['radios' => $radios, 'combined' => $combined, 'messages' => array_slice($msgs, 0, 20)];
+        if (($combined['radios_connected'] ?? 0) > 0) $out['state'] = 'connected';
+        return $out;
     }
 
     function piratebox_display_clock(array $fs, int $now): array

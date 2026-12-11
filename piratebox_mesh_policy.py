@@ -168,7 +168,9 @@ def decide(entry, history, policy, radio, now):
     history: [{"at", "kind", "principal", "hash", "airtime"}] - what PirateBox itself sent
     radio:   {"connected", "ready", "channel_util", "max_text_bytes", "modem", "direct_messages",
               "radio_id" ("<protocol>:<node id>"), "connected_at" (start of the current connection),
-              "internal" (True only when the radio's reported identity is the designated internal radio)}
+              "internal" (True only when the radio's reported identity is the designated internal radio),
+              "channel_keys" ({index: "<protocol>:<node id>:<index>:<name>"} of the radio's current channels)}
+    entry["ckey"] (channel messages) must equal radio["channel_keys"][entry["channel"]].
     entry["radio"] must equal radio["radio_id"] (set by the website at submission).
     Returns (verdict, reason): verdict is "send", "wait" (try again later) or "fail" (final)."""
     lim = policy["limits"]
@@ -206,6 +208,15 @@ def decide(entry, history, policy, radio, now):
         return "fail", "not bound to a radio - submit it again while the radio is connected"
     if radio.get("radio_id") != bound:
         return "fail", "it was queued for a different radio - PirateBox never redirects messages"
+    # Channel binding (2026-12-10): a channel message names the channel it was
+    # queued for ("<protocol>:<node id>:<index>:<name>"); if the radio's channel
+    # at that index is now a different one, it is never sent there.
+    if entry.get("dest") is None:
+        ck = entry.get("ckey")
+        if not ck:
+            return "fail", "not bound to a channel - submit it again"
+        if (radio.get("channel_keys") or {}).get(entry.get("channel")) != ck:
+            return "fail", "that channel changed on the radio since the message was queued - never sent elsewhere"
     # Only PirateBox's own radio, matched by the identity it reports (never by
     # USB port or serial number), may carry website messages (2026-12-10).
     if radio.get("internal") is not True:
