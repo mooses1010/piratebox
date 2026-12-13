@@ -804,7 +804,15 @@ subsystem - the ESP32-S3's own GPIO/pin usage is tracked separately in
 `docs/ESP32-SUPERVISOR-DESIGN.md` §7a. **Current arrangement (2026-12-10):
 supervisor intentionally disconnected for now, no external USB hub attached,
 all USB devices directly on the Pi (see ESP32-SUPERVISOR-DESIGN.md §13 and
-MESH-DESIGN.md §19).** **Update (2026-09-07, same day):
+MESH-DESIGN.md §19).** **Superseded by the USB arrangement of 2026-12-13 (after enclosure test fitting):** a USB
+extension cable runs from the Pi to a Genesys Logic GL850G-family hub
+(`05e3:0610`, enumerated at `1-1.1.3`, behind the Pi's onboard hub chips).
+On that hub: the Heltec V3 radio at `1-1.1.3.1` (`/dev/ttyUSB0`) and the
+ALFA AWUS036ACM (MT7612U) at `1-1.1.3.3`. Ethernet (onboard LAN7800) stays at
+`1-1.1.1`. **The hub's power arrangement is not verified:** its descriptor
+claims "self powered", which hubs of this kind often report whatever their
+actual supply, so treat it as possibly bus-powered from the Pi until checked
+physically. The ESP32 supervisor is still intentionally disconnected. **Update (2026-09-07, same day):
 the BH1750 ambient light sensor (see its own row above) was physically
 migrated from the Pi's I2C1 bus to this board's own I2C bus (GPIO8/9)**
 - the ESP32's on-die temperature sensor and the migrated BH1750 are

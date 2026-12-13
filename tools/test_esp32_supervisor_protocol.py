@@ -490,5 +490,60 @@ class ClientReaderTests(unittest.TestCase):
         self.assertIsNone(client.read_ds18b20_probes_commissioned())
 
 
+class _StopLoop(Exception):
+    pass
+
+
+class DisconnectedLoopPacingTests(unittest.TestCase):
+    """Regression (2026-12-13): with the supervisor bridge absent, run()'s
+    loop had nothing that blocked and used 100% of a CPU core."""
+
+    def test_idle_wait_until_next_attempt_capped_at_read_timeout(self):
+        self.assertAlmostEqual(sup.disconnected_idle_s(100.0, 100.4), 0.4)
+        self.assertEqual(sup.disconnected_idle_s(100.0, 150.0), sup.SERIAL_READ_TIMEOUT_S)
+
+    def test_idle_wait_never_negative(self):
+        # A reconnect that is already due (device just disappeared) waits 0.
+        self.assertEqual(sup.disconnected_idle_s(100.0, 90.0), 0.0)
+
+    def test_run_sleeps_every_iteration_while_bridge_absent(self):
+        clock = {"t": 1000.0}
+        sleeps, publishes = [], []
+
+        def fake_sleep(s):
+            self.assertGreaterEqual(s, 0.0)
+            sleeps.append(s)
+            clock["t"] += s
+            if len(sleeps) >= 20:
+                raise _StopLoop()
+
+        def fake_publish(state, last, now, **kw):
+            publishes.append(now)
+            if len(publishes) > 25:  # spinning without sleeping
+                raise _StopLoop()
+            return last
+
+        saved = (sup.find_device_path, sup.publish_export, sup.ds18b20_roles_module,
+                 sup.time.sleep, sup.time.monotonic, sup.serial)
+        sup.find_device_path = lambda: None
+        sup.publish_export = fake_publish
+        sup.ds18b20_roles_module = None
+        sup.time.sleep = fake_sleep
+        sup.time.monotonic = lambda: clock["t"]
+        if sup.serial is None:
+            sup.serial = object()  # run() only checks that pyserial imported
+        try:
+            with self.assertRaises(_StopLoop):
+                sup.run()
+        finally:
+            (sup.find_device_path, sup.publish_export, sup.ds18b20_roles_module,
+             sup.time.sleep, sup.time.monotonic, sup.serial) = saved
+        self.assertEqual(len(sleeps), 20, "loop iterated without waiting")
+        self.assertEqual(len(publishes), len(sleeps))
+        # Time actually advanced, at most one read timeout per iteration.
+        self.assertGreater(clock["t"], 1000.0 + 10)
+        self.assertTrue(all(s <= sup.SERIAL_READ_TIMEOUT_S for s in sleeps))
+
+
 if __name__ == "__main__":
     unittest.main()
