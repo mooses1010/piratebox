@@ -392,6 +392,17 @@ def publish_export(state: dict, last_publish: float, now: float, now_wall: float
 
 # --- Main loop ---------------------------------------------------------
 
+def disconnected_idle_s(now: float, next_reconnect_attempt: float) -> float:
+    """How long the main loop waits when no port is open. Connected, the
+    loop is paced by ser.readline()'s timeout; disconnected, nothing blocks,
+    so without this wait the loop spun at 100% of a CPU core for as long as
+    the supervisor was unplugged (found 2026-12-13, supervisor intentionally
+    disconnected). Waits until the next reconnect attempt, but never longer
+    than one read timeout, so export publishing and DS18B20 name requests
+    keep the same cadence as when connected."""
+    return max(0.0, min(next_reconnect_attempt - now, SERIAL_READ_TIMEOUT_S))
+
+
 def run() -> None:
     if serial is None:
         log.error("pyserial is not importable - this daemon cannot function. "
@@ -490,6 +501,9 @@ def run() -> None:
         if ds18b20_roles_module is not None:
             ds18b20_roles = ds18b20_roles_module.check_name_request(ds18b20_roles, ds18b20_role_markers, log)
         last_export_publish = publish_export(state, last_export_publish, now, ds18b20_roles=ds18b20_roles)
+
+        if ser is None:
+            time.sleep(disconnected_idle_s(time.monotonic(), next_reconnect_attempt))
 
 
 if __name__ == "__main__":

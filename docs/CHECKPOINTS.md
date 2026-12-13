@@ -2287,3 +2287,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Reception:** receiving; channel use 1.6%, own airtime 0.29%. **No public LongFast messages received since commissioning.**
 - **Health:** throttled `0x50000` (the plug-in event only). UPS 3.99 V, charging 0.48 A (1.9 W), autoshutdown armed. 49.9 °C, 323 MB available. Daemon 27 MB RSS, 3.3% CPU.
 - **Deferred:** physical multi-radio testing, MeshCore, website TX, bridging, Bluetooth naming, USB hubs.
+
+## 2026-12-13 - Post-enclosure USB reconnection
+- **USB:** Pi → extension → Genesys hub `05e3:0610` (`1-1.1.3`). On it: Heltec CP2102 `1-1.1.3.1` (`/dev/ttyUSB0`, root:dialout), ALFA MT7612U `1-1.1.3.3` (`pb-ap`). Ethernet `1-1.1.1`. ESP32 supervisor intentionally disconnected. Hub power not verified.
+- **Radio:** not opened after the move because its port-bound fingerprint (generic serial `0001`) is new; by design. Needs one operator **Identify** on `/admin/mesh.php`. Designation `meshtastic:!e06e0dd4` and the per-identity history (last packet 14:20 before the move) are intact.
+- **Fix:** ESP32 supervisor idle loop no longer spins at 100% CPU while the bridge is absent. Needs `sudo ./setup_piratebox_esp32_supervisor.sh`.
+- **Tests:** full suite **63/63** (supervisor tests 51 → 54; new loop test fails on the old code).
+- **Health (boot 15:36):** throttled `0x0` (no undervoltage this boot), no USB disconnects/resets/errors beyond the normal MT7612U driver-load reset. AP ok on channel 6, hostapd/dnsmasq active, no failed units. UPS **on battery all boot** (discharging ~1.7-2.1 A, 6.9-8.3 W, 4.0 V, 85 %), autoshutdown enabled and monitoring. 47-48 °C, ~520 MB available.

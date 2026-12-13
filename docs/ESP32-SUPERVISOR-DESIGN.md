@@ -477,6 +477,27 @@ external USB hub is attached**. Every USB device is plugged directly into
 the Pi. When the supervisor is reconnected, the requirement above applies
 again.
 
+**USB arrangement (2026-12-13, after enclosure test fitting):** a USB
+extension cable runs from the Pi to a Genesys Logic GL850G-family hub
+(`05e3:0610`, enumerated at `1-1.1.3`, behind the Pi's onboard hub chips).
+On that hub: the Heltec V3 radio at `1-1.1.3.1` (`/dev/ttyUSB0`) and the
+ALFA AWUS036ACM (MT7612U) at `1-1.1.3.3`. Ethernet (onboard LAN7800) stays at
+`1-1.1.1`. **The hub's power arrangement is not verified:** its descriptor
+claims "self powered", which hubs of this kind often report whatever their
+actual supply, so treat it as possibly bus-powered from the Pi until checked
+physically. The ESP32 supervisor is still intentionally disconnected. The 2026-12-13 hub is a different unit from the
+externally powered VIA Labs hub this section's requirement refers to.
+
+**Fix (2026-12-13):** with the bridge absent, the daemon's main loop had
+nothing that blocked (only `ser.readline()` paces it), so it used 100% of one
+CPU core for as long as the supervisor was unplugged (pre-existing since
+2026-09-07; seen as 7+ minutes of continuous CPU after this boot). It now
+waits until the next reconnect attempt, at most one read timeout (1 s), so
+reconnection, export publishing and DS18B20 name requests keep their cadence.
+Regression: `DisconnectedLoopPacingTests` in
+`tools/test_esp32_supervisor_protocol.py` (fails on the old loop). Installed by
+`sudo ./setup_piratebox_esp32_supervisor.sh`.
+
 ## 14. Testing
 
 - **Protocol/daemon logic**: `tools/test_esp32_supervisor_protocol.py` —

@@ -6,6 +6,12 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Post-enclosure USB reconnection; supervisor idle-loop fix (2026-12-13)
+
+- **New arrangement:** the Heltec V3 and the ALFA (MT7612U) now sit on a USB hub (Genesys `05e3:0610`) reached by an extension cable, at `1-1.1.3.1` and `1-1.1.3.3`. Hub power is not verified (MESH-DESIGN §19, HARDWARE-INTEGRATION §15).
+- **Radio "disconnected" is the discovery safeguard working, not a defect.** The Heltec's generic CP2102 serial `0001` makes its fingerprint port-bound, so on the new port it is "new device - not opened" until the operator chooses **Identify** once. Not bypassed: approving a device is the operator's decision (`selection.json` is www-data owned and only the admin page writes it), and widening auto-approval for generic CP2102s would weaken the §13 rule. Designation and history are by node ID and were untouched.
+- **Defect found during the health check, fixed narrowly:** `piratebox_esp32_supervisor.py` spun at 100% of one CPU core whenever its bridge is absent (no blocking call in the disconnected path; pre-existing since 2026-09-07). This costs battery runtime and heat while the supervisor is intentionally unplugged. It now waits until the next reconnect attempt, capped at 1 s. Regression test added. Needs `sudo ./setup_piratebox_esp32_supervisor.sh`.
+
 ## Dedicated internal radio closed out; earlier history is not a radio (2026-12-10, closeout)
 
 - **The dedicated Heltec V3 milestone is complete.** Further mesh capabilities are recorded as **deferred**, not open work:

@@ -465,7 +465,7 @@ be re-validated (see CHECKPOINTS 2026-12-06).
 PirateBox's own permanent radio, replacing reliance on the operator's backpack radio.
 
 - **Hardware:** Heltec WiFi LoRa 32 V3 (ESP32-S3, SX1262, US 915 MHz, integrated OLED), Meshtastic 2.7.26.54e0d8d Beta.
-- **USB:** CP2102 bridge `10c4:ea60`, USB serial `0001` (factory default, **not unique**), `/dev/ttyUSB0`, `/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`, Pi port `1-1.1.2` (direct on the Pi's internal hub).
+- **USB:** CP2102 bridge `10c4:ea60`, USB serial `0001` (factory default, **not unique**), `/dev/ttyUSB0`, `/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`, Pi port `1-1.1.2` (direct on the Pi's internal hub) until 2026-12-13; now `1-1.1.3.1` on an external hub (see the USB arrangement bullets below).
 - **Configuration:** done by the operator with the Meshtastic phone app over Bluetooth, per the §13 rule that PirateBox never configures a radio. Target settings: long name PirateBox, short name PBOX, region US, LongFast preset, role CLIENT, Bluetooth on, Wi-Fi and MQTT off, GPS and position broadcast off, standard LongFast channel unchanged, own node ID kept. PirateBox's public feed confirms the standard LongFast channel. The node ID, names, Bluetooth name and other settings are hidden from the public feed by policy and were not read back by Claude (no admin access, no Meshtastic CLI installed). The operator should record them from the phone app or `/admin/mesh.php`.
 - **Discovery:** found and connected by automatic mode with no code change, **without an Identify approval**. The fingerprint for a generic serial is `10c4:ea60:generic@<usb port>`, which matched a record left by an earlier CP2102 radio (very likely the backpack radio) on the same port.
 - **Commissioning faults found:**
@@ -480,6 +480,8 @@ PirateBox's own permanent radio, replacing reliance on the operator's backpack r
   - the MT7612U Wi-Fi adapter, at `1-1.2`.
 
   The ESP32 supervisor is intentionally disconnected for now; this is not a fault.
+- **USB arrangement (2026-12-13, after enclosure test fitting):** both devices moved onto a USB hub (Genesys `05e3:0610`) on an extension cable, at hub `1-1.1.3`: the Heltec at `1-1.1.3.1` (`/dev/ttyUSB0`), the MT7612U at `1-1.1.3.3`. The hub's power arrangement is not verified (see `HARDWARE-INTEGRATION-DESIGN.md` §15).
+  - **Expected consequence, by design (§13, §20):** the Heltec's serial is the generic `0001`, so its discovery fingerprint is `10c4:ea60:generic@<port>`. On the new port it is a new device (`…@1-1.1.3.1`) and automatic mode lists it as "new device - not opened" until the operator chooses **Identify** once on `/admin/mesh.php`. Identity, designation (`internal_radios`) and history are keyed by the node ID and are unaffected; after Identify the radio reattaches to its own store as internal with no other step. Any future move to a different port or hub needs the same one-time Identify.
 - **Power:** plugging the radio in produced one undervoltage event on the Pi (inrush). There have been no further events since.
 
 **Status: milestone complete (2026-12-10).** The radio is installed and running under daemon 2.0:
