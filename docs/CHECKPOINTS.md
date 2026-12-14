@@ -2300,3 +2300,8 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Radio:** operator approved Identify at 15:59 on the new hub port; reconnected as `meshtastic:!e06e0dd4`, placement `internal`, history continued (no new store). Supervisor idle fix installed (supervisor ~0.2% CPU).
 - **Tests:** full suite **63/63** (landing layout 79 checks, +~40 for the card).
 
+## 2026-12-13 - Mesh Messages flicker fix
+- **Root cause:** `mesh.js` poll asked incrementally (archive excluded) but applied the answer as full history (archive counted) → history emptied on alternate polls. Server, daemon and stored history were correct.
+- **Fix:** one request kind drives both; mid-session second radio triggers a full resync; incomplete answers are ignored. MESH-DESIGN §23.
+- **Tests:** full suite **63/63** (mesh web 136; the 4 new structural checks fail on the old script). Replay of the poll logic (Python port) against live production feeds: old 0/1 alternating, fixed stable. No JS engine on the Pi; not browser-executed.
+

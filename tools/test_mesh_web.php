@@ -353,6 +353,31 @@ t('ext_power flag shows as external power', piratebox_mesh_battery_text(['ext_po
 t('normal battery shows percent', piratebox_mesh_battery_text(['battery' => 76, 'ext_power' => false]) === '76%');
 t('no battery shows nothing', piratebox_mesh_battery_text([]) === '');
 
+// ------------------------------------------------ 2026-12-13 message history flicker
+// Production shape: one live radio + the earlier-history archive. An
+// incremental answer (since = newest seq) legitimately carries no messages
+// but still lists 2 radios; the client used to treat it as the full history.
+$flk = ['running' => true, 'installed' => true, 'primary' => 'r2', 'connection' => ['state' => 'connected'],
+        'messages' => [['public' => true, 'seq' => 2, 'scope' => 'channel', 'channel' => 0, 'text' => 'Anyone else?', 'rx_time' => $now]],
+        'radios' => [['ref' => 'r2', 'label' => 'PirateBox radio', 'designation' => 'internal', 'live' => true, 'connection' => ['state' => 'connected'],
+                      'messages' => [['public' => true, 'seq' => 2, 'scope' => 'channel', 'channel' => 0, 'text' => 'Anyone else?', 'rx_time' => $now]]],
+                     ['ref' => 'r1', 'label' => 'Earlier history', 'designation' => 'archive', 'live' => false, 'connection' => ['state' => 'disconnected'], 'messages' => []]]];
+$full = piratebox_mesh_feed($flk, 0, $now);
+$inc = piratebox_mesh_feed($flk, 2, $now);
+t('flicker: full answer carries the history', count($full['messages']) === 1 && count($full['radios']) === 2);
+t('flicker: incremental answer is an empty delta that still lists radio + archive (the trigger)', $inc['messages'] === [] && count($inc['radios']) === 2);
+$pj = (string) file_get_contents(__DIR__ . '/../var/www/html/public/assets/mesh.js');
+$pollSrc = substr($pj, (int) strpos($pj, 'function poll()'), 4000);
+t('flicker: the answer is read the way it was requested (one "fullReq" decision)', str_contains($pollSrc, 'var fullReq = multi() || needFull;')
+    && str_contains($pollSrc, "'?fetch=feed&since=' + (fullReq ? 0 : maxSeq)") && str_contains($pollSrc, 'if (fullReq) {'));
+t('flicker: no rebuild decided from radios.length (counts the archive)', !preg_match('/radios \|\| \[\]\)\.length > 1/', $pollSrc));
+t('flicker: archive excluded when a second radio appears mid-session; resync instead of rebuild from a delta',
+    str_contains($pj, "function nonArchive(j) { return (j.radios || []).filter(function (r) { return r.designation !== 'archive'; }).length; }")
+    && preg_match('/if \(!fullReq && nonArchive\(j\) > 1\) \{[^}]*needFull = true;[^}]*return;/s', $pollSrc) === 1);
+$guard = strpos($pollSrc, "throw new Error('incomplete')");
+t('flicker: an incomplete answer is rejected before anything shown is replaced', $guard !== false && $guard < strpos($pollSrc, 'feedOk = true') && $guard < strpos($pollSrc, 'root = j'));
+t('flicker: incremental path appends only newer messages', str_contains($pollSrc, 'return m.seq > maxSeq;') && str_contains($pollSrc, 'messages.push(m)'));
+
 rmrf($root);
 echo "Mesh web tests: $pass passed, " . count($fail) . " failed.\n";
 foreach ($fail as $f) echo "  - $f\n";

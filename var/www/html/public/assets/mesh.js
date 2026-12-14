@@ -860,15 +860,34 @@
     };
 
     // ---------------------------------------------------------------- polling
-    var busy = false;
+    // A request is either FULL (since=0: the complete history, the view is
+    // rebuilt from it) or INCREMENTAL (since=maxSeq: only newer messages, which
+    // are appended). The answer is always read the way it was asked for. Bug
+    // fixed 2026-12-13: the answer's kind was decided from radios.length, which
+    // counts the earlier-history archive, so every incremental answer (no new
+    // messages) replaced the shown history with nothing, maxSeq fell to 0, the
+    // next poll fetched everything again - the history blinked every 10 s.
+    var busy = false, needFull = false;
+    function nonArchive(j) { return (j.radios || []).filter(function (r) { return r.designation !== 'archive'; }).length; }
     function poll() {
         if (preview || busy || document.hidden) return;
         busy = true;
-        fetch('?fetch=feed&since=' + (multi() ? 0 : maxSeq), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        var fullReq = multi() || needFull;
+        fetch('?fetch=feed&since=' + (fullReq ? 0 : maxSeq), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
             .then(function (j) {
+                // An incomplete answer never replaces what is shown.
+                if (!j || typeof j !== 'object' || !Array.isArray(j.messages) || (j.radios !== undefined && !Array.isArray(j.radios))) throw new Error('incomplete');
                 feedOk = true;
-                if ((j.radios || []).length > 1 || multi()) {
-                    // several radios: the full per-radio feeds are rebuilt each poll
+                if (!fullReq && nonArchive(j) > 1) {
+                    // a second radio appeared: this incremental answer cannot rebuild
+                    // the several-radio view - ask again for everything, keep the display
+                    needFull = true;
+                    setTimeout(poll, 0);
+                    return;
+                }
+                needFull = false;
+                if (fullReq) {
+                    // full answer (several radios, or a requested resync): rebuilt each poll
                     var wasMulti = multi(), before = {};
                     messages.forEach(function (m) { before[m.seq] = 1; });
                     root = j;
