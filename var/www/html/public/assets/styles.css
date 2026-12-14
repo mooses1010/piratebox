@@ -1677,6 +1677,34 @@ ul#chat li.empty-state {
     white-space: nowrap;
 }
 
+/* Homepage Mesh Communications entry (2026-12-13): same card, paired with
+   Live Display - side by side when there is room, stacked otherwise. */
+.home-entry-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 1rem;
+}
+
+.home-mesh-status {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    font-size: .85rem;
+    font-weight: 600;
+}
+
+.home-mesh-dot {
+    flex: none;
+    width: .55rem;
+    height: .55rem;
+    border-radius: 50%;
+    background: var(--text-muted);
+}
+
+.home-mesh-ok .home-mesh-dot { background: var(--color-success); }
+.home-mesh-warn .home-mesh-dot { background: var(--color-warning); }
+.home-mesh-muted { color: var(--text-muted); }
+
 @media (max-width: 560px) {
     .home-display-card { grid-template-columns: auto minmax(0, 1fr); }
     .home-display-go { grid-column: 1 / -1; text-align: center; }

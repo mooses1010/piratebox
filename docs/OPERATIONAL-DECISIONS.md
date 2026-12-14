@@ -6,6 +6,11 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Homepage Mesh Communications entry (2026-12-13)
+
+- A compact Mesh card beside the Live Display card (Normal Mode). It shows a server-rendered connection line and, only with public statistics on, one anonymous "nodes heard in the last hour" count. It states "Receive-only" while website transmission is off. Emergency Mode keeps a plain, now-translated link. No polling and no private data (MESH-DESIGN §22).
+- The dedicated Heltec was reconnected by the operator's one-time Identify at 15:59. It came back as `meshtastic:!e06e0dd4`, internal, with its history.
+
 ## Post-enclosure USB reconnection; supervisor idle-loop fix (2026-12-13)
 
 - **New arrangement:** the Heltec V3 and the ALFA (MT7612U) now sit on a USB hub (Genesys `05e3:0610`) reached by an extension cable, at `1-1.1.3.1` and `1-1.1.3.3`. Hub power is not verified (MESH-DESIGN §19, HARDWARE-INTEGRATION §15).

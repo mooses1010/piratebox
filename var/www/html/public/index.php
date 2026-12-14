@@ -30,6 +30,8 @@ require_once __DIR__ . '/../includes/home_power.php';
 require_once __DIR__ . '/../includes/home_clock.php';
 require_once __DIR__ . '/../includes/fieldsync.php';
 require_once __DIR__ . '/../includes/display_entry.php';
+require_once __DIR__ . '/../includes/mesh.php';
+require_once __DIR__ . '/../includes/mesh_entry.php';
 
 $piratebox_mode = piratebox_get_mode();
 $connStats = piratebox_get_connection_stats();
@@ -203,7 +205,7 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
             <div class="hero-actions">
                 <a href="/messages.php">Logbook</a>
                 <a href="/display/"><?= htmlspecialchars(piratebox_t('home.display.title')) ?></a>
-                <a href="/mesh/">Mesh radio messages</a>
+                <a href="/mesh/"><?= htmlspecialchars(piratebox_t('home.mesh.title')) ?></a>
                 <a href="/help.php">Help / About This PirateBox</a>
                 <a href="/utility/">Full Utility Library</a>
             </div>
@@ -290,7 +292,11 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
             <p class="landing-sides-more"><a href="/utility/"><?= htmlspecialchars(piratebox_t('landing.explore.more_link')) ?></a></p>
         </section>
 
-        <div class="home-display-wrap"><?= piratebox_render_display_card(piratebox_display_screen_count()) ?></div>
+        <?php $homeMesh = piratebox_mesh_home_summary(piratebox_mesh_status('public'), piratebox_mesh_policy()); ?>
+        <div class="home-display-wrap<?= $homeMesh !== null ? ' home-entry-pair' : '' ?>">
+            <?= piratebox_render_display_card(piratebox_display_screen_count()) ?>
+            <?= $homeMesh !== null ? piratebox_render_mesh_card($homeMesh) : '' ?>
+        </div>
     <?php endif; ?>
 
     <?php if (!empty($msg)): ?>
