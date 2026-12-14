@@ -199,6 +199,48 @@ foreach (['en', 'es'] as $loc) {
     ll_assert_true("i18n $loc meta has exactly one %d", substr_count($d['home.display.meta'] ?? '', '%d') === 1);
 }
 
+// Mesh Communications entry (2026-12-13, MESH-DESIGN.md §22): paired with
+// the Live Display card, one server-rendered status line, no polling, only
+// public data, never implies visitors can transmit.
+require_once $repoRoot . '/var/www/html/includes/mesh_entry.php';
+$posMesh = strpos($indexPhp, 'piratebox_render_mesh_card(');
+ll_assert_true('Mesh card sits beside the Live Display card, before the upload form', $posMesh !== false && $posCard < $posMesh && $posMesh < $posForm);
+ll_assert_true('Emergency Mode keeps Mesh as a plain, translated link', (bool) preg_match('#Also on this network.*?href="/mesh/"><\?= htmlspecialchars\(piratebox_t\(\'home\.mesh\.title\'\)\)#s', $indexPhp));
+ll_assert_true('Homepage reads only the public mesh status', !str_contains($indexPhp, "piratebox_mesh_status('private')") && str_contains($indexPhp, "piratebox_mesh_status('public')"));
+ll_assert_true('Pair layout wraps on narrow screens (auto-fit grid)', (bool) preg_match('/\.home-entry-pair\s*\{[^}]*auto-fit/s', $stylesCss));
+$pol = ['show_stats_public' => true];
+$live = ['installed' => true, 'running' => true, 'connection' => ['state' => 'connected'], 'web_tx_enabled' => false,
+    'activity' => ['heard_1h' => 15], 'combined' => ['heard_1h' => 14]];
+$s1 = piratebox_mesh_home_summary($live, $pol);
+ll_assert_true('Connected radio is listening, de-duplicated count preferred', $s1 === ['state' => 'listening', 'heard_1h' => 14, 'receive_only' => true]);
+ll_assert_true('Count withheld when public statistics are off', piratebox_mesh_home_summary($live, ['show_stats_public' => false])['heard_1h'] === null);
+ll_assert_true('Not installed: no card', piratebox_mesh_home_summary(['installed' => false], $pol) === null);
+ll_assert_true('Stale daemon is unavailable, never listening', piratebox_mesh_home_summary(['running' => false] + $live, $pol)['state'] === 'unavailable');
+foreach (['disconnected' => 'offline', 'no_radio' => 'offline', 'identifying' => 'connecting', 'connecting' => 'connecting', 'error' => 'unavailable'] as $c => $want) {
+    $sx = piratebox_mesh_home_summary(['connection' => ['state' => $c]] + $live, $pol);
+    ll_assert_true("Connection '$c' shows as $want, with no count", $sx['state'] === $want && $sx['heard_1h'] === null);
+}
+ll_assert_true('Missing web_tx flag fails safe to receive-only', piratebox_mesh_home_summary(['installed' => true, 'running' => true, 'connection' => ['state' => 'connected']], $pol)['receive_only'] === true);
+ll_assert_true('Only an explicit true drops receive-only', piratebox_mesh_home_summary(['web_tx_enabled' => 'yes'] + $live, $pol)['receive_only'] === true
+    && piratebox_mesh_home_summary(['web_tx_enabled' => true] + $live, $pol)['receive_only'] === false);
+ll_assert_true('Malformed count is dropped', piratebox_mesh_home_summary(['combined' => ['heard_1h' => '9; <b>'], 'activity' => []] + $live, $pol)['heard_1h'] === null);
+$mc = piratebox_render_mesh_card($s1);
+ll_assert_true('Mesh card is one link to /mesh/ with a decorative icon', substr_count($mc, '<a ') === 1 && str_contains($mc, 'href="/mesh/"') && str_contains($mc, 'aria-hidden="true"'));
+ll_assert_true('Mesh card shows listening + count + receive-only', str_contains($mc, 'Radio listening') && str_contains($mc, '14 nodes heard') && str_contains($mc, 'Receive-only'));
+ll_assert_true('Mesh card never offers sending', !preg_match('/\b(send|transmit|post a message)\b/i', $mc));
+$off = piratebox_render_mesh_card(['state' => 'offline', 'heard_1h' => null, 'receive_only' => true]);
+ll_assert_true('Offline card stays useful (earlier activity) and has no count', str_contains($off, 'earlier activity') && !str_contains($off, 'heard in the last hour'));
+ll_assert_true('Unknown state renders as unavailable', str_contains(piratebox_render_mesh_card(['state' => '<x>']), 'Not available'));
+ll_assert_true('Singular count', str_contains(piratebox_render_mesh_card(['state' => 'listening', 'heard_1h' => 1, 'receive_only' => true]), '1 node heard'));
+foreach (['en', 'es'] as $loc) {
+    $d = json_decode((string) file_get_contents($repoRoot . "/var/www/html/data/i18n/$loc.json"), true);
+    foreach (['title', 'desc', 'state.listening', 'state.connecting', 'state.offline', 'state.unavailable', 'heard', 'heard_one', 'meta_rx', 'meta'] as $k) {
+        ll_assert_true("i18n $loc has home.mesh.$k", isset($d["home.mesh.$k"]));
+    }
+    ll_assert_true("i18n $loc mesh counts have exactly one %d", substr_count($d['home.mesh.heard'] ?? '', '%d') === 1 && substr_count($d['home.mesh.heard_one'] ?? '', '%d') === 1);
+    ll_assert_true("i18n $loc mesh text never offers sending", !preg_match('/\b(send|transmit|enviar|transmitir)\b/i', implode(' ', array_filter($d, fn($k) => str_starts_with($k, 'home.mesh.'), ARRAY_FILTER_USE_KEY))));
+}
+
 echo "\n";
 if ($failures) {
     echo "FAILURES:\n";

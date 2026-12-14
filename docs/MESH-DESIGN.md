@@ -666,3 +666,18 @@ Physical hardware validation covers exactly this one radio, on a direct Pi port.
 - **Website TX** remains disabled. Only the internal radio could ever send.
 - **Charts in "All radios".** Hourly charts are per radio (the primary's in "All radios"). A combined hourly chart would need per-hour de-duplication in the daemon.
 
+
+## 22. Homepage entry point (2026-12-13)
+
+**Purpose:** discoverability, not a dashboard.
+
+- **Placement:** Normal Mode only, beside the Live Display card (between the landing sides and the upload form). The two share the same card styling (`.home-display-card`) and sit in an `auto-fit` grid, so they are side by side on wide screens and stacked on phones and captive-portal browsers. Emergency Mode keeps Mesh as a plain link in "Also on this network", now translated.
+- **Code:** `includes/mesh_entry.php`. `piratebox_mesh_home_summary()` is pure and tested; `piratebox_render_mesh_card()` renders the card.
+- **Shown:**
+  - title, a one-line description, and a status line with a dot: *Radio listening* / *Radio connecting…* / *Radio offline - earlier activity still viewable* / *Not available right now*;
+  - while listening, and only if `show_stats_public` is on: "N nodes heard in the last hour". This is the anonymous, de-duplicated count `/mesh/` already shows visitors;
+  - "Public channel · Receive-only · Works offline". "Receive-only" disappears only if the daemon reports `web_tx_enabled: true` explicitly.
+- **Never shown:** names, node IDs, positions, message text, radio settings, telemetry. The card reads `public.json` only; no `private.json`.
+- **Resources:** rendered server-side once per page load (one read of the small public status and policy files). No JavaScript, no polling.
+- **Hidden** when the mesh feature is not installed.
+- **Tests:** `tools/test_landing_layout.php` covers placement, state mapping, the policy gate, fail-safe receive-only, malformed input, and en/es keys.

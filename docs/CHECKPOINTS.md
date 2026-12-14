@@ -2294,3 +2294,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Fix:** ESP32 supervisor idle loop no longer spins at 100% CPU while the bridge is absent. Needs `sudo ./setup_piratebox_esp32_supervisor.sh`.
 - **Tests:** full suite **63/63** (supervisor tests 51 → 54; new loop test fails on the old code).
 - **Health (boot 15:36):** throttled `0x0` (no undervoltage this boot), no USB disconnects/resets/errors beyond the normal MT7612U driver-load reset. AP ok on channel 6, hostapd/dnsmasq active, no failed units. UPS **on battery all boot** (discharging ~1.7-2.1 A, 6.9-8.3 W, 4.0 V, 85 %), autoshutdown enabled and monitoring. 47-48 °C, ~520 MB available.
+
+## 2026-12-13 - Homepage Mesh entry
+- **Implemented:** Mesh Communications card beside Live Display on the Normal Mode homepage (status line, optional anonymous heard-per-hour count, Receive-only); Emergency link translated. MESH-DESIGN §22.
+- **Radio:** operator approved Identify at 15:59 on the new hub port; reconnected as `meshtastic:!e06e0dd4`, placement `internal`, history continued (no new store). Supervisor idle fix installed (supervisor ~0.2% CPU).
+- **Tests:** full suite **63/63** (landing layout 79 checks, +~40 for the card).
+
