@@ -6,6 +6,11 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Mesh Messages flicker: answer read the way it was requested (2026-12-13)
+
+- The visitor Messages tab blinked between the stored message and "No messages yet" every poll. The client read incremental answers as full history because the earlier-history archive made `radios.length` 2. This was a client-only bug: the server feed and stored history were correct and untouched.
+- Fixed in `mesh.js`, with incomplete answers ignored. MESH-DESIGN §23. Not run in a real browser, because no JavaScript engine is installed (installing one needs the operator's go-ahead).
+
 ## Homepage Mesh Communications entry (2026-12-13)
 
 - A compact Mesh card beside the Live Display card (Normal Mode). It shows a server-rendered connection line and, only with public statistics on, one anonymous "nodes heard in the last hour" count. It states "Receive-only" while website transmission is off. Emergency Mode keeps a plain, now-translated link. No polling and no private data (MESH-DESIGN §22).

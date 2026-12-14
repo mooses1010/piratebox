@@ -681,3 +681,24 @@ Physical hardware validation covers exactly this one radio, on a direct Pi port.
 - **Resources:** rendered server-side once per page load (one read of the small public status and policy files). No JavaScript, no polling.
 - **Hidden** when the mesh feature is not installed.
 - **Tests:** `tools/test_landing_layout.php` covers placement, state mapping, the policy gate, fail-safe receive-only, malformed input, and en/es keys.
+
+## 23. Message history flicker fix (2026-12-13)
+
+**Symptom:** with the radio connected, the Messages tab alternated every poll (10 s) between the stored LongFast message and "No messages yet" / "Listening on LongFast".
+
+**Root cause (client only, `mesh.js` `poll()`):**
+- The request's kind was decided by `multi()`, which excludes the earlier-history archive. With one radio, it sent an incremental `since=<newest seq>`.
+- The answer's kind was decided by `radios.length > 1`, which counts the archive. With radio + archive that is 2, so it went down the "rebuild everything" path.
+- An incremental answer with no new messages therefore replaced the shown history with nothing. `maxSeq` fell to 0, and the next poll (`since=0`) brought the history back.
+
+The server feed and daemon were correct throughout: 12 consecutive full fetches all carried the message, and `since=2` correctly returned an empty delta.
+
+**Fix:**
+- One decision (`fullReq`) sets both the `since` value and how the answer is applied.
+- If a second real radio appears in an incremental answer, nothing is replaced; a full resync is requested instead.
+- An answer without a `messages` array is rejected before anything shown changes.
+- Full answers still replace the history, so deletion, retention expiry and privacy changes apply as before.
+
+**Tests:** `tools/test_mesh_web.php` "flicker" checks: the production-shaped empty delta, plus the request/answer coupling. The structural checks fail on the old script.
+
+**Validation limit:** no JavaScript engine is installed on the Pi. Validation was a Python line-for-line port of the poll logic, replayed against live production responses. Old logic: 0/1/0/1 messages per poll. Fixed: 1 every poll, and an injected incomplete answer kept the history. The script was not executed in a browser.
