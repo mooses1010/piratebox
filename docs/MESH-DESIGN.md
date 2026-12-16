@@ -731,3 +731,9 @@ The server feed and daemon were correct throughout: 12 consecutive full fetches 
 **Languages:** the Nodes tab and the display panel are in English and Spanish (`mesh.nodes.*` in `data/i18n/`). The rest of both pages is still English only.
 
 **Tests:** `tools/test_mesh_nodes_js.py` runs the real `mesh.js` and `display.js` through the Duktape library the OS already ships (`tools/jsdom_lite.py`, no install). It checks content, both languages, the private view, polling and focus. `--live` renders the running site's public feeds. It does not check layout: there is still no browser on the Pi.
+
+**Live check with real nodes (2026-12-15):**
+- The operator switched the list on; 47 entries, no positions or node IDs in either feed, transmission off.
+- *Found and fixed:* PirateBox's own radio was listed as "heard" (it reports its telemetry over USB), which also showed its name while `show_identity_public` is off. `piratebox_mesh_heard_nodes()` drops Meshtastic entries with no SNR, RSSI, hops or route.
+- *Known, not changed:* the daemon's anonymous counts still include the own radio, so they can read one higher than the list.
+- The operator's saved policy also has `show_radio_settings_public` on (region, preset, firmware).
