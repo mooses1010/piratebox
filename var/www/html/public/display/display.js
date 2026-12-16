@@ -1069,16 +1069,33 @@
             var readable = m.channels.filter(function (c) { return c.readable !== false; });
             add(msgs, empty(readable.length ? 'Nothing heard on public channels yet' : 'No channel has been made public', readable.length ? 'Listening on ' + readable.map(function (c) { return c.name || ('#' + c.index); }).join(', ') : null, 'ld-empty-sm'));
         }
-        var nodes = panel('Heard by PirateBox', 'ld-mesh-nodes');
+        // Nodes: only what PirateBox heard in the last 24 h (the daemon's public
+        // list), newest first. Rows that do not fit are dropped whole by the CSS.
+        var L = window.PIRATEBOX_LD_NODES || {};
+        var T = function (k, v) {
+            var x = typeof L[k] === 'string' ? L[k] : k;
+            if (v) Object.keys(v).forEach(function (n) { x = x.split('{' + n + '}').join(String(v[n])); });
+            return x;
+        };
+        var nodeAgo = function (t) {
+            var d = Math.max(0, nowS - t);
+            return !t ? T('never') : d < 45 ? T('now') : d < 3600 ? T('min', { n: Math.max(1, Math.floor(d / 60)) }) : d < 86400 ? T('hour', { n: Math.floor(d / 3600) }) : T('day', { n: Math.floor(d / 86400) });
+        };
+        var nodes = panel(T('ld_title'), 'ld-mesh-nodes');
+        nodes.lang = window.PIRATEBOX_LD_LANG || 'en';
         if (m.nodes.length) {
+            if (a.heard_1h !== undefined) add(nodes, el('p', 'ld-kicker', T('ld_counts', { a: a.heard_1h, b: a.heard_24h })));
             var t = el('ul', 'ld-nodes');
-            m.nodes.slice(0, 8).forEach(function (n) {
-                var q = n.snr === null ? 0 : clamp((n.snr + 20) / 30, 0, 1);
-                add(t, add(el('li'), el('span', 'ld-node-short', n.short || '·'), add(el('span', 'ld-li-main'), el('b', null, n.name || n.short || 'unnamed'), el('small', null, (n.last_heard ? ago(n.last_heard) : '') + (n.hops !== null ? ' · ' + n.hops + ' hop' + (n.hops === 1 ? '' : 's') : ''))),
-                    add(el('span', 'ld-signal'), bar(q, q > .6 ? 'ld-bar-ok' : q > .3 ? '' : 'ld-bar-warn'), el('small', null, n.snr !== null ? n.snr + ' dB' : '—'))));
+            m.nodes.slice().sort(function (x, y) { return (y.last_heard || 0) - (x.last_heard || 0); }).slice(0, 12).forEach(function (n) {
+                var q = n.snr === null ? null : n.snr >= 5 ? 'good' : n.snr >= -5 ? 'fair' : 'weak';
+                var path = n.route === 'mqtt' ? T('p_mqtt') : n.hops === 0 ? T('p_direct') : n.hops ? T(n.hops === 1 ? 'p_hop' : 'p_hops', { n: n.hops }) : null;
+                add(t, add(el('li', n.last_heard && nowS - n.last_heard < 3600 ? null : 'is-earlier'), el('span', 'ld-node-short', n.short || '·'),
+                    add(el('span', 'ld-li-main'), el('b', null, n.name || n.short || T('unnamed')), el('small', null, [nodeAgo(n.last_heard), path, n.hw_model].filter(Boolean).join(' · '))),
+                    q ? add(el('span', 'ld-signal'), bar(clamp((n.snr + 20) / 30, 0, 1), q === 'good' ? 'ld-bar-ok' : q === 'weak' ? 'ld-bar-warn' : ''), el('small', null, T(q) + ' · ' + n.snr + ' dB')) : el('span', 'ld-signal', '—')));
             });
-            add(nodes, t);
-        } else add(nodes, empty('Node names not shared publicly', 'The operator can choose to show nodes PirateBox has heard.', 'ld-empty-sm'));
+            add(nodes, t, el('p', 'ld-fine', T('ld_note')));
+        } else if (m.nodes_visible) add(nodes, empty(T('ld_none'), T('ld_none_sub'), 'ld-empty-sm'));
+        else add(nodes, empty(T('ld_private'), T('ld_private_sub'), 'ld-empty-sm'));
         add(s, head, add(el('div', 'ld-mesh-grid ld-mesh-grid3'), act, msgs, nodes), el('p', 'ld-note', 'Receive-only view. PirateBox never transmits from this display. The radio’s own firmware relays other people’s packets and sends its own beacons on its own.'));
         return s;
     };

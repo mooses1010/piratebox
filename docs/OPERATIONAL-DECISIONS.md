@@ -6,6 +6,12 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Public mesh node list (2026-12-15)
+
+- The operator asked for names and non-sensitive details of recently heard nodes to be public on `/mesh/` and Live Display. The existing `show_nodes_public` switch is used; positions, node IDs, radio settings and website transmission stay off (MESH-DESIGN §24).
+- **The shipped default was not changed to on**, and the live policy was not edited from a shell: `data/mesh/policy.json` is www-data owned and only the admin page writes it. The operator ticks "Nodes heard recently" once. A changed code default would have had no effect anyway, because the saved policy says off.
+- Page scripts can now be executed in tests with the already-installed `libduktape`; earlier entries saying no JavaScript engine is available are superseded for logic, not for layout.
+
 ## Mesh Messages flicker: answer read the way it was requested (2026-12-13)
 
 - The visitor Messages tab blinked between the stored message and "No messages yet" every poll. The client read incremental answers as full history because the earlier-history archive made `radios.length` 2. This was a client-only bug: the server feed and stored history were correct and untouched.

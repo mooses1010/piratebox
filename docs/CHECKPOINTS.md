@@ -2305,3 +2305,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Fix:** one request kind drives both; mid-session second radio triggers a full resync; incomplete answers are ignored. MESH-DESIGN §23.
 - **Tests:** full suite **63/63** (mesh web 136; the 4 new structural checks fail on the old script). Replay of the poll logic (Python port) against live production feeds: old 0/1 alternating, fixed stable. No JS engine on the Pi; not browser-executed.
 
+
+## 2026-12-15 - Public mesh node list
+- **Implemented:** Nodes tab and Live Display "Heard by PirateBox" for nodes heard in the last 24 h (MESH-DESIGN §24); private-view chart/empty-card layout bug fixed; hardware names; en/es. Web only: no daemon, policy-default or transmission change.
+- **Operator step:** `/admin/mesh.php` → tick "Nodes heard recently" → Save.
+- **Tests:** full suite **64/64** (new `test_mesh_nodes_js.py` executes the page scripts; mesh web 140).
+- **Not validated:** appearance in a real browser.

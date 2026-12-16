@@ -5155,6 +5155,9 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
 .mesh-node-recent .mesh-dot { background: var(--accent); opacity: 1; }
 .mesh-node-toggle { justify-self: end; padding: .25rem .6rem; font: inherit; font-size: .8rem; background: transparent; color: var(--accent); border: 1px solid var(--border-subtle); border-radius: 1rem; cursor: pointer; }
 .mesh-node-more { padding: .2rem .3rem .8rem 1.3rem; }
+.mesh-app .mesh-node-group { margin: .9rem .3rem .2rem; font-size: .85rem; color: var(--text-muted); }
+.mesh-node-all { align-self: center; margin-top: .8rem; }
+.mesh-metrics.mesh-metrics-in { margin-bottom: 0; }   /* inside .mesh-grid, whose gap already spaces it */
 .mesh-signal { display: inline-flex; align-items: center; gap: .4rem; }
 .mesh-sigbars { display: inline-flex; align-items: flex-end; gap: 2px; height: .9rem; }
 .mesh-sigbars i { width: 4px; background: var(--border-subtle); border-radius: 1px; }
@@ -5250,6 +5253,11 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
     .mesh-map { height: 55vh; }
     .mesh-charts { grid-template-columns: 1fr; }
 }
+/* narrow tablets: power moves to Details so names and signal keep their room */
+@media (min-width: 761px) and (max-width: 1000px) {
+    .mesh-node-row { grid-template-columns: minmax(9rem, 2fr) 1fr 1.5fr .9fr 1.2fr 4.8rem; }
+    .mesh-node-row > :nth-child(6) { display: none; }
+}
 @media (max-width: 760px) {
     .mesh-msg-layout { grid-template-columns: 1fr; }
     .mesh-side-list { flex-direction: row; overflow-x: auto; }
@@ -5258,6 +5266,7 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
     .mesh-node-hd { display: none; }
     .mesh-node-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem .8rem; padding: .7rem .2rem; }
     .mesh-node-name { grid-column: 1 / -1; }
+    .mesh-node-name b { white-space: normal; overflow-wrap: anywhere; }
     .mesh-node-c { display: flex; flex-direction: column; }
     .mesh-k { display: block; font-size: .7rem; color: var(--text-muted); text-transform: uppercase; }
     .mesh-node-toggle { grid-column: 1 / -1; justify-self: start; }

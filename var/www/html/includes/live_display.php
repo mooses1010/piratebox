@@ -638,7 +638,9 @@ if (!function_exists('piratebox_display_str')) {
             // Positions are never shown on the display, whatever the policy.
             $nodes[] = ['name' => piratebox_display_str($n['name'] ?? null, 30), 'short' => piratebox_display_str($n['short'] ?? null, 8),
                         'last_heard' => piratebox_display_int($n['last_heard'] ?? null), 'snr' => piratebox_display_num($n['snr'] ?? null, 1),
-                        'hops' => piratebox_display_int($n['hops'] ?? null)];
+                        'hops' => piratebox_display_int($n['hops'] ?? null),
+                        'route' => in_array($n['route'] ?? null, ['direct', 'relayed', 'mqtt'], true) ? $n['route'] : null,
+                        'hw_model' => piratebox_mesh_hw_label(piratebox_display_str($n['hw_model'] ?? null, 30))];
         }
         $id = is_array($m['identity'] ?? null) ? $m['identity'] : [];
         return array_replace([
@@ -649,6 +651,7 @@ if (!function_exists('piratebox_display_str')) {
             'protocol' => piratebox_display_str($m['protocol'] ?? null, 20),
             'identity' => ['name' => piratebox_display_str($id['name'] ?? null, 40), 'short' => piratebox_display_str($id['short'] ?? null, 8)],
             'capabilities' => $caps, 'channels' => $channels, 'messages' => array_reverse($msgs), 'nodes' => $nodes,
+            'nodes_visible' => ($pol['show_nodes_public'] ?? false) === true,
             'channel_util' => piratebox_display_num($r['channel_util'] ?? null, 1),
             'air_util_tx' => piratebox_display_num($r['air_util_tx'] ?? null, 2),
             'radio_power' => in_array($r['power'] ?? null, ['external', 'battery'], true) ? $r['power'] : null,

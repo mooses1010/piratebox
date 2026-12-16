@@ -378,6 +378,16 @@ $guard = strpos($pollSrc, "throw new Error('incomplete')");
 t('flicker: an incomplete answer is rejected before anything shown is replaced', $guard !== false && $guard < strpos($pollSrc, 'feedOk = true') && $guard < strpos($pollSrc, 'root = j'));
 t('flicker: incremental path appends only newer messages', str_contains($pollSrc, 'return m.seq > maxSeq;') && str_contains($pollSrc, 'messages.push(m)'));
 
+// ------------------------------------------------ 2026-12-15 public node list (MESH-DESIGN §24)
+$pn = ['running' => true, 'installed' => true, 'connection' => ['state' => 'connected'], 'policy' => ['show_nodes_public' => true, 'show_positions' => false, 'web_tx_enabled' => false],
+       'nodes' => [['name' => 'Ridge', 'short' => 'RDG', 'last_heard' => $now - 60, 'snr' => 6.25, 'hops' => 0, 'route' => 'direct', 'hw_model' => 'code 110', 'nkey' => '0123456789ab',
+                    'public_key' => 'SECRETKEY', 'track' => [[1, 45.123456, -122.654321]]]]];
+$pf = piratebox_mesh_feed($pn, 0, $now);
+t('nodes: public fields pass, hardware number becomes a name', $pf['visibility']['nodes'] && $pf['nodes'][0]['name'] === 'Ridge' && $pf['nodes'][0]['hw_model'] === 'Heltec V4' && $pf['nodes'][0]['last_heard'] === $now - 60);
+t('nodes: no position, ID, key or track with positions and IDs private', !preg_match('/position|pos_at|node_id|SECRETKEY|track|45\.12/', json_encode($pf['nodes'])) && !$pf['visibility']['positions']);
+t('nodes: website transmission stays off', $pf['web_tx_enabled'] === false && $pf['tx_channels'] === []);
+t('hardware: unknown number stays a code, names pass through', piratebox_mesh_hw_label('code 9999') === 'code 9999' && piratebox_mesh_hw_label('T-Beam') === 'T-Beam' && piratebox_mesh_hw_label(null) === null);
+
 rmrf($root);
 echo "Mesh web tests: $pass passed, " . count($fail) . " failed.\n";
 foreach ($fail as $f) echo "  - $f\n";

@@ -180,6 +180,24 @@ if (!function_exists('piratebox_t')) {
     }
 }
 
+if (!function_exists('piratebox_i18n_group')) {
+    /**
+     * Every string whose key starts with $prefix, prefix removed, in the
+     * current locale with English for anything missing - for handing a small
+     * set of strings to a page's JavaScript.
+     */
+    function piratebox_i18n_group(string $prefix): array
+    {
+        $out = [];
+        foreach (piratebox_load_i18n_dictionary(PIRATEBOX_I18N_DEFAULT_LOCALE) as $k => $v) {
+            if (str_starts_with((string) $k, $prefix) && is_string($v)) {
+                $out[substr((string) $k, strlen($prefix))] = piratebox_t((string) $k);
+            }
+        }
+        return $out;
+    }
+}
+
 if (!function_exists('piratebox_render_language_switcher')) {
     /**
      * A small, always-visible "EN / ES" switcher - both options shown

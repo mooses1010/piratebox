@@ -352,9 +352,15 @@ html[data-motion="off"] .ld-pt-home-ring, html[data-motion="off"] .ld-pulse, htm
 .ld-chat-meta { display: flex; gap: .8em; align-items: baseline; }
 .ld-chat-meta small { color: var(--text-muted); }
 .ld-chat p { margin: .2em 0 0; overflow-wrap: anywhere; }
-.ld-nodes { list-style: none; margin: 0; padding: 0; display: grid; gap: .7vh; }
-.ld-nodes li { display: grid; grid-template-columns: 3em 1fr 7em; gap: .7em; align-items: center; }
-.ld-node-short { font-family: var(--font-mono); text-align: center; padding: .2em 0; border: 1px solid var(--border-subtle); font-size: .8em; }
+/* A wrapping column: a row that does not fit moves to a second, clipped column,
+   so the panel never shows half a row whatever the screen height. */
+.ld-nodes { list-style: none; margin: 0; padding: 0; display: flex; flex-flow: column wrap; align-content: flex-start; gap: .7vh 2em; flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.ld-nodes li { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 3.2em minmax(0, 1fr) 6.5em; gap: .7em; align-items: center; }
+.ld-nodes li.is-earlier { color: var(--text-muted); }
+.ld-nodes li.is-earlier b { font-weight: 400; }
+.ld-nodes .ld-li-main small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ld-mesh-nodes > .ld-panel-title, .ld-mesh-nodes > .ld-kicker, .ld-mesh-nodes > .ld-fine { flex: none; }
+.ld-node-short { overflow: hidden; white-space: nowrap; font-family: var(--font-mono); text-align: center; padding: .2em 0; border: 1px solid var(--border-subtle); font-size: .8em; }
 .ld-signal { display: grid; gap: .2em; font-size: .75em; color: var(--text-muted); }
 
 /* ------------------------------------------------------- environment */
@@ -1094,7 +1100,7 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 .ld-fs-sched { margin: .35em 0 0; font-size: 1.05em; color: var(--text-muted); letter-spacing: .01em; }
 
 /* Mesh Watch live activity (2026-12-05) */
-.ld-mesh-grid.ld-mesh-grid3 { grid-template-columns: 1.25fr 1fr 1fr; }
+.ld-mesh-grid.ld-mesh-grid3 { grid-template-columns: 1.1fr .95fr 1.25fr; }   /* node rows need the width for name, age, path and hardware */
 .ld-mesh-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8vw; }
 .ld-mesh-counts .ld-stat-big .ld-stat-value { font-size: 2.4em; color: var(--accent); }
 .ld-mesh-hist { display: flex; align-items: flex-end; gap: 2px; height: 9vh; min-height: 48px; margin-top: 1.2vh; padding-bottom: 2px; border-bottom: 1px solid var(--border-subtle); }
