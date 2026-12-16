@@ -554,6 +554,22 @@ function piratebox_mesh_ago(?int $ts, ?int $now = null): string
 // every string bounded, every number typed, messages kept only when the
 // daemon marked them public (fail closed). No private.json, ever.
 
+if (!function_exists('piratebox_mesh_heard_nodes')) {
+    /**
+     * The daemon's public nodes without PirateBox's own radio. The radio reports
+     * its own telemetry over USB, so the daemon lists it as just heard - but it was
+     * never received, and its name is private unless show_identity_public is on.
+     * A received Meshtastic packet always carries at least one of these fields.
+     * MeshCore contacts may legitimately have none, so they are left alone.
+     */
+    function piratebox_mesh_heard_nodes(array $st): array
+    {
+        $nodes = array_filter(is_array($st['nodes'] ?? null) ? $st['nodes'] : [], 'is_array');
+        if (($st['protocol'] ?? null) !== 'meshtastic') return array_values($nodes);
+        return array_values(array_filter($nodes, static fn($n) => isset($n['snr']) || isset($n['rssi']) || isset($n['hops']) || isset($n['route'])));
+    }
+}
+
 if (!function_exists('piratebox_mesh_feed')) {
     /**
      * Several radios (2026-12-10, MESH-DESIGN.md §21): the top level stays the
@@ -629,7 +645,7 @@ if (!function_exists('piratebox_mesh_feed')) {
                          + (is_string($m['mkey'] ?? null) && preg_match('/^[0-9a-f]{12}$/', $m['mkey']) ? ['mkey' => $m['mkey']] : []);
         }
         $nodes = [];
-        foreach (array_slice(is_array($st['nodes'] ?? null) ? $st['nodes'] : [], 0, 100) as $n) {
+        foreach (array_slice(piratebox_mesh_heard_nodes($st), 0, 100) as $n) {
             if (!is_array($n)) continue;
             $o = ['name' => $str($n['name'] ?? null, 40), 'short' => $str($n['short'] ?? null, 8), 'last_heard' => $int($n['last_heard'] ?? null),
                   'snr' => $num($n['snr'] ?? null), 'hops' => $int($n['hops'] ?? null), 'kind' => $str($n['kind'] ?? null, 12),

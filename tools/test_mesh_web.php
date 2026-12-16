@@ -386,6 +386,10 @@ $pf = piratebox_mesh_feed($pn, 0, $now);
 t('nodes: public fields pass, hardware number becomes a name', $pf['visibility']['nodes'] && $pf['nodes'][0]['name'] === 'Ridge' && $pf['nodes'][0]['hw_model'] === 'Heltec V4' && $pf['nodes'][0]['last_heard'] === $now - 60);
 t('nodes: no position, ID, key or track with positions and IDs private', !preg_match('/position|pos_at|node_id|SECRETKEY|track|45\.12/', json_encode($pf['nodes'])) && !$pf['visibility']['positions']);
 t('nodes: website transmission stays off', $pf['web_tx_enabled'] === false && $pf['tx_channels'] === []);
+$own = ['name' => 'PirateBox', 'short' => 'Pbox', 'last_heard' => $now, 'snr' => null, 'rssi' => null, 'hops' => null, 'route' => null, 'hw_model' => 'Heltec V3'];
+$on = piratebox_mesh_feed(['protocol' => 'meshtastic', 'nodes' => [$own, ['name' => 'Far', 'snr' => -19.8, 'rssi' => -119], ['name' => 'Net', 'route' => 'mqtt']]] + $pn, 0, $now)['nodes'];
+t("nodes: PirateBox's own radio is not a heard node (name stays private)", array_column($on, 'name') === ['Far', 'Net']);
+t('nodes: MeshCore contacts without signal data are kept', count(piratebox_mesh_feed(['protocol' => 'meshcore', 'nodes' => [$own]] + $pn, 0, $now)['nodes']) === 1);
 t('hardware: unknown number stays a code, names pass through', piratebox_mesh_hw_label('code 9999') === 'code 9999' && piratebox_mesh_hw_label('T-Beam') === 'T-Beam' && piratebox_mesh_hw_label(null) === null);
 
 rmrf($root);

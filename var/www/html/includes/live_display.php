@@ -634,7 +634,7 @@ if (!function_exists('piratebox_display_str')) {
                        'snr' => piratebox_display_num($x['snr'] ?? null, 1), 'hops' => piratebox_display_int($x['hops'] ?? null)];
         }
         $nodes = [];
-        foreach (array_slice(is_array($m['nodes'] ?? null) ? $m['nodes'] : [], 0, 24) as $n) {
+        foreach (array_slice(piratebox_mesh_heard_nodes($m), 0, 24) as $n) {
             // Positions are never shown on the display, whatever the policy.
             $nodes[] = ['name' => piratebox_display_str($n['name'] ?? null, 30), 'short' => piratebox_display_str($n['short'] ?? null, 8),
                         'last_heard' => piratebox_display_int($n['last_heard'] ?? null), 'snr' => piratebox_display_num($n['snr'] ?? null, 1),

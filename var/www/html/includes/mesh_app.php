@@ -202,7 +202,7 @@ if (!function_exists('piratebox_mesh_preview_status')) {
             ['Sample · 🌲 Trail Crew Ünïcode', '🌲TC', '!11223344', 0.12, 0.20, 'T_ECHO', 'CLIENT', 42, false, -3.5, -104, 2],
             ['Sample · <b>not bold</b> & "quoted"', 'XSS', '!55667788', -0.30, -0.35, 'TBEAM', 'CLIENT', 15, false, -12.75, -118, 3],
             ['Sample · Mobile Van', 'VAN', '!99aabbcc', 0.40, 0.55, 'STATION_G2', 'CLIENT_MUTE', null, true, 1.0, -96, 1],
-            ['Sample · Quiet Node', 'QN', '!ddeeff00', null, null, 'XIAO_NRF52', 'CLIENT', 64, false, null, null, null],
+            ['Sample · Quiet Node', 'QN', '!ddeeff00', null, null, 'XIAO_NRF52', 'CLIENT', 64, false, -19.5, -119, null],
         ];
         $nodes = [];
         foreach ($people as $i => $p) {
