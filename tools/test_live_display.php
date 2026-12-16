@@ -222,12 +222,14 @@ t('only public channels', array_column($p['mesh']['channels'], 'name') === ['Lon
 t('only public-channel messages', count($p['mesh']['messages']) === 1 && $p['mesh']['messages'][0]['text'] === 'hello mesh');
 t('sender name and route passed', $p['mesh']['messages'][0]['from'] === 'RDG' && $p['mesh']['messages'][0]['route'] === 'relayed');
 t('no positions for nodes', !isset($p['mesh']['nodes'][0]['position']) && !isset($p['mesh']['nodes'][0]['lat']));
+t('node visibility flag follows the operator policy', is_bool($p['mesh']['nodes_visible']));
 t('web tx flag passed through as false', $p['mesh']['web_tx_enabled'] === false);
 t('channel utilisation', $p['mesh']['channel_util'] === 7.3 || $p['mesh']['channel_util'] === 7.2);
 
 // ---- mesh disconnected / not installed
 rmrf("$root/mesh");
 $p2 = piratebox_display_build($now);
+t('node names hidden when the policy is absent', $p2['mesh']['nodes_visible'] === false && $p2['mesh']['nodes'] === []);
 t('mesh absent -> not_running state, no messages', $p2['mesh']['state'] === 'not_running' && $p2['mesh']['messages'] === []);
 
 // ---- nothing downloaded: never "no emergencies"

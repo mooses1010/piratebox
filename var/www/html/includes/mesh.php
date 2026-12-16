@@ -18,6 +18,8 @@ declare(strict_types=1);
 //   attempts.json   pass-code attempts (brute-force limiting), hashed addresses
 // Daemon output: /run/piratebox-mesh/{public,private}.json
 
+require_once __DIR__ . '/mesh_hw.php';
+
 const PIRATEBOX_MESH_AP_PREFIX = '10.0.0.';     // visitor Wi-Fi (pb-ap), see EXTERNAL-AP-ARCHITECTURE-DESIGN.md
 const PIRATEBOX_MESH_WINDOW = 600;
 
@@ -631,7 +633,7 @@ if (!function_exists('piratebox_mesh_feed')) {
             if (!is_array($n)) continue;
             $o = ['name' => $str($n['name'] ?? null, 40), 'short' => $str($n['short'] ?? null, 8), 'last_heard' => $int($n['last_heard'] ?? null),
                   'snr' => $num($n['snr'] ?? null), 'hops' => $int($n['hops'] ?? null), 'kind' => $str($n['kind'] ?? null, 12),
-                  'hw_model' => $str($n['hw_model'] ?? null, 30), 'role' => $str($n['role'] ?? null, 20),
+                  'hw_model' => piratebox_mesh_hw_label($str($n['hw_model'] ?? null, 30)), 'role' => $str($n['role'] ?? null, 20),
                   'battery' => $int($n['battery'] ?? null), 'ext_power' => !empty($n['ext_power']),
                   'voltage' => $num($n['voltage'] ?? null, 2), 'rssi' => $int($n['rssi'] ?? null), 'route' => in_array($n['route'] ?? null, ['direct', 'relayed', 'mqtt'], true) ? $n['route'] : null];
             if (isset($n['node_id'])) $o['node_id'] = $str($n['node_id'], 16);

@@ -91,6 +91,8 @@ header('X-Content-Type-Options: nosniff');
             } catch (e) { }
             if (t && t !== 'default' && THEMES.indexOf(t) !== -1) d.setAttribute('data-theme', t);
             window.PIRATEBOX_THEMES = THEMES;
+            window.PIRATEBOX_LD_LANG = <?= json_encode(piratebox_get_locale()) ?>;
+            window.PIRATEBOX_LD_NODES = <?= json_encode(piratebox_i18n_group('mesh.nodes.'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
             window.PIRATEBOX_THEME_LABELS = <?= json_encode(array_combine(PIRATEBOX_THEMES, array_map(static fn($id) => piratebox_t('theme.' . $id), PIRATEBOX_THEMES)), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
         })();
     </script>

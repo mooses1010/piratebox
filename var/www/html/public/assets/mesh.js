@@ -588,120 +588,182 @@
     };
 
     // ---------------------------------------------------------------- nodes
+    // Strings come from the server in the visitor's language (data/i18n, mesh.nodes.*).
+    var TXT = boot.t || {};
+    function say(k, v) {
+        var s = typeof TXT[k] === 'string' ? TXT[k] : k;
+        if (v) Object.keys(v).forEach(function (x) { s = s.split('{' + x + '}').join(String(v[x])); });
+        return s;
+    }
+    function nAgo(t) {
+        if (!t) return say('never');
+        var d = Math.max(0, nowS() - t);
+        if (d < 45) return say('now');
+        if (d < 3600) return say('min', { n: Math.max(1, Math.floor(d / 60)) });
+        if (d < 86400) return say('hour', { n: Math.floor(d / 3600) });
+        return say('day', { n: Math.floor(d / 86400) });
+    }
     function nAge(n) { return n.last_heard ? nowS() - n.last_heard : Infinity; }
     function nClass(n) { var a = nAge(n); return a < 900 ? 'active' : a < 3600 ? 'recent' : a < 86400 ? 'today' : 'stale'; }
-    function nClassText(n) { return { active: 'active now', recent: 'heard this hour', today: 'heard today', stale: 'not heard today' }[nClass(n)]; }
     function signalEl(n) {
         var box = el('span', 'mesh-signal');
         if (!has(n.snr)) return add(box, el('span', 'muted', '–'));
         var q = n.snr >= 5 ? 'good' : (n.snr >= -5 ? 'fair' : 'weak');
         var bars = add(el('span', 'mesh-sigbars mesh-sig-' + q), el('i'), el('i'), el('i'));
         bars.setAttribute('aria-hidden', 'true');
-        return add(box, bars, el('span', null, q + ' · ' + n.snr + ' dB'));
+        return add(box, bars, el('span', null, say(q) + ' · ' + n.snr + ' dB'));
     }
-    function pathText(n) { return n.route === 'mqtt' ? 'via internet' : (n.hops === 0 ? 'direct' : (n.hops ? n.hops + ' hop' + (n.hops === 1 ? '' : 's') : '–')); }
-    function nodeKey(n) { return n.key || n.node_id || n.name || n.short || ''; }
+    function hopText(h) { return say(h === 1 ? 'p_hop' : 'p_hops', { n: h }); }
+    function pathText(n) { return n.route === 'mqtt' ? say('p_mqtt') : (n.hops === 0 ? say('p_direct') : (n.hops ? hopText(n.hops) : (n.route === 'relayed' ? say('p_relayed') : '–'))); }
+    function nodeKey(n) { return n.key || n.node_id || n.nkey || n.name || n.short || ''; }
+    var NODE_PAGE = 25, nodesAll = false, nodesRefresh = null;
     RENDER.nodes = function () {
         var s = clear(slot('nodes')), a = A();
+        s.lang = boot.lang || 'en';
+        nodesRefresh = null;
         if (!feed.visibility.nodes) {
             var grid = put(s, el('div', 'mesh-grid'));
-            var c0 = put(grid, card('Nodes around PirateBox', 'anonymous', 'mesh-span-3'));
-            add(c0, el('p', null, 'The operator keeps the names and details of individual nodes private. These numbers count the different radios PirateBox itself heard over the air, without saying who they are.'));
+            var c0 = put(grid, card(say('priv_title'), say('priv_note'), 'mesh-span-3'));
+            add(c0, el('p', null, say('priv_text')));
             if (a.heard_15m !== undefined) {
-                add(grid, metric('Heard · 15 min', String(a.heard_15m), 'different nodes', a.heard_15m ? 'ok' : null));
-                add(grid, metric('Heard · last hour', String(a.heard_1h), 'different nodes'));
-                add(grid, metric('Heard · 24 h', String(a.heard_24h), 'different nodes'));
-                if (a.history && a.history.length) add(add(grid, card(null, null, 'mesh-span-3')), chart(history(24), { idx: 3, label: 'Different nodes heard per hour' }));
-                if (a.known_nodes !== undefined) add(grid, add(card(null, null, 'mesh-span-3 mesh-note'), el('p', null, 'The radio\'s own stored list holds ' + a.known_nodes + ' nodes - everything it has ever heard, possibly long ago. That is history, not who is active or reachable now.')));
-            } else add(c0, none('Activity counts are private too.'));
+                var mx = put(grid, el('div', 'mesh-metrics mesh-span-3 mesh-metrics-in'));
+                mx.setAttribute('data-count', '3');
+                add(mx, metric(say('m15'), String(a.heard_15m), say('m_sub'), a.heard_15m ? 'ok' : null),
+                    metric(say('m1h'), String(a.heard_1h), say('m_sub')), metric(say('m24'), String(a.heard_24h), say('m_sub')));
+                var stored = a.known_nodes !== undefined ? el('p', 'muted', say('stored', { n: a.known_nodes })) : null;
+                if (a.history && a.history.length) {
+                    // put(), not add(): the chart belongs inside the card (add() returns the
+                    // parent, which left an empty card with the chart squeezed in beside it)
+                    var cols = put(put(grid, card(null, null, 'mesh-span-3')), el('div', 'mesh-charts'));
+                    add(cols, chart(history(24), { idx: 3, label: say('chart') }), stored);
+                } else if (stored) add(put(grid, card(null, null, 'mesh-span-3')), stored);
+            } else add(c0, none(say('priv_counts')));
             return;
         }
-        var c = put(s, card('Nodes heard by PirateBox', feed.nodes.length + ' in the last 24 h'));
+        var c = put(s, card(say('title'), ' '));
+        var count = c.querySelector('.mesh-card-note');
         var tools = put(c, el('div', 'mesh-tools'));
         var q = el('input', 'mesh-search');
-        q.type = 'search'; q.value = nodeQuery; q.setAttribute('aria-label', 'Search nodes');
-        q.placeholder = 'Search name' + (feed.nodes.some(function (n) { return n.node_id; }) ? ' or ID' : '');
-        var chips = el('div', 'mesh-seg');
-        chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Show');
-        [['all', 'All'], ['active', '15 min'], ['recent', '1 hour'], ['direct', 'Direct'], ['pos', 'With position']].forEach(function (o) {
-            if (o[0] === 'pos' && !feed.visibility.positions) return;
-            var b = el('button', nodeFilter === o[0] ? 'is-active' : null, o[1]);
-            b.type = 'button'; b.setAttribute('aria-pressed', nodeFilter === o[0] ? 'true' : 'false');
-            b.addEventListener('click', function () { nodeFilter = o[0]; RENDER.nodes(); });
+        q.type = 'search'; q.value = nodeQuery; q.setAttribute('aria-label', say('search_label'));
+        q.placeholder = say(feed.nodes.some(function (n) { return n.node_id; }) ? 'search_id' : 'search');
+        var chips = el('div', 'mesh-seg'), chipB = [];
+        chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', say('filter_label'));
+        function paintChips() { chipB.forEach(function (x) { x[1].className = nodeFilter === x[0] ? 'is-active' : ''; x[1].setAttribute('aria-pressed', nodeFilter === x[0] ? 'true' : 'false'); }); }
+        if (nodeFilter === 'pos' && !feed.visibility.positions) nodeFilter = 'all';
+        ['all', 'active', 'recent', 'direct', 'pos'].forEach(function (k) {
+            if (k === 'pos' && !feed.visibility.positions) return;
+            var b = el('button', null, say('f_' + k));
+            b.type = 'button';
+            b.addEventListener('click', function () { nodeFilter = k; paintChips(); draw(); });
+            chipB.push([k, b]);
             add(chips, b);
         });
+        paintChips();
         var so = el('select');
-        so.setAttribute('aria-label', 'Sort nodes');
-        [['heard', 'Last heard'], ['name', 'Name'], ['snr', 'Signal'], ['hops', 'Hops']].forEach(function (o) {
-            var op = el('option', null, 'Sort: ' + o[1]); op.value = o[0]; if (o[0] === nodeSort) op.selected = true; add(so, op);
+        so.setAttribute('aria-label', say('sort_label'));
+        ['heard', 'name', 'snr', 'hops'].forEach(function (k) {
+            var op = el('option', null, say('s_' + k)); op.value = k; if (k === nodeSort) op.selected = true; add(so, op);
         });
         add(tools, q, chips, so);
         var listBox = put(c, el('div', 'mesh-nodelist'));
-        add(c, el('p', 'muted sit-small', 'Only radios PirateBox itself heard over the air in the last 24 hours - never the radio\'s full stored list. "Last heard" is PirateBox\'s own clock; a node heard earlier is not necessarily reachable now.'));
+        add(c, el('p', 'muted sit-small', say('note')), a.known_nodes !== undefined ? el('p', 'muted sit-small', say('stored', { n: a.known_nodes })) : null);
+        function nodeEl(n) {
+            var key = nodeKey(n), open = !!openNodes[key], cls = nClass(n);
+            var art = el('article', 'mesh-node mesh-node-' + cls + (open ? ' is-open' : ''));
+            var row = el('div', 'mesh-node-row');
+            var dot = el('span', 'mesh-dot');
+            dot.title = say(cls);
+            var label = el('b', null, n.name || n.short || say('unnamed'));
+            label.title = label.textContent;
+            var nm = add(el('span', 'mesh-node-name'), dot, label, n.short && n.name ? el('span', 'mesh-short', n.short) : null);
+            function cell(k, v) { return add(el('span', 'mesh-node-c'), el('span', 'mesh-k', k), typeof v === 'string' ? el('span', null, v) : v); }
+            add(row, nm, cell(say('c_heard'), nAgo(n.last_heard)), cell(say('c_signal'), signalEl(n)), cell(say('c_path'), pathText(n)),
+                cell(say('c_hw'), n.hw_model || '–'), cell(say('c_power'), n.ext_power ? say('external') : (has(n.battery) ? n.battery + '%' : '–')));
+            var tg = el('button', 'mesh-node-toggle', say(open ? 'less' : 'details'));
+            tg.type = 'button';
+            tg.setAttribute('data-node', key);
+            tg.setAttribute('aria-expanded', open ? 'true' : 'false');
+            tg.setAttribute('aria-label', tg.textContent + ': ' + label.textContent);
+            tg.addEventListener('click', function () { openNodes[key] = !open; draw(); });
+            add(row, tg);
+            add(art, row);
+            if (open) {
+                var p = n.position, panel = put(art, el('div', 'mesh-node-more'));
+                add(panel, dl([
+                    [say('d_status'), say(cls) + (n.last_heard ? ' · ' + full(n.last_heard) : '')],
+                    [say('d_id'), n.node_id || null], [say('d_by'), n.sources ? n.sources.join(', ') : null], [say('d_role'), n.role || null],
+                    [say('d_how'), n.route === 'mqtt' ? say('h_mqtt') : (n.hops === 0 ? say('h_direct') : (n.hops ? say('h_relayed') + ', ' + hopText(n.hops) : null))],
+                    ['SNR / RSSI', [has(n.snr) ? n.snr + ' dB' : '', n.rssi ? n.rssi + ' dBm' : ''].filter(Boolean).join(' / ') || null],
+                    [say('d_battery'), n.ext_power ? say('external_power') : (has(n.battery) ? n.battery + '%' + (n.voltage ? ' · ' + n.voltage + ' V' : '') : null)],
+                    [say('d_pos'), p ? p.lat.toFixed(2) + ', ' + p.lon.toFixed(2) + ' (' + say('pr_' + p.precision) + ')'
+                        + ' · ' + (n.pos_at ? say('pos_heard', { t: nAgo(n.pos_at) }) : say('pos_old')) : (feed.visibility.positions ? say('pos_none') : null)]
+                ]));
+                if (p) {
+                    var b = el('button', 'mesh-btn', say('on_map'));
+                    b.type = 'button';
+                    b.addEventListener('click', function () { location.hash = '#map'; setTimeout(function () { if (mapApi) mapApi.select(key); }, 60); });
+                    add(panel, b);
+                }
+            }
+            return art;
+        }
         function draw() {
+            var total = Math.max(A().heard_24h || 0, feed.nodes.length);
+            // the daemon publishes at most the newest 100
+            count.textContent = feed.nodes.length >= 100 && total > feed.nodes.length ? say('newest', { n: feed.nodes.length, m: total }) : say('in24', { n: feed.nodes.length });
             var ql = nodeQuery.toLowerCase();
             var list = feed.nodes.filter(function (n) {
                 if (ql && ((n.name || '') + ' ' + (n.short || '') + ' ' + (n.node_id || '')).toLowerCase().indexOf(ql) < 0) return false;
                 if (nodeFilter === 'active') return nAge(n) < 900;
                 if (nodeFilter === 'recent') return nAge(n) < 3600;
-                if (nodeFilter === 'direct') return n.hops === 0;
+                if (nodeFilter === 'direct') return n.hops === 0 && n.route !== 'mqtt';
                 if (nodeFilter === 'pos') return !!n.position;
                 return true;
             });
             var num = function (v, d) { return has(v) ? v : d; };
             list.sort(function (x, y) {
-                if (nodeSort === 'name') return (x.name || x.short || '').localeCompare(y.name || y.short || '');
+                if (nodeSort === 'name') return (x.name || x.short || '￿').localeCompare(y.name || y.short || '￿');
                 if (nodeSort === 'snr') return num(y.snr, -99) - num(x.snr, -99);
                 if (nodeSort === 'hops') return num(x.hops, 99) - num(y.hops, 99);
                 return (y.last_heard || 0) - (x.last_heard || 0);
             });
+            var act = document.activeElement, focusKey = act && listBox.contains(act) ? act.getAttribute('data-node') : null;
             clear(listBox);
-            var hd = add(el('div', 'mesh-node-row mesh-node-hd'), el('span', null, 'Node'), el('span', null, 'Last heard'), el('span', null, 'Signal'),
-                el('span', null, 'Path'), el('span', null, 'Hardware'), el('span', null, 'Power'), el('span'));
-            hd.setAttribute('aria-hidden', 'true');
-            add(listBox, hd);
-            list.forEach(function (n) {
-                var key = nodeKey(n), open = !!openNodes[key];
-                var art = el('article', 'mesh-node mesh-node-' + nClass(n) + (open ? ' is-open' : ''));
-                var row = el('div', 'mesh-node-row');
-                var dot = el('span', 'mesh-dot');
-                dot.title = nClassText(n);
-                var nm = add(el('span', 'mesh-node-name'), dot, el('b', null, n.name || n.short || 'Unnamed'), n.short && n.name ? el('span', 'mesh-short', n.short) : null);
-                function cell(k, v) { return add(el('span', 'mesh-node-c'), el('span', 'mesh-k', k), typeof v === 'string' ? el('span', null, v) : v); }
-                add(row, nm, cell('Last heard', ago(n.last_heard)), cell('Signal', signalEl(n)), cell('Path', pathText(n)),
-                    cell('Hardware', n.hw_model || '–'), cell('Power', n.ext_power ? 'external' : (has(n.battery) ? n.battery + '%' : '–')));
-                var tg = el('button', 'mesh-node-toggle', open ? 'Less' : 'Details');
-                tg.type = 'button';
-                tg.setAttribute('aria-expanded', open ? 'true' : 'false');
-                tg.addEventListener('click', function () { openNodes[key] = !open; draw(); });
-                add(row, tg);
-                add(art, row);
-                if (open) {
-                    var p = n.position, panel = put(art, el('div', 'mesh-node-more'));
-                    add(panel, dl([
-                        ['Status', nClassText(n) + (n.last_heard ? ' · ' + full(n.last_heard) : '')],
-                        ['Node ID', n.node_id || null], ['Heard by', n.sources ? n.sources.join(', ') : null], ['Role', n.role || null],
-                        ['How it was heard', n.route === 'mqtt' ? 'via the internet (MQTT), not over the air' : (n.hops === 0 ? 'directly over the air' : (n.hops ? 'relayed over the air, ' + n.hops + ' hop' + (n.hops === 1 ? '' : 's') : null))],
-                        ['SNR / RSSI', [has(n.snr) ? n.snr + ' dB' : '', n.rssi ? n.rssi + ' dBm' : ''].filter(Boolean).join(' / ') || null],
-                        ['Battery', n.ext_power ? 'external power' : (has(n.battery) ? n.battery + '%' + (n.voltage ? ' · ' + n.voltage + ' V' : '') : null)],
-                        ['Position', p ? p.lat.toFixed(2) + ', ' + p.lon.toFixed(2) + ' (' + ({ area: 'rounded to ~10 km', approx: 'rounded to ~1 km', exact: 'as broadcast' }[p.precision] || '') + ')'
-                            + (n.pos_at ? ' · heard ' + ago(n.pos_at) : ' · older record') : (feed.visibility.positions ? 'not reported' : null)]
-                    ]));
-                    if (p) {
-                        var b = el('button', 'mesh-btn', 'Show on map');
-                        b.type = 'button';
-                        b.addEventListener('click', function () { location.hash = '#map'; setTimeout(function () { if (mapApi) mapApi.select(key); }, 60); });
-                        add(panel, b);
-                    }
-                }
-                add(listBox, art);
+            if (list.length) {
+                var hd = add(el('div', 'mesh-node-row mesh-node-hd'), el('span', null, say('c_node')), el('span', null, say('c_heard')), el('span', null, say('c_signal')),
+                    el('span', null, say('c_path')), el('span', null, say('c_hw')), el('span', null, say('c_power')), el('span'));
+                hd.setAttribute('aria-hidden', 'true');
+                add(listBox, hd);
+            }
+            var shown = nodesAll ? list : list.slice(0, NODE_PAGE), group = null;
+            shown.forEach(function (n) {
+                var age = nAge(n), g = age < 3600 ? 'g_hour' : age < 86400 ? 'g_day' : 'g_older';
+                if (nodeSort === 'heard' && g !== group) { group = g; add(listBox, el('h3', 'mesh-node-group', say(g))); }
+                add(listBox, nodeEl(n));
             });
-            if (!list.length) add(listBox, none(feed.nodes.length ? 'No nodes match.' : 'PirateBox has not heard any node over the air in the last 24 hours.'));
+            if (shown.length < list.length) {
+                var m = el('button', 'mesh-btn mesh-node-all', say('show_all', { n: list.length }));
+                m.type = 'button';
+                m.addEventListener('click', function () { nodesAll = true; draw(); });
+                add(listBox, m);
+            }
+            if (!list.length) add(listBox, none(say(feed.nodes.length ? 'no_match' : 'none')));
+            if (focusKey !== null) Array.prototype.some.call(listBox.querySelectorAll('.mesh-node-toggle'), function (x) {
+                if (x.getAttribute('data-node') !== focusKey) return false;
+                x.focus({ preventScroll: true });
+                return true;
+            });
         }
         q.addEventListener('input', function () { nodeQuery = q.value; draw(); });
         so.addEventListener('change', function () { nodeSort = so.value; draw(); });
         draw();
+        nodesRefresh = draw;
     };
+    // New data: on the Nodes tab only the list is redrawn, so the search box,
+    // the sort menu and keyboard focus survive the 10 s update.
+    function refresh() {
+        if (current === 'nodes' && nodesRefresh && feed.visibility.nodes) { renderBar(); nodesRefresh(); } else render(current);
+    }
 
     // ---------------------------------------------------------------- map
     RENDER.map = function () {
@@ -903,7 +965,7 @@
                         renderBar();
                         RENDER.messages();
                         if (atB && nw.length) { scrollChat(true); markSeen(); }
-                    } else if (current !== 'nodes' || !document.activeElement || document.activeElement.className !== 'mesh-search') render(current);
+                    } else refresh();
                     badges();
                     return;
                 }
@@ -920,7 +982,7 @@
                     renderBar();
                     RENDER.messages();
                     if (atBottom && fresh.length) { scrollChat(true); markSeen(); }
-                } else if (current !== 'nodes' || !document.activeElement || document.activeElement.className !== 'mesh-search') render(current);
+                } else refresh();
                 badges();
             }).catch(function () { feedOk = false; renderBar(); })
             .then(function () { busy = false; });

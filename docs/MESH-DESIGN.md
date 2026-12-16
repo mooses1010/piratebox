@@ -702,3 +702,32 @@ The server feed and daemon were correct throughout: 12 consecutive full fetches 
 **Tests:** `tools/test_mesh_web.php` "flicker" checks: the production-shaped empty delta, plus the request/answer coupling. The structural checks fail on the old script.
 
 **Validation limit:** no JavaScript engine is installed on the Pi. Validation was a Python line-for-line port of the poll logic, replayed against live production responses. Old logic: 0/1/0/1 messages per poll. Fixed: 1 every poll, and an injected incomplete answer kept the history. The script was not executed in a browser.
+
+## 24. Public node list (2026-12-15)
+
+**Operator decision:** names, short names and non-sensitive details of recently heard nodes may be public. This uses the existing `show_nodes_public` switch on `/admin/mesh.php` ("Nodes heard recently"). The shipped default stays **off**; only the operator's saved policy turns it on, and unticking it hides the names again (open pages drop them at their next update).
+
+**Shown when on** (nodes PirateBox heard in the last 24 h, newest first, at most 100):
+- name, short name, last-heard time (PirateBox's clock), SNR/RSSI, hops or "direct" / "via internet", hardware model, role;
+- battery level or external power, if the node broadcast it.
+
+**Still separate and off:** node IDs (`show_node_ids_public`), positions (`show_positions`), this radio's name, region and preset, other channel names. Live Display never receives positions, whatever the policy. Never public: direct messages, private channels, keys, position tracks.
+
+**Recently heard is not "reachable":**
+- The list is grouped "Heard in the last hour" / "Earlier in the last 24 hours". "Active now" was reworded to "heard in the last 15 minutes".
+- The radio's stored list appears only as a number, labelled as history.
+- Signal is labelled as the last radio leg PirateBox received.
+
+**Visitor Nodes tab (`mesh.js`):**
+- *Layout bug fixed:* in the private view the hourly chart was added beside its card instead of inside it (`add()` returns the parent), which gave an empty container and a one-third-width chart.
+- 25 nodes first, then "Show all". Nodes without a received name are still separate rows (keyed by the opaque `nkey`).
+- The 10 s update redraws only the list, so the search text, sort menu and keyboard focus survive. No new requests.
+- Narrow tablets drop the Power column (it is in Details); phones use stacked rows with full names.
+
+**Live Display "Heard by PirateBox":** up to 12 nodes, newest first, with short name, name, age, path, hardware and signal; older than an hour is dimmed. Rows that do not fit are left out whole. "Nothing heard" and "not shared" are now different messages (`nodes_visible`).
+
+**Hardware names:** the daemon names five boards and reports others as `code N`. `includes/mesh_hw.php` maps the number using the upstream `HardwareModel` enum. Unknown numbers stay `code N`.
+
+**Languages:** the Nodes tab and the display panel are in English and Spanish (`mesh.nodes.*` in `data/i18n/`). The rest of both pages is still English only.
+
+**Tests:** `tools/test_mesh_nodes_js.py` runs the real `mesh.js` and `display.js` through the Duktape library the OS already ships (`tools/jsdom_lite.py`, no install). It checks content, both languages, the private view, polling and focus. `--live` renders the running site's public feeds. It does not check layout: there is still no browser on the Pi.

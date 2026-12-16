@@ -11,6 +11,7 @@ declare(strict_types=1);
 // works without JavaScript) and the sending/pass forms.
 
 require_once __DIR__ . '/mesh.php';
+require_once __DIR__ . '/i18n.php';
 
 if (!function_exists('piratebox_mesh_app_render')) {
     /**
@@ -39,7 +40,8 @@ if (!function_exists('piratebox_mesh_app_render')) {
         $labels = ['overview' => 'Overview', 'messages' => 'Messages', 'channels' => 'Channels', 'nodes' => 'Nodes',
                    'map' => 'Map', 'telemetry' => 'Telemetry', 'activity' => 'Activity', 'radio' => 'Radio'];
         $conn = piratebox_mesh_conn_label(['connection' => ['state' => $feed['state'], 'detail' => $feed['detail']]]);
-        $boot = ['feed' => $feed, 'home' => $o['home'] ?? null, 'tz' => $o['tz'] ?? 'UTC', 'preview' => $preview];
+        $boot = ['feed' => $feed, 'home' => $o['home'] ?? null, 'tz' => $o['tz'] ?? 'UTC', 'preview' => $preview,
+                 'lang' => piratebox_get_locale(), 't' => piratebox_i18n_group('mesh.nodes.')];
         ?>
     <div class="sit-page mesh-page mesh-app<?= $preview ? ' mesh-preview' : '' ?>" id="mesh-app">
         <?php if ($preview): ?>
