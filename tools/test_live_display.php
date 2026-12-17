@@ -179,6 +179,7 @@ $css = (string) file_get_contents(__DIR__ . '/../var/www/html/public/display/dis
 t('leaving screens become invisible after the fade', str_contains($css, '.ld-screen.ld-leave { visibility: hidden;'));
 t('no STATEWIDE badge implying the whole state', !str_contains($js, "'STATEWIDE'") && str_contains($js, "'ELSEWHERE IN '"));
 t('alerts label their affected area', str_contains($js, "'Affected area: '"));
+t('undated achievements count as earned', !str_contains($js, "got + ' of '") && str_contains($js, 'earned, date not recorded'));
 t('all earned achievements shown, omissions counted', str_contains($js, 'var CAP = 18;') && str_contains($js, 'not shown here'));
 t('FieldSync does not say "safe" twice', str_contains($js, "replace(/\\s*Safe to disconnect\\.?\\s*$/i, '')"));
 t('future timestamps never read as "just now"', str_contains($js, "if (ts - now() > 600) return 'time not certain';"));

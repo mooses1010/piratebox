@@ -59,6 +59,10 @@ WorkingDirectory=/tmp
 # emergency` or `piratebox-silly on` - become visible immediately, no
 # restart of this service needed.
 BindReadOnlyPaths=/tmp/piratebox:/tmp/piratebox
+# 2026-12-16: the one file in there this daemon may write - the Silly Mode
+# switch itself, to put a remembered "on" back after a reboot (SillyPreference
+# in the daemon). Same narrow single-file pattern as piratebox-button.service.
+BindPaths=-/tmp/piratebox/silly:/tmp/piratebox/silly
 
 # Added 2026-09-04 (Progression round): the one narrow, durable write
 # exception to ProtectSystem=strict this daemon has ever needed - a

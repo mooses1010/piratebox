@@ -142,7 +142,7 @@ $discoveredCount = count($data['achievements']);
                 <p>A running record of this specific PirateBox's own history - built from real uptime, real
                     visitors, and real milestones since it was first switched on. Nothing here identifies any
                     visitor: every number is an aggregate about the device itself, never about the people who've
-                    connected to it.<?= $stale ? ' <strong>This snapshot may be a little behind</strong> - it refreshes roughly every 30 seconds.' : '' ?></p>
+                    connected to it.<?= $stale ? ' <strong>This snapshot may be a little behind</strong> - it normally refreshes every few minutes.' : '' ?></p>
             </div>
 
             <!-- Identity card -->

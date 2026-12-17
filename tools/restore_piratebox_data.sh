@@ -19,6 +19,11 @@
 # rationale.
 #
 # Usage: sudo bash tools/restore_piratebox_data.sh <path-to-backup.tar.gz> [--yes]
+#        sudo bash tools/restore_piratebox_data.sh <path-to-backup.tar.gz> --progression
+#   --progression restores ONLY Progression (XP, achievements, history) and
+#   nothing else. A normal restore never touches Progression: rolling the
+#   community data back must not cost the device its history. The replaced
+#   save is kept next to it.
 #   --yes skips the interactive confirmation prompt (for a supervised,
 #   scripted restore only - never pass this without having already
 #   decided to proceed).
@@ -51,6 +56,44 @@ fi
 if ! tar -tzf "$ARCHIVE" 2>/dev/null | grep -qE '^(data|uploads)/'; then
     echo "restore_piratebox_data.sh: $ARCHIVE doesn't look like a backup_piratebox_data.sh archive (expected top-level data/ and uploads/ entries) - refusing." >&2
     exit 1
+fi
+
+if [ "$ASSUME_YES" = "--progression" ]; then
+    DIR="/var/lib/piratebox-oled"
+    STAGING=$(mktemp -d)
+    trap 'rm -rf "$STAGING"' EXIT
+    tar -xzf "$ARCHIVE" -C "$STAGING" progression 2>/dev/null || {
+        echo "This backup holds no Progression data (made before 2026-12-16?)." >&2; exit 1; }
+    # Prefer the main copy, else the one before it; refuse anything invalid.
+    SRC=$(python3 - "$STAGING/progression" <<'PYEOF'
+import json, os, sys
+sys.path.insert(0, "/usr/local/bin")
+import piratebox_progression as p
+for n in ("progression.json", "progression.json.previous"):
+    f = os.path.join(sys.argv[1], n)
+    try:
+        s = json.load(open(f))
+    except (OSError, ValueError):
+        continue
+    if p.valid_state(s):
+        print(f"Backup: {s['device'].get('name')}, level {s['xp']['level']}, {s['xp']['total']} XP", file=sys.stderr)
+        print(f)
+        break
+else:
+    sys.exit("No valid Progression save in this backup - nothing changed.")
+PYEOF
+    )
+    read -r -p "Replace the current Progression with this one? Type YES: " CONFIRM
+    [ "$CONFIRM" = "YES" ] || { echo "Aborted - no changes made."; exit 1; }
+    systemctl stop piratebox-oled
+    if [ -e "$DIR/progression.json" ]; then
+        cp -p "$DIR/progression.json" "$DIR/progression.json.before-restore-$(date +%Y%m%d-%H%M%S)"
+    fi
+    install -o piratebox-gpio -g gpio -m 0640 "$SRC" "$DIR/progression.json.restoring"
+    mv "$DIR/progression.json.restoring" "$DIR/progression.json"
+    systemctl start piratebox-oled
+    echo "Progression restored from $ARCHIVE"
+    exit 0
 fi
 
 echo "This will OVERWRITE the live chat/logbook/bulletin/recovery-message"

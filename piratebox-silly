@@ -36,9 +36,9 @@
 #   piratebox-silly import <file>    - stage a previously-exported file for the
 #                                       daemon to validate and adopt
 #
-# Silly Mode's own toggle state lives in /tmp/piratebox/silly (tmpfs) -
-# resets to the default OFF on every reboot, same rationale as
-# MODE_FILE. The OLED daemon reads this file live, every redraw (~3s) -
+# Silly Mode's own toggle state lives in /tmp/piratebox/silly (tmpfs). The
+# OLED daemon remembers the last choice and restores it after a reboot
+# (since 2026-12-16). It reads this file live, every redraw (~3s) -
 # no service restart or signal needed after toggling.
 #
 # `preview` (Expression Engine v2, 2026-09-04) writes a plain

@@ -733,6 +733,7 @@ class PublicSummaryTests(unittest.TestCase):
 
     def test_never_exposes_the_total_achievement_count(self):
         s = prog._default_state()
+        s["updated_at"] = 1000.0
         summary = prog.build_public_summary(s, now=1000.0)
         dumped = json.dumps(summary)
         # The total number of achievements that exist must never leak,
@@ -797,7 +798,7 @@ class PublicSummaryTests(unittest.TestCase):
         summary = prog.build_public_summary(s, now=1000.0)
         self.assertEqual(
             set(summary["achievements"][0].keys()),
-            {"name", "hidden", "unlocked_at", "description"},
+            {"name", "hidden", "earned", "unlocked_at", "description"},
         )
 
     def test_pre_existing_unlock_without_a_timestamp_shows_none(self):

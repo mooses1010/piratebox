@@ -6,6 +6,14 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Progression reliability pass (2026-12-16)
+
+- Full account: `docs/PROGRESSION-RELIABILITY.md`. Supersedes these parts of the 2026-09-04 entries below: "only if something actually changed" saving, "corrupt file degrades to a fresh state", and "Silly Mode defaults OFF every boot".
+- **Unsaved progress was rescued, not estimated.** The old daemon's state is copied read-only from its memory. Progress lost in earlier restarts was not reconstructed: the evidence supports uptime only, not XP.
+- **A damaged save stops Progression instead of starting a new identity.** Silently becoming a level 1 stranger is the worse failure.
+- **Still one process.** Progression runs without the OLED inside the same daemon; a second service would have meant a second writer.
+- Not changed: XP amounts, achievements, levels, quips. SSH still pays 5 XP per connected hour, and a hardware warning still halves uptime XP.
+
 ## Public mesh node list (2026-12-15)
 
 - The operator asked for names and non-sensitive details of recently heard nodes to be public on `/mesh/` and Live Display. The existing `show_nodes_public` switch is used; positions, node IDs, radio settings and website transmission stay off (MESH-DESIGN §24).

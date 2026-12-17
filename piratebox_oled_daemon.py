@@ -142,9 +142,9 @@
 #     NOT go through set_piratebox_mode.sh's root-only path). State
 #     lives in one plain-text file, /tmp/piratebox/silly, containing
 #     "on" or anything else (missing/garbage/"off" -> off, same
-#     fail-safe-default discipline as MODE_FILE) - tmpfs, so it resets
-#     to the default OFF on every reboot, matching the instruction that
-#     there's no compelling reason to persist it.
+#     fail-safe-default discipline as MODE_FILE). The file is tmpfs, but
+#     since 2026-12-16 the last choice, from the CLI or the button, is
+#     remembered and put back after a reboot - see SillyPreference.
 #
 #   - REAL, PREVIOUSLY-LATENT BUG FIXED as a prerequisite: this service
 #     has always run with PrivateTmp=yes (originally added so Pillow's
@@ -365,6 +365,7 @@
 #   - None of this adds a new data source, a new file write, or a new
 #     dependency - same Pillow primitives, same read-only inputs.
 
+import atexit
 import json
 import logging
 import math
@@ -373,6 +374,7 @@ import random
 import re
 import signal
 import sys
+import threading
 import time
 
 from luma.core.interface.serial import i2c
@@ -440,6 +442,7 @@ SILLY_FILE = "/tmp/piratebox/silly"   # see "SILLY MODE" header note - same
                                        # reliably bind-mounted into this
                                        # service's private /tmp (see
                                        # piratebox-oled.service)
+SILLY_PREFERENCE_FILE = "/var/lib/piratebox-oled/silly-mode.json"  # see SillyPreference
 STATUS_CHECK_REQUEST_FILE = "/tmp/piratebox/status-check-request"  # short-
                                        # press signal from piratebox_button_
                                        # daemon.py - see read_status_check_
@@ -706,11 +709,19 @@ def read_emergency_runtime_seconds() -> float:
     return total
 
 
+def read_boot_id():
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
 def read_silly_enabled() -> bool:
     """Mirrors read_mode()'s exact fail-safe shape: missing file,
     unreadable file, or any content other than the literal string 'on'
-    resolves to False (off) - the only safe default, matching the
-    instruction that Silly Mode starts OFF after every boot. Written by
+    resolves to False (off) - the only safe default, and what a
+    boot starts from until SillyPreference has run. Written by
     the unprivileged `piratebox-silly` CLI, not by set_piratebox_mode.sh -
     this is a cosmetic toggle, not trusted operational state."""
     try:
@@ -718,6 +729,73 @@ def read_silly_enabled() -> bool:
             return f.read().strip().lower() == "on"
     except OSError:
         return False
+
+
+class SillyPreference:
+    """Remembers the Silly Mode choice across reboots (2026-12-16).
+
+    SILLY_FILE stays the one live switch, written by `piratebox-silly` and by
+    the button's double tap. This only copies it to disk when it changes, and
+    on the first start after a boot writes a remembered "on" back into it.
+    Within one boot the live file always wins, so restarting this daemon can
+    never undo a choice."""
+
+    def __init__(self, boot_id):
+        path = SILLY_PREFERENCE_FILE
+        self.boot_id, self.path = boot_id, path
+        self.saved = None            # what the file on disk says: True/False/None
+        self.unrestored = False      # could not write the switch: keep the memory
+        self.recorded_this_boot = False
+        try:
+            with open(path) as f:
+                d = json.load(f)
+            if isinstance(d, dict) and isinstance(d.get("enabled"), bool):
+                self.saved = d["enabled"]
+                if self.saved and d.get("boot_id") != boot_id and self._live() is not True:
+                    self._restore()
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as exc:
+            log.warning("Silly Mode preference unreadable (%s) - using the live switch.", exc)
+
+    @staticmethod
+    def _live():
+        """True/False, or None while the file is missing or mid-write."""
+        try:
+            with open(SILLY_FILE) as f:
+                return {"on": True, "off": False}.get(f.read().strip().lower())
+        except OSError:
+            return None
+
+    def _restore(self):
+        try:
+            with open(SILLY_FILE, "r+") as f:
+                f.write("on\n")
+                f.truncate()
+            log.info("Silly Mode: restored to ON, as it was before the reboot.")
+        except OSError as exc:
+            self.unrestored = True
+            log.warning("Could not restore Silly Mode (%s) - preference kept for next time.", exc)
+
+    def observe(self):
+        live = self._live()
+        if live is None or (self.unrestored and not live):
+            return
+        self.unrestored = False
+        if live == self.saved and self.recorded_this_boot:
+            return
+        tmp = f"{self.path}.tmp-{os.getpid()}"
+        try:
+            with open(tmp, "w") as f:
+                json.dump({"enabled": live, "boot_id": self.boot_id}, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp, 0o640)
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            if self.saved != live:
+                log.warning("Could not remember Silly Mode (%s).", exc)
+        self.saved, self.recorded_this_boot = live, True
 
 
 def read_ssh_established() -> bool:
@@ -1606,6 +1684,39 @@ def advance_silly_cadence(phase: str, seconds_remaining: float, refresh_seconds:
     return phase, seconds_remaining
 
 
+# While asleep (2026-12-16) the face still turns over a useful page now and
+# then: clock, battery, status, one every ~80 s, about a tenth of the time.
+SLEEP_CYCLE = (("sleep", 72.0), ("time", 8.0), ("sleep", 72.0), ("battery", 8.0), ("sleep", 72.0), ("status", 8.0))
+
+
+def advance_sleep_cadence(index: int, seconds_remaining: float, refresh_seconds: float):
+    """Pure step through SLEEP_CYCLE, same contract as advance_silly_cadence()."""
+    seconds_remaining -= refresh_seconds
+    if seconds_remaining <= 0:
+        index = (index + 1) % len(SLEEP_CYCLE)
+        seconds_remaining = SLEEP_CYCLE[index][1]
+    return index, seconds_remaining
+
+
+REUNION_IDLE_SECONDS = 48 * 3600.0
+
+
+def choose_silly_event(previous_clients, current_clients, woke: bool, idle_ended: float):
+    """Which one-shot reaction this tick deserves, or None. Waking wins over
+    a same-tick arrival, except that a visitor after two silent days is
+    greeted as a visitor (that arrival always also wakes the face, so the
+    greeting could otherwise never happen)."""
+    event = None
+    if current_clients is not None and previous_clients is not None:
+        if current_clients > previous_clients:
+            event = "excited" if previous_clients == 0 else "surprised"
+        elif current_clients == 0 and previous_clients > 0:
+            event = "confused"
+    if woke and not (event == "excited" and idle_ended >= REUNION_IDLE_SECONDS):
+        return "waking"
+    return event
+
+
 _OFFLINE_GLANCE_ORDER = ("rotation", "glance")
 _OFFLINE_GLANCE_DURATIONS = {
     "rotation": OFFLINE_GLANCE_ROTATION_SECONDS,
@@ -1963,12 +2074,11 @@ def init_device():
 
 
 def main() -> int:
-    stop = False
+    stopping = threading.Event()     # wait() on it returns at once on a signal
 
     def handle_term(signum, frame):
-        nonlocal stop
         log.info("Stopping (signal %d).", signum)
-        stop = True
+        stopping.set()
 
     signal.signal(signal.SIGTERM, handle_term)
     signal.signal(signal.SIGINT, handle_term)
@@ -1977,7 +2087,7 @@ def main() -> int:
     log.info(
         "Started. I2C bus %d address 0x%02X, %.0fs refresh, %.0fs/page "
         "(auto-rotating - no cycle button wired yet), %d-page cycle. "
-        "Silly Mode: user-toggled via %s, off by default, always "
+        "Silly Mode: user-toggled via %s, remembered across reboots, always "
         "suppressed in Emergency Mode or any fault (missing/stale "
         "status, any Core service down) - see compute_display_tier(). "
         "Cadence: ~%.0fs personality / ~%.0fs glance / ~%.0fs status "
@@ -2016,7 +2126,7 @@ def main() -> int:
     # "is the device idle" is a fact about the device, not about
     # whether its cosmetic display happens to be switched on.
     silly_last_clients = None    # previous tick's wifi_clients, for event detection
-    silly_zero_since = None      # wall-clock time.time() clients last became 0
+    silly_zero_since = None      # time.monotonic() clients last became 0
     silly_sleeping = False
     silly_hold_render = None     # a held one-shot render-spec (excited/surprised/
                                    # confused/waking), shown for a few ticks
@@ -2106,16 +2216,28 @@ def main() -> int:
     progression = None
     progression_state = None
     progression_rng = random.Random()
-    progression_last_save = 0.0
-    progression_dirty = False
+    progression_saver = None
+    progression_lock = None   # held open for the life of the process
+    progression_lost = False  # saves exist but none is usable - see below
     progression_request_markers = {}   # reset/import request de-dup - see check_*_request()
     pending_reveals = []   # queue of ("level_up", {...}) / ("achievement", {...})
     try:
         import piratebox_progression as progression
-        progression_state = progression.load_state(log=log)
-        progression.ensure_identity(progression_state, progression_rng)
-        progression.observe_boot(progression_state)
-        progression_dirty = True
+        progression_lock = progression.lock_for_writing()
+        if progression_lock is None:
+            raise RuntimeError("another process is already keeping Progression")
+        progression_state, source = progression.load_with_source(log=log)
+        progression_saver = progression.Saver(progression_state, log=log)
+        if source == "lost":
+            # Never start a new life over a damaged one: nothing is earned or
+            # written until the operator restores a backup or asks for a reset.
+            progression_lost = True
+            log.error("Progression saves are damaged and were left untouched. Restore one with "
+                      "tools/restore_piratebox_data.sh --progression, or `piratebox-silly import`.")
+        else:
+            progression.ensure_identity(progression_state, progression_rng)
+            progression.observe_boot(progression_state, read_boot_id(),
+                                     time.time() - read_uptime_seconds())
         log.info(
             "Progression loaded: %s, level %d, %d achievement(s).",
             progression_state["device"]["name"], progression_state["xp"]["level"],
@@ -2190,14 +2312,32 @@ def main() -> int:
             log.warning("ESP32 client module unavailable (%s) - esp32/ds18b20 signals stay unregistered.", exc)
 
     sensors_last_publish = 0.0
+    silly_preference = SillyPreference(read_boot_id())
+    sleep_index, sleep_seconds_remaining = 0, SLEEP_CYCLE[0][1]
+    sleep_page = None      # (kind, extra) chosen on entry to a page slot
+    next_oled_attempt = 0.0
+    last_tick_mono = time.monotonic()
 
-    while not stop:
-        if device is None:
+    def finish():
+        silly_preference.observe()
+        if progression is not None and not progression_lost:
+            saved = progression.save_state(progression_state, log=log)
+            log.info("Progression %s on stop: %s XP.", "saved" if saved else "NOT SAVED",
+                     progression_state["xp"]["total"])
+
+    atexit.register(finish)       # an orderly stop or an unhandled error alike
+
+    while not stopping.is_set():
+        # Measured, not assumed: a tick is REFRESH_SECONDS plus drawing time.
+        mono = time.monotonic()
+        tick_dt, last_tick_mono = mono - last_tick_mono, mono
+        if device is None and mono >= next_oled_attempt:
+            next_oled_attempt = mono + RETRY_SECONDS
             device = init_device()
-            if device is None:
-                time.sleep(RETRY_SECONDS)
-                continue
-            log.info("OLED initialized successfully.")
+            # With no display everything below still runs up to the point of
+            # choosing a page: Progression, sensor export, preference.
+            if device is not None:
+                log.info("OLED initialized successfully.")
             last_image = None  # nothing to transition from after a reconnect
             # A freshly (re)connected physical display starts at its own
             # hardware power-on contrast (SSD1306 default, not
@@ -2288,14 +2428,16 @@ def main() -> int:
         else:
             target_contrast = compute_target_contrast(read_current_ambient_lux(bh1750_module))
         new_contrast = slew_contrast(oled_contrast, target_contrast)
-        if new_contrast != oled_contrast:
+        if new_contrast != oled_contrast and device is not None:
             try:
                 device.contrast(new_contrast)
             except Exception:  # noqa: BLE001 - a brightness-control failure must
                 pass            # never break the display itself
             oled_contrast = new_contrast
 
+        silly_preference.observe()
         silly_enabled = read_silly_enabled()
+        p_hardware = {}
         fs_view, fs_takeover, fs_ctx = None, False, {}
         if piratebox_fieldsync_oled is not None:
             try:
@@ -2341,11 +2483,15 @@ def main() -> int:
         # Silly Mode is on), because Progression needs "how long has it
         # been idle" and "did it just wake up" regardless of whether the
         # cosmetic display is currently switched on.
+        # Monotonic, so a clock correction is never mistaken for a long watch.
+        idle_ended = 0.0         # how long the quiet lasted, on the tick it ends
         if current_clients is not None and current_clients > 0:
+            if silly_zero_since is not None:
+                idle_ended = mono - silly_zero_since
             silly_zero_since = None
         elif silly_zero_since is None:
-            silly_zero_since = now
-        idle_seconds = (now - silly_zero_since) if silly_zero_since is not None else 0.0
+            silly_zero_since = mono
+        idle_seconds = (mono - silly_zero_since) if silly_zero_since is not None else 0.0
 
         was_sleeping = silly_sleeping
         if idle_seconds >= SILLY_SLEEP_AFTER_SECONDS and not ssh_active:
@@ -2365,24 +2511,27 @@ def main() -> int:
         # affect the display below it.
         if progression is not None:
             try:
-                if progression.check_reset_request(progression_state, progression_request_markers, log=log):
+                if (progression.check_reset_request(progression_state, progression_request_markers, log=log)
+                        or progression.check_import_request(progression_state, progression_request_markers, log=log)):
                     pending_reveals.clear()
-                elif progression.check_import_request(progression_state, progression_request_markers, log=log):
-                    pending_reveals.clear()
+                    progression_lost = False
+                    progression.ensure_identity(progression_state, progression_rng)
                 external_radio = (
                     isinstance(status, dict)
                     and status.get("visitor_ap", {}).get("provider") == "external"
                 )
+                p_hardware = progression.read_hardware_signals()
                 p_ctx = {
-                    "now": now, "dt": REFRESH_SECONDS, "tier": tier,
+                    "now": now, "dt": tick_dt, "tier": tier,
                     "current_clients": current_clients, "ssh_active": ssh_active,
                     "idle_seconds": idle_seconds, "emergency_exercised": emergency_exercised,
                     "silly_enabled": silly_enabled, "external_radio": external_radio,
                     "wake_count_today": wake_count_today,
-                    "hardware": progression.read_hardware_signals(),
+                    "hardware": p_hardware,
                     "fieldsync": fs_ctx,
                 }
-                p_result = progression.observe_tick(progression_state, p_ctx)
+                p_result = (progression.observe_tick(progression_state, p_ctx) if not progression_lost
+                            else {"leveled_up": False, "new_achievements": []})
                 if p_result["leveled_up"]:
                     pending_reveals.append((
                         "level_up",
@@ -2392,13 +2541,8 @@ def main() -> int:
                     spec = progression.ACHIEVEMENTS.get(aid)
                     if spec is not None:
                         pending_reveals.append(("achievement", {"name": spec["name"]}))
-                if p_result["leveled_up"] or p_result["new_achievements"]:
-                    progression_dirty = True
-                progression_last_save, saved = progression.maybe_save_and_report(
-                    progression_state, progression_dirty, progression_last_save, now, log=log,
-                )
-                if saved:
-                    progression_dirty = False
+                if not progression_lost:
+                    progression_saver.tick(mono)
             except Exception as exc:  # noqa: BLE001 - Progression must never break the display
                 log.warning("Progression tick failed (%s) - continuing without it this tick.", exc)
 
@@ -2411,6 +2555,10 @@ def main() -> int:
             sensors_last_publish = publish_sensors_export(bh1750_module, sensors_last_publish, now)
         except Exception as exc:  # noqa: BLE001 - optional export, never fatal
             log.warning("Sensor export publish failed (%s) - continuing without it.", exc)
+
+        if device is None:
+            stopping.wait(REFRESH_SECONDS)
+            continue
 
         if mode_transition is not None:
             # A real mode flip always wins outright - never gated,
@@ -2569,16 +2717,11 @@ def main() -> int:
         else:
             # tier is "ok" or "warning," Silly Mode is on, and no
             # override is active.
-            event = None
-            if current_clients is not None and silly_last_clients is not None:
-                if current_clients > silly_last_clients:
-                    event = "excited" if silly_last_clients == 0 else "surprised"
-                elif current_clients == 0 and silly_last_clients > 0:
-                    event = "confused"
+            event = choose_silly_event(silly_last_clients, current_clients, woke_this_tick, idle_ended)
             if current_clients is not None:
                 silly_last_clients = current_clients
-            if woke_this_tick:
-                event = "waking"  # the bigger transition wins over a same-tick client event
+            if not silly_sleeping:
+                sleep_index, sleep_seconds_remaining, sleep_page = 0, SLEEP_CYCLE[0][1], None
 
             had_hold_before = silly_hold_remaining > 0
             in_special_state = (event is not None) or silly_sleeping or had_hold_before
@@ -2602,7 +2745,7 @@ def main() -> int:
                 if progression is not None and family is not None:
                     try:
                         variant = progression.roll_event(family, progression_state, {
-                            "now": now, "idle_seconds": idle_seconds, "ssh_active": ssh_active,
+                            "now": now, "idle_seconds": idle_ended or idle_seconds, "ssh_active": ssh_active,
                             "current_clients": current_clients,
                         }, progression_rng)
                         if variant is not None:
@@ -2632,8 +2775,41 @@ def main() -> int:
             if pending_reveals and not in_special_state:
                 kind, payload = pending_reveals.pop(0)
                 page, extra = kind, payload
-            elif silly_sleeping and event is None:
+            elif silly_sleeping and event is None and not had_hold_before:
                 page, extra = "silly", {"render": {"expression": "sleeping"}, "tier": tier}
+                slot_before = sleep_index
+                sleep_index, sleep_seconds_remaining = advance_sleep_cadence(
+                    sleep_index, sleep_seconds_remaining, REFRESH_SECONDS)
+                slot = SLEEP_CYCLE[sleep_index][0]
+                if slot == "sleep":
+                    sleep_page = None
+                    variant = None
+                    if progression is not None:
+                        try:
+                            variant = progression.roll_event("ambient", progression_state, {
+                                "now": now, "dt": tick_dt, "idle_seconds": idle_seconds, "asleep": True,
+                                "ssh_active": ssh_active, "current_clients": current_clients,
+                                "hardware": p_hardware,
+                            }, progression_rng)
+                        except Exception:  # noqa: BLE001
+                            variant = None
+                    if variant is not None:
+                        silly_hold_render = dict(variant["render"])
+                        silly_hold_remaining = SILLY_ONE_SHOT_HOLD_TICKS - 1
+                        page, extra = "silly", {"render": silly_hold_render, "tier": tier}
+                elif slot_before != sleep_index:
+                    if slot == "status":
+                        sleep_page = ("status", None)
+                    else:
+                        glance_metrics, prev_cpu_jiffies = build_glance_metrics(
+                            status, stale, prev_cpu_jiffies, pulse_now, bh1750_module, esp32_client_module)
+                        sleep_page = ("glance", {
+                            "page_id": slot, "metrics": glance_metrics,
+                            "label_fonts": glance_label_fonts, "font_cpu_label": font_glance_cpu_label,
+                            "font_medium": font_glance_medium, "font_big": font_glance_big,
+                        }) if GLANCE_PAGES[slot]["eligible"](glance_metrics) else None
+                if sleep_page is not None:    # nothing trustworthy to show -> stay asleep
+                    page, extra = sleep_page
             elif silly_hold_remaining > 0:
                 render = silly_hold_render
                 silly_hold_remaining -= 1
@@ -2718,8 +2894,8 @@ def main() -> int:
                     # no-op (see EVENT_FAMILIES["ambient"]'s own header note).
                     try:
                         variant = progression.roll_event("ambient", progression_state, {
-                            "now": now, "idle_seconds": idle_seconds, "ssh_active": ssh_active,
-                            "current_clients": current_clients,
+                            "now": now, "dt": tick_dt, "idle_seconds": idle_seconds, "ssh_active": ssh_active,
+                            "current_clients": current_clients, "hardware": p_hardware,
                         }, progression_rng)
                         if variant is not None:
                             render = dict(variant["render"])
@@ -2762,10 +2938,9 @@ def main() -> int:
             log.warning("Lost contact with OLED (%s) - will retry.", exc)
             device = None
             last_image = None
-            time.sleep(RETRY_SECONDS)
-            continue
+            next_oled_attempt = time.monotonic() + RETRY_SECONDS
 
-        time.sleep(REFRESH_SECONDS)
+        stopping.wait(REFRESH_SECONDS)
         seconds_on_current_page += REFRESH_SECONDS
         if seconds_on_current_page >= PAGE_SECONDS:
             page_index = (page_index + 1) % len(fs_rotation)
