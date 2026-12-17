@@ -107,7 +107,12 @@ $moodFaces = [
     'serious' => '<path d="M9 9l6 2M27 9l-6 2" /><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="24" cy="12" r="1.2" fill="currentColor" stroke="none"/><path d="M12 20h12" />',
 ];
 
-$logIcons = ['achievement' => '&#127942;', 'level_up' => '&#11088;', 'title_change' => '&#127988;', 'rare_event' => '&#10024;'];
+$logIcons = ['achievement' => '&#127942;', 'level_up' => '&#11088;', 'title_change' => '&#127988;', 'rare_event' => '&#10024;',
+             'voyage' => '&#9973;', 'order' => '&#128220;', 'anniversary' => '&#127874;', 'recovery' => '&#9875;'];
+$ship = $data['ship'];
+$slotNames = ['watch' => 'This watch', 'passage' => 'This passage', 'charter' => 'Long charter', 'sealed' => 'Sealed'];
+$recordNames = ['voyage' => ['Longest Voyage', true], 'run' => ['Longest Unbroken Run', true],
+                'offline' => ['Longest Without the Internet', true], 'stations' => ['Most Mesh Stations in a Day', false]];
 
 $stats = $data['stats'];
 $discoveredCount = count($data['achievements']);
@@ -182,6 +187,74 @@ $discoveredCount = count($data['achievements']);
                     and never influenced by any single visitor.</p>
             <?php endif; ?>
 
+            <!-- Standing orders -->
+            <?php if ($ship['orders']): ?>
+                <h2>Standing Orders</h2>
+                <div class="stat-grid achievement-grid">
+                    <?php foreach ($ship['orders'] as $o): ?>
+                        <div class="achievement-card">
+                            <span class="achievement-tag muted"><?= htmlspecialchars($slotNames[$o['slot']] ?? 'Order') ?></span>
+                            <span class="achievement-name"><?= htmlspecialchars($o['name']) ?></span>
+                            <p class="achievement-description"><?= htmlspecialchars($o['text']) ?></p>
+                            <?php if ($o['done'] !== null && $o['target'] > 0): ?>
+                                <?php $pct = (int) min(100, floor(100 * $o['done'] / $o['target'])); ?>
+                                <div class="xp-bar" role="progressbar" aria-valuenow="<?= $pct ?>" aria-valuemin="0" aria-valuemax="100" aria-label="<?= htmlspecialchars($o['name']) ?>">
+                                    <div class="xp-bar-fill" style="width: <?= $pct ?>%"></div>
+                                </div>
+                                <span class="achievement-date muted"><?= number_format($o['done']) ?> / <?= number_format($o['target']) ?><?= htmlspecialchars($o['unit']) ?></span>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <p class="muted stat-note">Orders carry themselves out in the course of ordinary use. None can be failed, and nothing
+                    is lost by ignoring them, switching off or staying in port.<?= $ship['orders_done'] ? ' Carried out so far: ' . number_format($ship['orders_done']) . '.' : '' ?></p>
+            <?php endif; ?>
+
+            <!-- Voyages -->
+            <h2>Voyages</h2>
+            <?php if ($ship['voyage']): ?>
+                <p class="stat-note"><strong>Voyage <?= $ship['voyage']['n'] ?> <?= $ship['voyage']['in_port'] ? 'is stopped in port' : 'is under way' ?>:</strong>
+                    <?= htmlspecialchars(piratebox_fmt_duration((int) $ship['voyage']['sea'])) ?> at sea so far.</p>
+            <?php endif; ?>
+            <?php if (!$ship['voyages']): ?>
+                <?php if (!$ship['voyage']): ?><p class="muted stat-note">In port. A voyage begins once this PirateBox has been running on its own battery, away from any cable, for half an hour.</p><?php endif; ?>
+            <?php else: ?>
+                <ol class="log-timeline">
+                    <?php foreach ($ship['voyages'] as $v): ?>
+                        <?php
+                        $bits = [$v['ending']];
+                        if ($v['pct']) $bits[] = 'battery ' . round($v['pct'][0]) . '% to ' . round($v['pct'][1]) . '%';
+                        if ($v['wh'] > 0) $bits[] = $v['wh'] . ' Wh used';
+                        if ($v['visitors'] > 0) $bits[] = 'visitors welcomed: ' . $v['visitors'];
+                        if ($v['packets'] > 0) $bits[] = number_format($v['packets']) . ' mesh packets heard';
+                        if ($v['stations'] > 0) $bits[] = 'up to ' . $v['stations'] . ' stations in an hour';
+                        if ($v['resupplied'] > 0) $bits[] = 'fresh news taken on';
+                        if ($v['marks']) $bits[] = 'earned ' . implode(', ', $v['marks']);
+                        ?>
+                        <li class="log-entry log-entry-voyage">
+                            <span class="log-icon" aria-hidden="true">&#9973;</span>
+                            <span class="log-label"><strong>Voyage <?= (int) $v['n'] ?>: <?= htmlspecialchars(piratebox_fmt_duration((int) $v['sea'])) ?> at sea</strong><br>
+                                <span class="muted"><?= htmlspecialchars(implode(' · ', $bits)) ?></span></span>
+                            <span class="log-date muted"><?= htmlspecialchars($v['day']) ?></span>
+                        </li>
+                    <?php endforeach; ?>
+                </ol>
+            <?php endif; ?>
+
+            <!-- Personal records -->
+            <?php if (array_intersect_key($recordNames, $ship['records'])): ?>
+                <h2>Personal Records</h2>
+                <div class="stat-grid">
+                    <?php foreach ($recordNames as $key => [$label, $isTime]): ?>
+                        <?php if (!isset($ship['records'][$key])) continue; ?>
+                        <div class="stat-card">
+                            <span class="stat-label"><?= $label ?></span>
+                            <span class="stat-value"><?= htmlspecialchars($isTime ? piratebox_fmt_duration((int) $ship['records'][$key]['v']) : number_format($ship['records'][$key]['v'])) ?></span>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+
             <!-- Lifetime stats -->
             <h2>Lifetime Log</h2>
             <div class="stat-grid">
@@ -190,8 +263,12 @@ $discoveredCount = count($data['achievements']);
                     <span class="stat-value"><?= htmlspecialchars(piratebox_fmt_duration($stats['lifetime_uptime_seconds'] ?? null)) ?></span>
                 </div>
                 <div class="stat-card">
-                    <span class="stat-label">Voyages Begun</span>
+                    <span class="stat-label">Times Powered Up</span>
                     <span class="stat-value"><?= (int) ($stats['boots_observed'] ?? 0) ?></span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-label">Voyages Completed</span>
+                    <span class="stat-value"><?= $ship['voyage_count'] ?></span>
                 </div>
                 <div class="stat-card">
                     <span class="stat-label">Visitors Welcomed</span>

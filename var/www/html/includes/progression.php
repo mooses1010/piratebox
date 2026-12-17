@@ -48,6 +48,53 @@ if (!function_exists('piratebox_progression_is_stale')) {
     }
 }
 
+if (!function_exists('piratebox_parse_ship')) {
+    /**
+     * Voyages, standing orders and records (piratebox_rpg.py's public()).
+     * Pure allow-list; an older export without them gives empty lists.
+     *
+     * @param mixed $s
+     */
+    function piratebox_parse_ship($s): array
+    {
+        $s = is_array($s) ? $s : [];
+        $num = static fn($v) => is_int($v) || (is_float($v) && is_finite($v)) ? $v : null;
+        $str = static fn($v, int $max) => is_string($v) ? mb_substr($v, 0, $max) : '';
+        $list = static fn($v) => is_array($v) ? array_filter($v, 'is_array') : [];
+        $voyages = [];
+        foreach (array_slice($list($s['voyages'] ?? null), 0, 12) as $v) {
+            $row = ['day' => $str($v['day'] ?? null, 10), 'ending' => $str($v['ending'] ?? null, 80), 'marks' => []];
+            foreach (['n', 'sea', 'wh', 'crew', 'visitors', 'packets', 'stations', 'resupplied'] as $k) {
+                $row[$k] = $num($v[$k] ?? null) ?? 0;
+            }
+            $pct = is_array($v['pct'] ?? null) ? array_map($num, array_values($v['pct'])) : [];
+            $row['pct'] = count($pct) === 2 && !in_array(null, $pct, true) ? $pct : null;
+            foreach (is_array($v['marks'] ?? null) ? $v['marks'] : [] as $m) {
+                if (is_string($m)) $row['marks'][] = $str($m, 40);
+            }
+            $voyages[] = $row;
+        }
+        $orders = [];
+        foreach (array_slice($list($s['orders'] ?? null), 0, 4) as $o) {
+            $orders[] = ['slot' => $str($o['slot'] ?? null, 20), 'name' => $str($o['name'] ?? null, 40),
+                         'text' => $str($o['text'] ?? null, 120), 'unit' => $str($o['unit'] ?? null, 4),
+                         'done' => $num($o['done'] ?? null), 'target' => $num($o['target'] ?? null)];
+        }
+        $records = [];
+        foreach ($list($s['records'] ?? null) as $k => $r) {
+            $records[(string) $k] = ['v' => $num($r['v'] ?? null) ?? 0, 'day' => $str($r['day'] ?? null, 10)];
+        }
+        $now = is_array($s['voyage'] ?? null) ? $s['voyage'] : null;
+        return [
+            'voyage' => $now === null ? null : ['n' => (int) ($num($now['n'] ?? null) ?? 0),
+                'sea' => $num($now['sea'] ?? null) ?? 0, 'in_port' => ($now['in_port'] ?? false) === true],
+            'voyages' => $voyages, 'voyage_count' => (int) ($num($s['voyage_count'] ?? null) ?? 0),
+            'sea_hours' => $num($s['sea_hours'] ?? null) ?? 0,
+            'orders' => $orders, 'orders_done' => (int) ($num($s['orders_done'] ?? null) ?? 0), 'records' => $records,
+        ];
+    }
+}
+
 if (!function_exists('piratebox_parse_progression_public')) {
     /**
      * Pure, directly testable - takes the already-json_decode()'d value
@@ -68,7 +115,8 @@ if (!function_exists('piratebox_parse_progression_public')) {
      *   achievements: list<array{name:string,hidden:bool,unlocked_at:?int,description:string}>,
      *   history: list<array{ts:int,kind:string,label:string}>,
      *   traits: array<string,string>,
-     *   hardware: array<string,mixed>
+     *   hardware: array<string,mixed>,
+     *   ship: array<string,mixed>
      * }
      */
     function piratebox_parse_progression_public($decoded): array
@@ -83,6 +131,7 @@ if (!function_exists('piratebox_parse_progression_public')) {
             'history' => [],
             'traits' => [],
             'hardware' => [],
+            'ship' => piratebox_parse_ship(null),
         ];
 
         if (!is_array($decoded) || ($decoded['available'] ?? false) !== true) {
@@ -141,6 +190,7 @@ if (!function_exists('piratebox_parse_progression_public')) {
             'history' => $history,
             'traits' => $traits,
             'hardware' => $hardware,
+            'ship' => piratebox_parse_ship($decoded['ship'] ?? null),
         ];
     }
 }

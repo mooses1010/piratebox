@@ -6,6 +6,14 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Voyages, standing orders and a larger personality (2026-12-16)
+
+- Full account: `docs/VOYAGES-AND-ORDERS.md`.
+- **A voyage needs battery power and no Ethernet cable**, for 30 minutes, and only one a day earns anything: unplugging at the desk must not pay.
+- **Orders cannot fail.** Nothing is lost by ignoring them, shutting down or staying home.
+- **Balance changes apply from now on.** The SSH rate and the halved XP for missing optional hardware, both noted as unchanged in the entry below, are superseded. No XP or achievement was recalculated.
+- **Mesh counts reach Progression through the existing root export**, not by opening the mesh daemon's directory to another user.
+
 ## Progression reliability pass (2026-12-16)
 
 - Full account: `docs/PROGRESSION-RELIABILITY.md`. Supersedes these parts of the 2026-09-04 entries below: "only if something actually changed" saving, "corrupt file degrades to a fresh state", and "Silly Mode defaults OFF every boot".

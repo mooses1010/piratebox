@@ -406,6 +406,7 @@ from piratebox_glance import (
 # imported unconditionally at module load, the same way piratebox_
 # glance/piratebox_expressions already are.
 import piratebox_hardware_health
+from piratebox_quips import Quips, facts as quip_facts
 
 # Temperature display-unit preference (2026-09-08) - pure,
 # dependency-free, same reason as piratebox_hardware_health above.
@@ -482,6 +483,7 @@ GLANCE_PREVIEW_REQUEST_FILE = "/tmp/piratebox/glance-preview-request"  # operato
                                        # than reusing that one's gate).
 GLANCE_PREVIEW_WINDOW_SECONDS = 45.0
 STATUS_FILE = "/run/piratebox/status.json"
+PROGRESSION_PUBLIC_FILE = "/run/piratebox/progression-public.json"
 # Environment web UI round (2026-09-07): a small, narrowly-scoped
 # public export for hardware sensor readings - deliberately NOT
 # progression-public.json (that file is Progression/Captain's Log's
@@ -573,18 +575,7 @@ AMBIENT_WITH_CLIENTS = [
 # flourish beat - deliberately short (fits font_small at 128px), and
 # deliberately NOT a copy of any other project's persona/phrasing.
 # {n} is substituted with the current client count where present.
-SILLY_QUIPS = [
-    "Radio go brrr.",
-    "Oh hai, matey.",
-    "LAN acquired.",
-    "{n} scallywag(s)!",
-    "Offline. As intended.",
-    "Channel six, ahoy.",
-    "Few bars, big heart.",
-    "Off-grid, lovin' it.",
-    "Mast up, hope's low.",
-    "Come aboard, matey.",
-]
+# The lines themselves live in piratebox_quips.py since 2026-12-16.
 
 logging.basicConfig(
     level=logging.INFO,
@@ -796,6 +787,25 @@ class SillyPreference:
             if self.saved != live:
                 log.warning("Could not remember Silly Mode (%s).", exc)
         self.saved, self.recorded_this_boot = live, True
+
+
+_mesh_cache = [None, {}]
+
+
+def read_mesh_counts(now: float) -> dict:
+    """Anonymous mesh counts, published by the root-run progression export
+    (see piratebox_progression.py's __main__). Parsed only when the file
+    changed; None when there is no recent report."""
+    try:
+        key = os.stat(PROGRESSION_PUBLIC_FILE).st_mtime_ns
+        if key != _mesh_cache[0]:
+            with open(PROGRESSION_PUBLIC_FILE, "rb") as f:
+                d = json.loads(f.read(1024 * 1024))
+            _mesh_cache[:] = key, (d.get("mesh_counts"), d.get("mesh_counts_at") or 0)
+        counts, at = _mesh_cache[1]
+        return counts if isinstance(counts, dict) and abs(now - at) < STALE_AFTER_SECONDS else None
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
 
 
 def read_ssh_established() -> bool:
@@ -1827,14 +1837,14 @@ def render_level_up(draw, font, font_small, font_big, level: int, title: str) ->
     draw.text((0, 48), title, font=font_small, fill="black")
 
 
-def render_achievement(draw, font, font_small, name: str) -> None:
+def render_achievement(draw, font, font_small, name: str, heading: str = "ACHIEVEMENT") -> None:
     """A brief one-shot achievement banner - boxed, not inverted (kept
     visually distinct from the rarer/bigger level-up banner above). The
     name is drawn full-width at font_small so even the longest
     achievement title (verified by tools/test_progression.py) fits
     without clipping."""
     draw.rectangle((2, 2, 125, 61), outline="white")
-    draw.text((8, 6), "ACHIEVEMENT", font=font_small, fill="white")
+    draw.text((8, 6), heading, font=font_small, fill="white")
     draw_skull_and_crossbones(draw, 6, 18)
     draw.text((2, 48), name, font=font_small, fill="white")
 
@@ -1913,7 +1923,7 @@ def build_frame(
     elif page == "level_up":
         render_level_up(draw, font, font_small, font_big, extra["level"], extra["title"])
     elif page == "achievement":
-        render_achievement(draw, font, font_small, extra["name"])
+        render_achievement(draw, font, font_small, extra["name"], extra.get("heading", "ACHIEVEMENT"))
     elif page == "mode_transition":
         render_mode_transition(draw, font_big, extra["new_mode"])
     elif page == "status_check_banner":
@@ -2238,6 +2248,7 @@ def main() -> int:
             progression.ensure_identity(progression_state, progression_rng)
             progression.observe_boot(progression_state, read_boot_id(),
                                      time.time() - read_uptime_seconds())
+            progression.observe_start(progression_state, read_boot_id(), time.time())
         log.info(
             "Progression loaded: %s, level %d, %d achievement(s).",
             progression_state["device"]["name"], progression_state["xp"]["level"],
@@ -2312,7 +2323,9 @@ def main() -> int:
             log.warning("ESP32 client module unavailable (%s) - esp32/ds18b20 signals stay unregistered.", exc)
 
     sensors_last_publish = 0.0
-    silly_preference = SillyPreference(read_boot_id())
+    boot_id = read_boot_id()
+    silly_preference = SillyPreference(boot_id)
+    quips = Quips(progression_rng)
     sleep_index, sleep_seconds_remaining = 0, SLEEP_CYCLE[0][1]
     sleep_page = None      # (kind, extra) chosen on entry to a page slot
     next_oled_attempt = 0.0
@@ -2321,6 +2334,10 @@ def main() -> int:
     def finish():
         silly_preference.observe()
         if progression is not None and not progression_lost:
+            last_status, _ = read_status_json()
+            ups = (last_status or {}).get("ups") or {}
+            progression.rpg.mark_stop(progression_state, (ups.get("autoshutdown") or {}).get("state")
+                                      in ("pending", "triggered"))
             saved = progression.save_state(progression_state, log=log)
             log.info("Progression %s on stop: %s XP.", "saved" if saved else "NOT SAVED",
                      progression_state["xp"]["total"])
@@ -2401,7 +2418,8 @@ def main() -> int:
         # A debounced battery alert outranks an ESP32/sensor-bus
         # warning for the single warning slot - a draining battery is
         # the more time-critical fact. Both are the same "warning" tier.
-        hardware_warning_text = compute_ups_warning_text(status, stale) or hardware_warning_text
+        ups_warning_text = compute_ups_warning_text(status, stale)
+        hardware_warning_text = ups_warning_text or hardware_warning_text
 
         tier = compute_display_tier(mode, status, stale, hardware_warning_text)
 
@@ -2438,6 +2456,7 @@ def main() -> int:
         silly_preference.observe()
         silly_enabled = read_silly_enabled()
         p_hardware = {}
+        world, fs_st = None, None
         fs_view, fs_takeover, fs_ctx = None, False, {}
         if piratebox_fieldsync_oled is not None:
             try:
@@ -2521,6 +2540,11 @@ def main() -> int:
                     and status.get("visitor_ap", {}).get("provider") == "external"
                 )
                 p_hardware = progression.read_hardware_signals()
+                power_warning = ups_warning_text is not None or (
+                    isinstance(status, dict) and (status.get("power") or {}).get("undervoltage_now") is True)
+                world = progression.rpg.world(
+                    status, stale, fs_st, read_mesh_counts(now), p_hardware,
+                    tier in ("ok", "warning") and not power_warning, boot_id, read_uptime_seconds())
                 p_ctx = {
                     "now": now, "dt": tick_dt, "tier": tier,
                     "current_clients": current_clients, "ssh_active": ssh_active,
@@ -2528,10 +2552,11 @@ def main() -> int:
                     "silly_enabled": silly_enabled, "external_radio": external_radio,
                     "wake_count_today": wake_count_today,
                     "hardware": p_hardware,
-                    "fieldsync": fs_ctx,
+                    "fieldsync": fs_ctx, "world": world,
+                    "power_warning": power_warning, "idle_ended": idle_ended,
                 }
                 p_result = (progression.observe_tick(progression_state, p_ctx) if not progression_lost
-                            else {"leveled_up": False, "new_achievements": []})
+                            else {"leveled_up": False, "new_achievements": [], "banners": []})
                 if p_result["leveled_up"]:
                     pending_reveals.append((
                         "level_up",
@@ -2541,6 +2566,8 @@ def main() -> int:
                     spec = progression.ACHIEVEMENTS.get(aid)
                     if spec is not None:
                         pending_reveals.append(("achievement", {"name": spec["name"]}))
+                pending_reveals.extend(("achievement", {"heading": h, "name": t}) for h, t in p_result["banners"])
+                del pending_reveals[:-8]     # they wait while asleep; keep the latest
                 if not progression_lost:
                     progression_saver.tick(mono)
             except Exception as exc:  # noqa: BLE001 - Progression must never break the display
@@ -2883,11 +2910,20 @@ def main() -> int:
                     if render.get("anim") is None and (
                         "quip" not in render or render.get("quip") is None
                     ):
-                        n = current_clients if current_clients is not None else 0
+                        contexts, values = (), {}
+                        if world is not None and not progression_lost:
+                            try:
+                                local = time.localtime(now)
+                                born = time.localtime(progression_state["device"]["born_at"])
+                                contexts, values = quip_facts(
+                                    progression_state, world, progression.rpg.duration,
+                                    progression.title_for_level(progression_state["xp"]["level"]),
+                                    read_cpu_temp_c(), p_hardware.get("ambient_lux"), local.tm_hour,
+                                    local.tm_year > born.tm_year and local[1:3] == born[1:3])
+                            except Exception:  # noqa: BLE001 - a joke is never worth a crash
+                                contexts, values = (), {}
                         render = dict(render)
-                        render["quip"] = SILLY_QUIPS[
-                            (tick // SILLY_FLOURISH_EVERY_TICKS - 1) % len(SILLY_QUIPS)
-                        ].format(n=n)
+                        render["quip"] = quips.choose(contexts, values)
                 elif progression is not None:
                     # Rare/secret ambient texture, layered opportunistically
                     # on top of the plain ambient cycle - almost always a

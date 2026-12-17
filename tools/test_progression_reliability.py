@@ -231,15 +231,19 @@ class ReachabilityTests(unittest.TestCase):
         self.assertAlmostEqual(a["weights"]["sociability"], b["weights"]["sociability"], 9)
 
     def test_every_variant_can_be_chosen(self):
-        s = seeded(total_client_encounters=49, lifetime_uptime_seconds=86400.0 * 40)
+        s = seeded(total_client_encounters=49, lifetime_uptime_seconds=86400.0 * 70)
         s["weights"]["sociability"] = 0.25
+        s["rpg"].update(voyage_count=5, voyage={"n": 5, "port": 0, "moored": 0, "dark": 0})
+        s["rpg"]["gauge"]["heard_24h"] = 80
         rng = random.Random(5)
         want = {v["id"] for f in prog.EVENT_FAMILIES.values() for v in f}
         got = set()
         for fam in prog.EVENT_FAMILIES:
             for _ in range(60000):
                 s["cooldowns"] = {}
-                v = prog.roll_event(fam, s, self.ctx(dt=600, idle_seconds=200000, hardware={"ambient_lux": 1.0}), rng)
+                c = self.ctx(dt=600, idle_seconds=200000, hardware={"ambient_lux": 1.0})
+                c["now"] += rng.choice((0, 3600))
+                v = prog.roll_event(fam, s, c, rng)
                 if v:
                     got.add(v["id"])
         self.assertEqual(want - got, set())

@@ -1271,12 +1271,18 @@
         if (hidden > 0) add(ach, el('p', 'ld-note', '+ ' + hidden + ' more not shown here · all on the Captain\'s Log page'));
         var log = panel('Ship\'s log', 'ld-cap-log');
         var ol = el('ol', 'ld-timeline');
-        c.history.slice(0, 6).forEach(function (h) { add(ol, add(el('li', 'ld-tl-' + (h.kind || 'x')), el('small', null, h.ts ? fmtTime(h.ts, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }) : ''), el('b', null, h.label || ''))); });
+        // Standing orders share this panel: two with a bar, newest entries below.
+        var ship = c.ship || {}, orders = (ship.orders || []).filter(function (o) { return o.target; }).slice(0, 2);
+        orders.forEach(function (o) {
+            add(log, add(el('div', 'ld-order'), el('b', null, o.name), el('small', null, o.text + ' ' + o.done + '/' + o.target + o.unit), bar(o.done / o.target)));
+        });
+        c.history.slice(0, orders.length ? 3 : 6).forEach(function (h) { add(ol, add(el('li', 'ld-tl-' + (h.kind || 'x')), el('small', null, h.ts ? fmtTime(h.ts, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }) : ''), el('b', null, h.label || ''))); });
         add(log, ol);
         var st = c.stats, stats = el('div', 'ld-row ld-cap-stats');
-        if (st.lifetime_uptime_seconds) add(stats, stat('Time at sea', dur(st.lifetime_uptime_seconds)));
+        if (st.lifetime_uptime_seconds) add(stats, stat('Time running', dur(st.lifetime_uptime_seconds)));
         if (st.total_client_encounters !== undefined) add(stats, stat('Visitors welcomed', String(st.total_client_encounters)));
-        if (st.boots_observed !== undefined) add(stats, stat('Voyages', String(st.boots_observed), 'power-ups'));
+        if (ship.voyage) add(stats, stat('Voyage ' + ship.voyage.n, dur(ship.voyage.sea), ship.voyage.in_port ? 'stopped in port' : 'under way'));
+        else add(stats, stat('Voyages', String(ship.voyage_count || 0), ship.records && ship.records.voyage ? 'longest ' + dur(ship.records.voyage.v) : 'in port'));
         if (st.rare_events_witnessed !== undefined) add(stats, stat('Rare sightings', String(st.rare_events_witnessed)));
         if (data.fieldsync.sessions) add(stats, stat('Word from shore', String(data.fieldsync.supply_runs || 0), 'full syncs'));
         add(s, head, add(el('div', 'ld-cap-grid'), ach, log), stats);
@@ -1286,6 +1292,8 @@
         var h = new Date(now() * 1000).getHours();
         var y = data.system, lines = [];
         if (data.meta.emergency) return 'ALL HANDS. STANDING WATCH.';
+        var v = (c.ship || {}).voyage;
+        if (v && !v.in_port) lines.push('VOYAGE ' + v.n + '. UNDER WAY.');
         if (y.power.source === 'battery') lines.push('RUNNING ON RESERVES.', 'SAILS TRIMMED. ON BATTERY.');
         if ((data.fieldsync.summary || {}).state === 'syncing') return 'TAKING ON FRESH NEWS.';
         if (y.clients) lines.push(y.clients === 1 ? 'ONE GUEST ABOARD. AHOY!' : y.clients + ' GUESTS ABOARD!', 'THE DECK IS LIVELY.');

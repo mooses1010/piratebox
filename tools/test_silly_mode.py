@@ -32,6 +32,8 @@ DAEMON_PATH = os.path.join(HERE, "..", "piratebox_oled_daemon.py")
 # so the sibling import would fail here without this line.
 sys.path.insert(0, os.path.dirname(DAEMON_PATH))
 
+import piratebox_quips  # noqa: E402
+
 spec = importlib.util.spec_from_file_location("piratebox_oled_daemon", DAEMON_PATH)
 oled = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(oled)
@@ -421,8 +423,7 @@ class ExpressionRenderingTests(unittest.TestCase):
                 self.assertEqual(img.size, (128, 64))
 
     def test_pirate_flourish_renders_with_every_quip(self):
-        for quip_template in oled.SILLY_QUIPS:
-            quip = quip_template.format(n=3)
+        for quip in ALL_QUIPS:
             img = oled.build_frame(
                 self.device, "silly", self.font, self.font_small, self.font_big,
                 HEALTHY_STATUS, False, "normal", alive_on=True,
@@ -446,6 +447,17 @@ class ExpressionRenderingTests(unittest.TestCase):
         self.assertEqual(img.size, (128, 64))
 
 
+class _Widest(dict):
+    """Every fact filled in with a long but believable value."""
+    def __missing__(self, key):
+        return {"sea": "11h 59m", "best": "1d 12h", "offline": "12d 10h", "title": "Bosun", "percent": 100,
+                "packets": 99999, "visitors": 9999, "days": 3650, "voyages": 999}.get(key, 99)
+
+
+ALL_QUIPS = [q.format_map(_Widest()) for q in
+             list(piratebox_quips.ANY) + [q for pool in piratebox_quips.CONTEXT.values() for q in pool]]
+
+
 class QuipWidthTests(unittest.TestCase):
     """Guards against a future quip edit silently clipping off the
     128px-wide display - caught this exact bug once already during
@@ -453,8 +465,8 @@ class QuipWidthTests(unittest.TestCase):
 
     def test_every_quip_fits_the_display_width(self):
         _, font_small, _ = oled.load_fonts()
-        for template in oled.SILLY_QUIPS:
-            text = template.format(n=1)
+        for text in ALL_QUIPS:
+            self.assertLessEqual(len(text), 23, text)
             bbox = font_small.getbbox(text)
             width = bbox[2] - bbox[0]
             self.assertLessEqual(width, 128, f"Quip too wide for the display: {text!r} ({width}px)")
