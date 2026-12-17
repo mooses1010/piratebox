@@ -2317,3 +2317,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Implemented:** see `docs/PROGRESSION-RELIABILITY.md`. Web and backup parts live on merge/deploy; the daemon part needs `sudo bash tools/update_progression.sh`, which rescues unsaved progress first and rolls the code back on failure.
 - **Tests:** new `test_progression_reliability.py` (27). The update script was rehearsed against the old daemon in a sandbox, including a forced rollback.
 - **Not validated:** the new daemon on the real OLED, a real reboot and a real low-battery shutdown.
+
+
+## 2026-12-16 - Voyages, standing orders and personality
+- **Implemented:** see `docs/VOYAGES-AND-ORDERS.md`. Web part live on deploy; the daemon part needs `sudo bash tools/update_progression.sh`.
+- **Tests:** new `test_rpg.py` (27) and `test_rpg_web.py` (4, runs the real page and Live Display script). The new daemon ran on a copy of the live save: XP, achievements and history intact.
+- **Not validated:** a real voyage, a real shutdown during one, the new scenes on the real OLED, page layout in a real browser.

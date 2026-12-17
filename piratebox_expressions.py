@@ -259,6 +259,8 @@ _MANNERISM_RULES = (
     ("vigilance",   "high", 0.65, {"idle": "watchful", "blink": "watchful"}, 0.14),
     ("sociability", "low",  0.35, {"idle": "wistful"}, 0.12),
     ("resilience",  "high", 0.65, {"idle": "resolute"}, 0.10),
+    ("wanderlust",  "high", 0.65, {"blink": "windswept", "look_right": "shipshape"}, 0.10),
+    ("attunement",  "high", 0.65, {"look_left": "curious"}, 0.25),
 )
 
 
@@ -455,7 +457,7 @@ def draw_pirate_flourish(draw, font, font_small, quip: str) -> None:
 # same static-set-piece shape the original five already established.
 SCENES = (
     "shooting_star", "message_bottle", "treasure_glimmer", "reunion", "logbook",
-    "compass_spin", "night_watch",
+    "compass_spin", "night_watch", "whale", "lighthouse", "ghost_ship",
 )
 
 
@@ -514,5 +516,33 @@ def draw_scene(draw, font, font_small, scene: str) -> None:
         for sx, sy in ((90, 10), (105, 20), (75, 6)):
             draw.point((sx, sy), fill="white")
         draw_face(draw, "closed", "none", "flat")
+    elif scene == "whale":
+        draw.arc((30, 22, 92, 62), start=180, end=360, fill="white", width=2)
+        draw.line((92, 42, 104, 30), fill="white", width=2)
+        draw.line((104, 30, 98, 26), fill="white", width=2)
+        draw.line((104, 30, 111, 28), fill="white", width=2)
+        draw.ellipse((42, 34, 45, 37), fill="white")
+        draw.line((52, 21, 52, 12), fill="white")
+        draw.arc((42, 8, 52, 18), start=180, end=360, fill="white")
+        draw.arc((52, 8, 62, 18), start=180, end=360, fill="white")
+        for x in range(0, 128, 16):
+            draw.arc((x, 40, x + 16, 48), start=0, end=180, fill="white")
+    elif scene == "lighthouse":
+        draw.polygon([(24, 50), (28, 20), (36, 20), (40, 50)], outline="white")
+        draw.rectangle((27, 12, 37, 20), fill="white")
+        draw.line((32, 7, 32, 12), fill="white")
+        draw.line((40, 14, 118, 4), fill="white")
+        draw.line((40, 18, 118, 30), fill="white")
+        draw.line((26, 34, 38, 34), fill="white")
+        draw.line((0, 50, 127, 50), fill="white")
+    elif scene == "ghost_ship":
+        draw.line((34, 40, 44, 50, 88, 50, 98, 40, 34, 40), fill="white")
+        for x, top in ((50, 14), (66, 6), (82, 16)):
+            draw.line((x, top, x, 40), fill="white")
+            for y in range(top + 3, 36, 5):      # tattered, see-through sails
+                draw.line((x - 6, y, x - 2, y), fill="white")
+                draw.line((x + 2, y + 1, x + 6, y + 1), fill="white")
+        for x in range(4, 124, 12):
+            draw.point((x, 52), fill="white")
     else:
         draw_face(draw, "open", "none", "smile_small")

@@ -586,6 +586,7 @@ if (!function_exists('piratebox_display_str')) {
             'next_level_at' => piratebox_display_int($xp['next_level_at'] ?? null),
             'progress' => piratebox_display_num($xp['progress_fraction'] ?? null, 3),
             'traits' => $traits, 'stats' => $stats, 'achievements' => $ach, 'history' => array_reverse($hist),
+            'ship' => array_diff_key(piratebox_parse_ship($d['ship'] ?? null), ['voyages' => 0]),
         ];
     }
 

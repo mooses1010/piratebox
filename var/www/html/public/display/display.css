@@ -1117,3 +1117,8 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 .ld-mesh-radios li { display: flex; align-items: baseline; gap: .6vw; padding: .5vh 1vw; border-radius: var(--radius-panel); border: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--bg-panel) 70%, transparent); }
 .ld-mesh-radios li.is-off { opacity: .6; }
 .ld-mesh-radios li.is-on b::before { content: "●"; color: var(--ok, #3c9); margin-right: .4vw; }
+
+/* Captain screen: standing orders above the ship's log (2026-12-16) */
+.ld-order { display: grid; gap: .2vh; margin: 0 0 1vh; min-width: 0; }
+.ld-order b, .ld-order small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-order small { color: var(--text-muted); }

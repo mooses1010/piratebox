@@ -78,6 +78,8 @@ import os
 import random
 import time
 
+import piratebox_rpg as rpg
+
 DATA_DIR = "/var/lib/piratebox-oled"
 DATA_FILE = os.path.join(DATA_DIR, "progression.json")
 SCHEMA_VERSION = 1
@@ -138,7 +140,10 @@ def _default_state() -> dict:
                                           # see build_public_summary()'s handling)
         "history": [],                 # bounded Captain's Log entries - see
                                           # _append_history() - {"ts","kind","label"}
-        "weights": {"sociability": 0.5, "vigilance": 0.5, "resilience": 0.5},
+        "weights": {"sociability": 0.5, "vigilance": 0.5, "resilience": 0.5,
+                    "wanderlust": 0.2, "attunement": 0.2},   # earned from nothing
+        "_ssh_last_at": 0.0,
+        "rpg": rpg.default(),          # voyages, standing orders, records
         "cooldowns": {},               # key -> {"last": ts, "day": "YYYY-MM-DD", "count": n}
         "seen_events": {},             # event id -> {"count": n, "last": ts}
         "milestones_shown": [],        # uptime-day thresholds already awarded
@@ -146,21 +151,29 @@ def _default_state() -> dict:
     }
 
 
-HISTORY_MAX_ENTRIES = 200   # Captain's Log stays sparse/durable, not a raw event
+HISTORY_MAX_ENTRIES = 300   # Captain's Log stays sparse/durable, not a raw event
                              # log - bounded by count, oldest trimmed, matching
                              # this project's existing bounded-history convention
                              # (piratebox_status_helper.sh's own boot_events/
                              # undervoltage_daily lists use the same discipline).
 
 
+# When the log is full these go first (oldest first), so years of small
+# entries can never push out a first voyage or a rank.
+_MINOR_KINDS = ("rare_event", "order", "recovery")      # then voyages, then the rest
+
+
 def _append_history(state: dict, kind: str, label: str, now: float) -> None:
-    """kind: "achievement" / "level_up" / "title_change" / "rare_event".
+    """kind: "achievement" / "level_up" / "title_change" / "rare_event" /
+    "voyage" / "order" / "anniversary" / "recovery".
     `label` must already be spoiler-safe and human-readable - callers
     are responsible for that (see check_achievements(), observe_tick(),
     and roll_event() below for what each kind actually puts here)."""
     state["history"].append({"ts": now, "kind": kind, "label": label})
-    if len(state["history"]) > HISTORY_MAX_ENTRIES:
-        state["history"] = state["history"][-HISTORY_MAX_ENTRIES:]
+    while len(state["history"]) > HISTORY_MAX_ENTRIES:
+        old = state["history"][:-1]
+        del state["history"][next((i for kinds in (_MINOR_KINDS, ("voyage",)) for i, e in enumerate(old)
+                                   if e.get("kind") in kinds), 0)]
 
 
 def _fsync_dir(path: str) -> None:
@@ -228,7 +241,9 @@ def valid_state(c) -> bool:
         return False
     if not isinstance(c.get("history", []), list) or not all(isinstance(e, dict) for e in c.get("history", [])):
         return False
-    return all(_number(c.get(k, 0)) for k in ("uptime_accumulator_seconds", "updated_at"))
+    if "rpg" in c and not rpg.valid(c["rpg"]):
+        return False
+    return all(_number(c.get(k, 0)) for k in ("uptime_accumulator_seconds", "updated_at", "_ssh_last_at"))
 
 
 def _read_valid(path: str):
@@ -362,7 +377,9 @@ class Saver:
         s = self.state
         # Everything discrete. Plain uptime and drifting weights wait for the
         # routine save.
-        return (s["xp"]["total"], len(s["achievements"]), s["history"][-1:],
+        r = s["rpg"]
+        return (s["xp"]["total"], len(s["achievements"]), s["history"][-1:], r["voyage_count"], len(r["voyages"]),
+                sorted((slot, o["id"]) for slot, o in r["orders"].items()),
                 {k: v for k, v in s["stats"].items() if k != "lifetime_uptime_seconds"})
 
     def tick(self, mono: float) -> bool:
@@ -410,11 +427,17 @@ TITLES = [
     (6, "Able Seaman"),
     (10, "Quartermaster"),
     (15, "Bosun"),
-    (22, "First Mate"),
+    (18, "Sailing Master"),        # 18, 26, 35, 47, 65 and 87 added 2026-12-16
+    (22, "First Mate"),            # to break up the long stretches; no older
+    (26, "Navigator"),             # title moved
     (30, "Captain"),
+    (35, "Captain of the Fleet"),
     (40, "Commodore"),
+    (47, "Warden of the Wires"),
     (55, "Airwave Admiral"),
+    (65, "Keeper of the Light"),
     (75, "Broadcast Ghost"),
+    (87, "Voice of the Deep"),
     (100, "Static Sea Legend"),
 ]
 
@@ -482,7 +505,8 @@ def add_xp(state: dict, amount: int) -> bool:
 
 _WEIGHT_ALPHA = 0.02
 _WEIGHT_REST = 0.2
-_WEIGHT_HALF_LIFE_S = {"sociability": 14 * 86400.0, "vigilance": 30 * 86400.0}
+_WEIGHT_HALF_LIFE_S = {"sociability": 14 * 86400.0, "vigilance": 30 * 86400.0,
+                       "wanderlust": 60 * 86400.0, "attunement": 21 * 86400.0}
 
 
 def relax_weights(state: dict, dt: float) -> None:
@@ -492,9 +516,9 @@ def relax_weights(state: dict, dt: float) -> None:
             state["weights"][name] = _WEIGHT_REST + (w - _WEIGHT_REST) * 0.5 ** (dt / half_life)
 
 
-def nudge_weight(state: dict, name: str, target: float) -> None:
+def nudge_weight(state: dict, name: str, target: float, alpha: float = _WEIGHT_ALPHA) -> None:
     w = state["weights"].get(name, 0.5)
-    w = w + _WEIGHT_ALPHA * (target - w)
+    w = w + alpha * (target - w)
     state["weights"][name] = max(0.0, min(1.0, w))
 
 
@@ -629,6 +653,47 @@ ACHIEVEMENTS = {
                         lambda s, c: (c.get("fieldsync") or {}).get(
                             "supply_runs", (c.get("fieldsync") or {}).get("sessions_complete", 0)) >= 10),
 
+    # --- Voyages, mesh, distance and time (2026-12-16) ---
+    "voyage_1":     _mk("Maiden Voyage", 60, False,
+                        "Slipped its moorings and came back with a story: its first voyage on battery power.",
+                        lambda s, c: s["rpg"]["tally"].get("voyages", 0) >= 1),
+    "voyage_3h":    _mk("Fair Wind", 80, False,
+                        "Stayed out for a good long sail in one go.",
+                        lambda s, c: s["rpg"]["records"].get("voyage", {}).get("v", 0) >= 3 * 3600),
+    "voyage_10":    _mk("Seasoned Traveller", 150, False,
+                        "Has been out and back often enough to know the way.",
+                        lambda s, c: s["rpg"]["tally"].get("voyages", 0) >= 10),
+    "sea_100h":     _mk("A Hundred Hours Adrift", 300, False,
+                        "Voyage by voyage, spent a hundred hours away from any shore line.",
+                        lambda s, c: s["rpg"]["tally"].get("sea_h", 0) >= 100),
+    "mesh_first":   _mk("Voices on the Wind", 40, False,
+                        "Put an ear to the mesh and heard that somebody else was out there.",
+                        lambda s, c: s["rpg"]["gauge"].get("heard_ever", 0) >= 1),
+    "mesh_250":     _mk("Crowded Horizon", 150, False,
+                        "Has heard from a whole fleet of different stations over the mesh.",
+                        lambda s, c: s["rpg"]["gauge"].get("heard_ever", 0) >= 250),
+    "mesh_100k":    _mk("The Listening Post", 300, False,
+                        "Kept a patient ear on the mesh through a truly vast number of packets.",
+                        lambda s, c: s["rpg"]["tally"].get("packets", 0) >= 100000),
+    "offline_3d":   _mk("Beyond the Horizon", 120, False,
+                        "Carried on for days with no word from the internet, and was fine.",
+                        lambda s, c: s["rpg"]["records"].get("offline", {}).get("v", 0) >= 3 * 86400),
+    "supply_50":    _mk("Well-Found Ship", 200, False,
+                        "Kept its stores of news fresh through a great many resupplies.",
+                        lambda s, c: s["rpg"]["tally"].get("supply_runs", 0) >= 50),
+    "probes_30d":   _mk("Weather Eye", 120, False,
+                        "Kept a steady month's watch over its own temperatures, every probe reporting.",
+                        lambda s, c: s["rpg"]["tally"].get("probe_h", 0) >= 720),
+    "run_30d":      _mk("Unbroken Watch", 250, False,
+                        "Ran for a month without once going dark.",
+                        lambda s, c: s["rpg"]["records"].get("run", {}).get("v", 0) >= 30 * 86400),
+    "orders_25":    _mk("By the Book", 200, False,
+                        "Carried out enough standing orders to have earned the trust of any captain.",
+                        lambda s, c: s["rpg"]["tally"].get("orders", 0) >= 25),
+    "year_1":       _mk("Once Around the Sun", 150, False,
+                        "Saw a full year go by since first light.",
+                        lambda s, c: s["rpg"]["years"] >= 1),
+
     # --- Meta ---
     "collector_10": _mk("Collector", 150, False,
                         "Amassed a solid handful of achievements along the way.",
@@ -660,6 +725,16 @@ ACHIEVEMENTS = {
         "Full House", 100, True,
         "Had a full house - visitors aboard and the operator on deck, all at once.",
         lambda s, c: (c.get("current_clients") or 0) >= 3 and c.get("ssh_active"),
+    ),
+    "hidden_night_passage": _mk(
+        "Night Passage", 120, True,
+        "Sailed clean through the night and met the morning still under way.",
+        lambda s, c: bool((s["rpg"]["voyage"] or {}).get("n")) and s["rpg"]["voyage"].get("night") == 3,
+    ),
+    "hidden_sealed": _mk(
+        "For Your Eyes Only", 100, True,
+        "Carried out an order without ever being told what it was.",
+        lambda s, c: s["rpg"]["tally"].get("sealed", 0) >= 1,
     ),
     "hidden_curious_collection": _mk(
         # Expression Engine v2 (2026-09-04) - rewards actually having
@@ -772,6 +847,10 @@ EVENT_FAMILIES = {
            {"scene": "message_bottle"},
            condition=lambda s, c: s["stats"]["lifetime_uptime_seconds"] >= 86400 * 30,
            cooldown_s=86400 * 30, min_level=10),
+        _v("flourish.rare_compass", RARITY_RARE, 2,
+           {"scene": "compass_spin", "quip": "She points somewhere."},
+           condition=lambda s, c: s["rpg"]["voyage_count"] >= 3,
+           cooldown_s=86400 * 6, min_level=10),
     ],
     "ambient": [
         # No common entry needed here - this family is only ever rolled
@@ -794,6 +873,20 @@ EVENT_FAMILIES = {
            {"scene": "treasure_glimmer"},
            condition=lambda s, c: s["weights"].get("sociability", 0.5) < 0.3,
            cooldown_s=86400 * 10, min_level=7, asleep=True),
+        # Eligible only at sea, so its rate is higher to be met at all.
+        _v("ambient.secret_whale", RARITY_SECRET, 1.2,
+           {"scene": "whale", "quip": "Thar she blows."},
+           condition=lambda s, c: rpg.under_way(s),
+           cooldown_s=86400 * 5, min_level=5, asleep=True),
+        _v("ambient.secret_lighthouse", RARITY_SECRET, 0.15,
+           {"scene": "lighthouse", "quip": "A light, far off."},
+           condition=lambda s, c: _quiet_hours(c) and s["rpg"]["gauge"].get("heard_24h", 0) >= 50,
+           cooldown_s=86400 * 20, min_level=10, asleep=True),
+        _v("ambient.legendary_ghost_ship", RARITY_LEGENDARY, 0.4,
+           {"scene": "ghost_ship", "quip": "...did you see that?"},
+           condition=lambda s, c: (time.localtime(c["now"]).tm_hour == 0
+                                   and s["stats"]["lifetime_uptime_seconds"] >= 86400 * 60),
+           cooldown_s=86400 * 60, min_level=12, asleep=True),
         _v("ambient.secret_night_watch", RARITY_SECRET, 0.1,
            {"scene": "night_watch"},
            # Future BH1750 hook: `ctx["hardware"]["ambient_lux"]` is
@@ -961,6 +1054,7 @@ def check_achievements(state: dict, ctx: dict) -> list:
                 state["achievement_unlocked_at"][aid] = ctx["now"]
                 add_xp(state, spec["xp"])
                 _append_history(state, "achievement", spec["name"], ctx["now"])
+                rpg.note_mark(state, spec["name"])
                 newly.append(aid)
         except Exception:  # noqa: BLE001 - a bad predicate must never crash the daemon
             continue
@@ -991,6 +1085,31 @@ def observe_boot(state: dict, boot_id: str = None, booted_at: float = None) -> b
     return True
 
 
+SSH_VISIT_GAP_S = 1800.0
+
+
+def _apply_rpg(state: dict, events: list, now: float) -> list:
+    """The one place voyages, orders and anniversaries turn into XP, log
+    entries and trait changes. Returns the banners to show."""
+    banners = []
+    for e in events:
+        add_xp(state, e["xp"])
+        if e["kind"] != "depart":         # the finished voyage is the entry
+            _append_history(state, e["kind"], e["label"], now)
+        if e["kind"] == "voyage" and e["xp"]:
+            nudge_weight(state, "wanderlust", 1.0, 0.10)
+        elif e["kind"] == "recovery":
+            nudge_weight(state, "resilience", 1.0, 0.03)
+        if e["banner"]:
+            banners.append(e["banner"])
+    return banners
+
+
+def observe_start(state: dict, boot_id: str, now: float) -> None:
+    """Call once at daemon startup, after observe_boot()."""
+    _apply_rpg(state, rpg.start(state, boot_id), now)
+
+
 def observe_tick(state: dict, ctx: dict) -> dict:
     """`ctx` (all already computed by the daemon from data it reads
     anyway - nothing new is polled here):
@@ -1013,13 +1132,13 @@ def observe_tick(state: dict, ctx: dict) -> dict:
     state["stats"]["lifetime_uptime_seconds"] += dt
     relax_weights(state, dt)
 
-    # Passive XP: healthy ("ok") operation earns slightly more per hour
-    # than "warning" (the known chronic condition) - both earn something,
-    # since neither is the device's fault, but "ok" is nudged as the
-    # nominally better state. Pure elapsed wall-clock time, so this is
-    # inherently ungrindable - no action can accelerate it.
+    # Passive XP: 2 an hour, 1 while a real power warning is up (low battery,
+    # undervoltage). A warning about missing optional hardware costs nothing
+    # since 2026-12-16 - unplugging a sensor board for maintenance is not poor
+    # health. A caller that does not say counts any warning. Pure
+    # elapsed time, so no action can accelerate it.
     if tier in ("ok", "warning"):
-        rate = 2 if tier == "ok" else 1
+        rate = 1 if ctx.get("power_warning", tier == "warning") else 2
         state["uptime_accumulator_seconds"] += dt
         while state["uptime_accumulator_seconds"] >= 3600.0:
             state["uptime_accumulator_seconds"] -= 3600.0
@@ -1038,12 +1157,19 @@ def observe_tick(state: dict, ctx: dict) -> dict:
             if award_once(state, "xp.client_arrival", now, daily_cap=10):
                 add_xp(state, 8)
             nudge_weight(state, "sociability", 1.0)
+            rpg.note_arrival(state, ctx.get("idle_ended", 0.0))
         state["_last_clients_seen"] = current_clients
 
-    if ctx.get("ssh_active") and award_once(state, "xp.ssh_daily", now, cooldown_s=3600):
-        state["stats"]["ssh_sessions_observed"] += 1
-        add_xp(state, 5)
-        nudge_weight(state, "vigilance", 1.0)
+    # A visit, not an hour: 30 minutes away before it is a new one. Two a day
+    # earn XP. (Until 2026-12-16 every connected hour counted and paid 5, so a
+    # long session out-earned running the box.)
+    if ctx.get("ssh_active"):
+        if not 0 <= now - state.get("_ssh_last_at", 0.0) < SSH_VISIT_GAP_S:
+            state["stats"]["ssh_sessions_observed"] += 1
+            nudge_weight(state, "vigilance", 1.0)
+            if award_once(state, "xp.ssh_daily", now, daily_cap=2):
+                add_xp(state, 5)
+        state["_ssh_last_at"] = now
 
     if ctx.get("emergency_exercised"):
         state["stats"]["emergency_exercises"] += 1
@@ -1076,6 +1202,17 @@ def observe_tick(state: dict, ctx: dict) -> dict:
     ):
         state["stats"]["ds18b20_full_bus_confirmed"] = True
 
+    banners = []
+    world = ctx.get("world")
+    if world is not None:
+        banners = _apply_rpg(state, rpg.step(state, world, now, dt), now)
+        # Slow growth from simply being well and listening: a day of either
+        # moves its trait about a hundredth of the way.
+        if world["healthy"]:
+            nudge_weight(state, "resilience", 1.0, 0.004 * dt / 86400.0)
+        if (world["mesh"] or {}).get("heard_1h"):
+            nudge_weight(state, "attunement", 1.0, 0.06 * dt / 86400.0)
+
     new_achievements = check_achievements(state, ctx)
 
     level_after = state["xp"]["level"]
@@ -1090,6 +1227,7 @@ def observe_tick(state: dict, ctx: dict) -> dict:
         "leveled_up": leveled_up,
         "new_level": level_after if leveled_up else None,
         "new_achievements": new_achievements,
+        "banners": banners,
     }
 
 
@@ -1222,12 +1360,16 @@ def personality_traits(weights: dict, stats: dict = None) -> dict:
     machine learning" note). Any presentation layer (this web page, a
     future status light) should use this, never `weights` directly.
     Resilience starts mid-scale and only rises, so "Untested" comes from
-    the record itself: no Emergency Mode exercise yet."""
-    untested = stats is not None and not stats.get("emergency_exercises")
+    the record itself: no Emergency Mode exercise yet, and not much else
+    weathered either."""
+    untested = (stats is not None and not stats.get("emergency_exercises")
+                and weights.get("resilience", 0.5) < 0.58)
     return {
         "sociability": _trait_label(weights.get("sociability", 0.5), "Solitary", "Balanced", "Social"),
         "vigilance": _trait_label(weights.get("vigilance", 0.5), "Relaxed", "Watchful", "Vigilant"),
         "resilience": "Untested" if untested else _trait_label(weights.get("resilience", 0.5), "Untested", "Steady", "Resilient"),
+        "wanderlust": _trait_label(weights.get("wanderlust", 0.2), "Harbour-bound", "Coastal", "Seafaring"),
+        "attunement": _trait_label(weights.get("attunement", 0.2), "Quiet-eared", "Listening", "Keen-eared"),
     }
 
 
@@ -1290,6 +1432,7 @@ def build_public_summary(state: dict, now: float = None) -> dict:
         "achievements": achievements,
         "history": history,
         "traits": personality_traits(state.get("weights", {}), state.get("stats", {})),
+        "ship": rpg.public(state),     # voyages, standing orders, records
         "hardware": read_hardware_signals(),  # {} in this file alone (nothing
         # registered at import time by design) - a running daemon that has
         # registered a reader (ambient_lux, since 2026-09-07) sees it here too;
@@ -1307,4 +1450,13 @@ if __name__ == "__main__":
         _summary = build_public_summary(_state) if _source not in ("lost", "new") else {"available": False}
     except Exception:  # noqa: BLE001 - this must never fail to produce valid JSON
         _summary = {"available": False}
+    # Root is the only account that can reach the mesh daemon's directory, and
+    # this already runs as root every 30 s: pass its visitor-safe counts on to
+    # the OLED daemon through the same file.
+    try:
+        with open("/run/piratebox-mesh/public.json", "rb") as _f:
+            _summary["mesh_counts"] = rpg.mesh_counts(json.loads(_f.read(4 * 1024 * 1024)))
+        _summary["mesh_counts_at"] = os.path.getmtime("/run/piratebox-mesh/public.json")
+    except Exception:  # noqa: BLE001 - no mesh service, or not running
+        pass
     print(json.dumps(_summary))

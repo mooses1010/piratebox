@@ -32,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROG_PATH = os.path.join(HERE, "..", "piratebox_progression.py")
 DAEMON_PATH = os.path.join(HERE, "..", "piratebox_oled_daemon.py")
 
+sys.path.insert(0, os.path.dirname(PROG_PATH))      # its own sibling import
 spec = importlib.util.spec_from_file_location("piratebox_progression", PROG_PATH)
 prog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prog)
