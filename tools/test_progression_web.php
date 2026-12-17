@@ -81,6 +81,11 @@ pw_assert_eq('traits passed through as strings', $r['traits']['sociability'], 'B
 
 // --- Malformed sub-shapes degrade the specific field, not the whole page ---
 
+pw_assert_eq('fresh export of a recent save is current', piratebox_progression_is_stale(['generated_at' => 10000, 'saved_at' => 9700], 10010), false);
+pw_assert_eq('fresh export of an old save is stale', piratebox_progression_is_stale(['generated_at' => 10000, 'saved_at' => 5000], 10010), true);
+pw_assert_eq('old export is stale', piratebox_progression_is_stale(['generated_at' => 5000, 'saved_at' => 10000], 10010), true);
+pw_assert_eq('export without saved_at keeps the old rule', piratebox_progression_is_stale(['generated_at' => 10000], 10010), false);
+
 $r = piratebox_parse_progression_public(['available' => true, 'achievements' => 'not an array']);
 pw_assert_eq('non-array achievements -> empty list, not a crash', $r['achievements'], []);
 

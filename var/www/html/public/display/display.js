@@ -1255,23 +1255,20 @@
                 c.next_level_at ? add(el('div', 'ld-xp'), bar(c.progress || 0, 'ld-bar-xp'), el('small', null, (c.next_level_at - (c.xp || 0)) + ' XP to level ' + ((c.level || 0) + 1))) : null),
             oledPanel(c));
         var ach = panel('Achievements', 'ld-cap-ach');
-        var got = c.achievements.filter(function (a) { return a.unlocked_at; }).length;
-        add(ach, el('p', 'ld-kicker', got + ' of ' + c.achievements.length + ' earned'));
-        // Every earned achievement is shown (newest first); locked ones fill
-        // the remaining room. Anything left out is counted, never silently dropped.
+        // The list holds earned achievements only; the oldest have no recorded
+        // date and go last. Anything left out is counted, never silently dropped.
+        add(ach, el('p', 'ld-kicker', c.achievements.length + ' earned'));
         var CAP = 18;
-        var earned = c.achievements.filter(function (a) { return a.unlocked_at; }).sort(function (a, b) { return b.unlocked_at - a.unlocked_at; });
-        var locked = c.achievements.filter(function (a) { return !a.unlocked_at; });
-        var list = earned.slice(0, CAP).concat(locked.slice(0, Math.max(0, CAP - earned.length)));
+        var list = c.achievements.slice().sort(function (a, b) { return (b.unlocked_at || 0) - (a.unlocked_at || 0); }).slice(0, CAP);
         var grid = el('ul', 'ld-ach' + (list.length > 10 ? ' ld-ach-dense' : ''));
         list.forEach(function (a) {
-            var li = add(el('li', a.unlocked_at ? 'ld-ach-on' : 'ld-ach-off'), el('span', 'ld-ach-medal', a.unlocked_at ? '★' : '☆'), add(el('span', 'ld-li-main'), el('b', null, a.name), el('small', null, a.unlocked_at ? 'earned ' + fmtTime(a.unlocked_at, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }) : a.description)));
+            var li = add(el('li', 'ld-ach-on'), el('span', 'ld-ach-medal', '★'), add(el('span', 'ld-li-main'), el('b', null, a.name), el('small', null, a.unlocked_at ? 'earned ' + fmtTime(a.unlocked_at, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }) : 'earned, date not recorded')));
             li.title = a.description || '';
             add(grid, li);
         });
         add(ach, grid);
         var hidden = c.achievements.length - list.length;
-        if (hidden > 0) add(ach, el('p', 'ld-note', '+ ' + hidden + ' more ' + (earned.length > CAP ? 'achievements' : 'still to earn') + ' not shown here · all on the Captain\'s Log page'));
+        if (hidden > 0) add(ach, el('p', 'ld-note', '+ ' + hidden + ' more not shown here · all on the Captain\'s Log page'));
         var log = panel('Ship\'s log', 'ld-cap-log');
         var ol = el('ol', 'ld-timeline');
         c.history.slice(0, 6).forEach(function (h) { add(ol, add(el('li', 'ld-tl-' + (h.kind || 'x')), el('small', null, h.ts ? fmtTime(h.ts, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }) : ''), el('b', null, h.label || ''))); });

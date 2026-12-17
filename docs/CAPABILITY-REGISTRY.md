@@ -392,7 +392,7 @@ it is.**
   nothing not already visible on the Stats/About pages to anyone on the
   network.
 - **Silly Mode (added 2026-09-04):** an optional, user-toggleable
-  (`piratebox-silly {on,off,status}`, default OFF every boot),
+  (`piratebox-silly {on,off,status}`, remembered across reboots since 2026-12-16),
   substantially more expressive face/personality display state layered
   on top of the four pages above - never a fifth operational mode, and
   always subordinate to Emergency Mode / a real fault
@@ -406,7 +406,8 @@ it is.**
 - **Progression (added 2026-09-04):** a persistent XP/level/title/
   achievement/lifetime-statistics layer underneath Silly Mode, in its
   own module (`piratebox_progression.py`) - durable at `/var/lib/
-  piratebox-oled/progression.json`, survives reboot and Silly Mode
+  piratebox-oled/progression.json` (saving and recovery:
+  `docs/PROGRESSION-RELIABILITY.md`), survives reboot and Silly Mode
   being off, never unlocks or gates any core capability (cosmetic-only
   rewards throughout). Anti-farming (cooldowns/daily caps) and privacy
   (aggregate-only client counts, no MAC/IP/identity ever touched) both

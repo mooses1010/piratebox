@@ -77,7 +77,21 @@ if [ -d "$SITE_ROOT/public/uploads" ]; then
     find "$SITE_ROOT/public/uploads" -maxdepth 1 -type f -exec cp {} "$STAGING/uploads/" \;
 fi
 
-tar -czf "$ARCHIVE" -C "$STAGING" data uploads
+# Progression (XP, achievements, history) and the Silly Mode preference,
+# added 2026-12-16. Group-readable by `gpio`, which moose is in. Both are
+# replaced atomically, so a plain copy is always a whole file. The neighbouring
+# .previous copy goes along in case the main one is ever damaged.
+PROGRESSION_DIR="/var/lib/piratebox-oled"
+mkdir -p "$STAGING/progression"
+for f in progression.json progression.json.previous silly-mode.json; do
+    if [ -r "$PROGRESSION_DIR/$f" ]; then
+        cp "$PROGRESSION_DIR/$f" "$STAGING/progression/$f"
+    elif [ "$f" = progression.json ]; then
+        echo "backup_piratebox_data.sh: WARNING: no readable $PROGRESSION_DIR/$f - not in this backup" >&2
+    fi
+done
+
+tar -czf "$ARCHIVE" -C "$STAGING" data uploads progression
 
 # Verify the archive is actually readable before trusting it - a backup
 # that silently corrupted during write would be worse than no backup at

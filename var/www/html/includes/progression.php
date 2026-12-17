@@ -35,6 +35,19 @@ declare(strict_types=1);
 define('PIRATEBOX_PROGRESSION_PUBLIC_FILE', '/run/piratebox/progression-public.json');
 define('PIRATEBOX_PROGRESSION_STALE_AFTER', 300); // matches metrics.php's own status.json staleness window
 
+// The daemon saves at least every 5 minutes. Figures older than this mean it
+// is not running, even though the 30s export itself is fresh.
+define('PIRATEBOX_PROGRESSION_SAVED_STALE_AFTER', 900);
+
+if (!function_exists('piratebox_progression_is_stale')) {
+    function piratebox_progression_is_stale(array $d, int $now): bool
+    {
+        if ($now - (int) ($d['generated_at'] ?? 0) > PIRATEBOX_PROGRESSION_STALE_AFTER) return true;
+        return is_numeric($d['saved_at'] ?? null)
+            && $now - (int) $d['saved_at'] > PIRATEBOX_PROGRESSION_SAVED_STALE_AFTER;
+    }
+}
+
 if (!function_exists('piratebox_parse_progression_public')) {
     /**
      * Pure, directly testable - takes the already-json_decode()'d value
@@ -147,8 +160,7 @@ if (!function_exists('piratebox_get_progression_public')) {
         }
         $decoded = json_decode($raw, true);
         $data = piratebox_parse_progression_public($decoded);
-        $age = time() - (int) ($decoded['generated_at'] ?? 0);
-        $stale = !$data['available'] || $age > PIRATEBOX_PROGRESSION_STALE_AFTER;
+        $stale = !$data['available'] || piratebox_progression_is_stale($decoded, time());
         return ['data' => $data, 'stale' => $stale];
     }
 }

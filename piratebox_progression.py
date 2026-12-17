@@ -58,20 +58,22 @@
 #     outside the OLED daemon's own display logic.
 #
 # PERSISTENCE / RELIABILITY:
-#   - Single durable file, atomic writes (temp file + os.replace, same
-#     directory/filesystem), coalesced (see `dirty`/`maybe_save()` below)
-#     rather than written every tick - typical operation writes at most
-#     once every SAVE_COALESCE_SECONDS even under heavy event activity,
-#     and not at all on a tick where nothing changed.
-#   - Corruption/loss is handled the way every other reader in this
-#     project handles a bad data file: log once, fall back to a fresh
-#     default state, keep running. A broken progression.json can never
-#     crash the daemon, block Emergency Mode, or affect Core in any way
-#     - see `load_state()`'s own try/except.
+#     (Reworked 2026-12-16 - docs/PROGRESSION-RELIABILITY.md.)
+#   - Saver (below) owns every write: every SAVE_INTERVAL_SECONDS, sooner
+#     after something notable, and once more when the daemon stops. An
+#     unexpected power cut costs minutes, never days.
+#   - Writes are atomic (temp file, fsync, rename, directory fsync). The
+#     previous good save is kept beside it, plus a daily copy.
+#   - A damaged save is never overwritten: it is set aside and the newest
+#     valid copy is used. Only a device with no save at all starts fresh.
+#     None of this can crash the daemon or affect Core.
+#   - One writer: the OLED daemon, holding an exclusive lock.
 #   - Schema-versioned (`SCHEMA_VERSION`) so a future format change can
 #     migrate old files instead of discarding them.
 
+import fcntl
 import json
+import math
 import os
 import random
 import time
@@ -80,9 +82,13 @@ DATA_DIR = "/var/lib/piratebox-oled"
 DATA_FILE = os.path.join(DATA_DIR, "progression.json")
 SCHEMA_VERSION = 1
 
-SAVE_COALESCE_SECONDS = 45.0   # minimum real-time gap between disk writes,
-                                 # even if many events fire in between -
-                                 # bounds worst-case SD-card write frequency
+SAVE_COALESCE_SECONDS = 45.0   # minimum gap between writes, however many
+                                 # notable events fire - bounds SD-card wear
+SAVE_INTERVAL_SECONDS = 300.0  # routine save even when nothing notable
+                                 # happened: the most an unexpected power cut
+                                 # can cost (~6 KB a time)
+DAILY_COPY_SECONDS = 86400.0
+MAX_DAMAGED_KEPT = 3
 
 # --- Small local word lists for a fully offline, no-personal-info,
 # no-cloud device identity - generated once, stored, never regenerated
@@ -157,40 +163,116 @@ def _append_history(state: dict, kind: str, label: str, now: float) -> None:
         state["history"] = state["history"][-HISTORY_MAX_ENTRIES:]
 
 
-def _atomic_write_json(path: str, data: dict) -> None:
+def _fsync_dir(path: str) -> None:
+    """Makes a rename itself survive a power cut, not just the file content."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _atomic_write_bytes(path: str, data: bytes) -> None:
     tmp = f"{path}.tmp-{os.getpid()}"
-    with open(tmp, "w") as f:
-        json.dump(data, f, separators=(",", ":"))
-        f.flush()
-        os.fsync(f.fileno())
-    os.chmod(tmp, 0o640)   # owner rw, group r (moose is in the `gpio`
-                             # group - see etc/tmpfiles.d's own comment)
-                             # regardless of this process's umask
-    os.replace(tmp, path)   # atomic on the same filesystem
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o640)   # owner rw, group r (moose is in the `gpio`
+                                 # group - see etc/tmpfiles.d's own comment)
+                                 # regardless of this process's umask
+        os.replace(tmp, path)   # atomic on the same filesystem
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    _fsync_dir(os.path.dirname(path))
+
+
+def previous_file() -> str:
+    return DATA_FILE + ".previous"
+
+
+def daily_file() -> str:
+    return DATA_FILE + ".daily"
+
+
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def valid_state(c) -> bool:
+    """Structural check for anything about to be trusted as Progression
+    data (a save, a backup copy, an import). Fields an older version never
+    wrote may be absent; a field that is present must be usable."""
+    if not isinstance(c, dict) or c.get("schema_version") != SCHEMA_VERSION:
+        return False
+    xp, stats = c.get("xp"), c.get("stats")
+    if not isinstance(xp, dict) or not _number(xp.get("total")) or xp["total"] < 0:
+        return False
+    if not isinstance(xp.get("level", 1), int) or xp.get("level", 1) < 1:
+        return False
+    if not isinstance(stats, dict) or not all(isinstance(v, bool) or (_number(v) and v >= 0) for v in stats.values()):
+        return False
+    if not isinstance(c.get("achievements"), list) or not all(isinstance(a, str) for a in c["achievements"]):
+        return False
+    for key in ("device", "achievement_unlocked_at", "weights", "cooldowns", "seen_events"):
+        if not isinstance(c.get(key, {}), dict):
+            return False
+    if not all(_number(v) for v in c.get("weights", {}).values()):
+        return False
+    if not all(isinstance(v, dict) for key in ("cooldowns", "seen_events") for v in c.get(key, {}).values()):
+        return False
+    if not isinstance(c.get("history", []), list) or not all(isinstance(e, dict) for e in c.get("history", [])):
+        return False
+    return all(_number(c.get(k, 0)) for k in ("uptime_accumulator_seconds", "updated_at"))
+
+
+def _read_valid(path: str):
+    """The parsed save, None if it does not exist. Raises ValueError if it
+    is damaged, OSError if it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            raw = json.loads(f.read().decode("utf-8"))
+    except FileNotFoundError:
+        return None
+    except RecursionError as exc:
+        raise ValueError("nested too deeply") from exc
+    if not valid_state(raw):
+        raise ValueError("unexpected shape/version")
+    return raw
+
+
+def load_with_source(log=None):
+    """-> (state, source). Read-only and never raises. source is "saved",
+    "previous" or "daily" (recovered from that copy), "new" (no save has
+    ever existed), or "lost" (saves exist but none is usable)."""
+    damaged = False
+    for source, path in (("saved", DATA_FILE), ("previous", previous_file()), ("daily", daily_file())):
+        try:
+            raw = _read_valid(path)
+        except (OSError, ValueError) as exc:
+            damaged = True
+            if log is not None:
+                log.warning("%s unusable (%s) - trying the next copy.", path, exc)
+            continue
+        if raw is not None:
+            # Merge onto a fresh default so an older file, or a future field
+            # addition, never KeyErrors downstream.
+            state = _default_state()
+            _deep_merge(state, raw)
+            if source != "saved" and log is not None:
+                log.warning("Progression recovered from its %s copy: %s XP.", source, state["xp"]["total"])
+            return state, source
+    return _default_state(), ("lost" if damaged else "new")
 
 
 def load_state(log=None) -> dict:
-    """Never raises. Missing/corrupt/wrong-shaped data degrades to a
-    fresh default state - exactly this project's existing "honest
-    default, never fabricate, never crash" discipline
-    (docs/ARCHITECTURE.md §10), applied to a new data store the same
-    way every other reader in this project already applies it."""
-    try:
-        with open(DATA_FILE, "r") as f:
-            raw = json.load(f)
-        if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
-            raise ValueError("unexpected shape/version")
-        # Merge onto a fresh default so a future field addition, or a
-        # partially-written/older file, never KeyErrors downstream.
-        state = _default_state()
-        _deep_merge(state, raw)
-        return state
-    except FileNotFoundError:
-        return _default_state()
-    except Exception as exc:  # noqa: BLE001 - deliberately broad, see docstring
-        if log is not None:
-            log.warning("progression.json unreadable/corrupt (%s) - starting fresh.", exc)
-        return _default_state()
+    """The state alone - see load_with_source()."""
+    return load_with_source(log)[0]
 
 
 def _deep_merge(base: dict, overlay: dict) -> None:
@@ -201,19 +283,98 @@ def _deep_merge(base: dict, overlay: dict) -> None:
             base[k] = v
 
 
+def _set_aside_if_damaged(log=None) -> None:
+    """Moves an existing but unusable main save out of the way, so that no
+    later save can destroy it. Raises OSError if it cannot be moved or read."""
+    try:
+        _read_valid(DATA_FILE)
+        return
+    except ValueError:
+        pass
+    keep = f"{DATA_FILE}.damaged-{time.time_ns()}"
+    os.replace(DATA_FILE, keep)
+    if log is not None:
+        log.warning("Damaged progression.json kept as %s.", keep)
+    prefix = os.path.basename(DATA_FILE) + ".damaged-"
+    old = sorted(n for n in os.listdir(DATA_DIR) if n.startswith(prefix))
+    for n in old[:-MAX_DAMAGED_KEPT]:
+        os.unlink(os.path.join(DATA_DIR, n))
+
+
 def save_state(state: dict, log=None) -> bool:
     """Best-effort durable save - a failure here (disk full, permission
     issue) is logged and swallowed, never raised: losing a progression
-    write must never take down the OLED daemon or anything it drives."""
+    write must never take down the OLED daemon or anything it drives.
+    The save it replaces stays available as previous_file(); there is no
+    moment at which neither exists."""
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
         state["updated_at"] = time.time()
-        _atomic_write_json(DATA_FILE, state)
+        data = json.dumps(state, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        if not valid_state(json.loads(data)):
+            raise ValueError("refusing to write an invalid state")
+        _set_aside_if_damaged(log)
+        if os.path.exists(DATA_FILE):
+            link = f"{previous_file()}.tmp-{os.getpid()}"
+            try:
+                os.unlink(link)
+            except FileNotFoundError:
+                pass
+            os.link(DATA_FILE, link)
+            os.replace(link, previous_file())
+        _atomic_write_bytes(DATA_FILE, data)
+        try:
+            due = time.time() - os.path.getmtime(daily_file()) >= DAILY_COPY_SECONDS
+        except OSError:
+            due = True
+        if due:
+            _atomic_write_bytes(daily_file(), data)
         return True
-    except OSError as exc:
+    except (OSError, ValueError, TypeError) as exc:
         if log is not None:
             log.warning("Could not save progression.json (%s) - continuing in-memory only.", exc)
         return False
+
+
+def lock_for_writing():
+    """Exclusive lock held for the writer's lifetime (the kernel drops it
+    however the process ends). Returns the open file, or None if another
+    process already owns Progression."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    f = open(os.path.join(DATA_DIR, "writer.lock"), "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+class Saver:
+    """Decides when the one live state reaches disk. Times are monotonic."""
+
+    def __init__(self, state: dict, log=None):
+        self.state, self.log = state, log
+        self.last = None          # last attempt; None = never, so save at once
+        self.mark = None
+
+    def _notable(self):
+        s = self.state
+        # Everything discrete. Plain uptime and drifting weights wait for the
+        # routine save.
+        return (s["xp"]["total"], len(s["achievements"]), s["history"][-1:],
+                {k: v for k, v in s["stats"].items() if k != "lifetime_uptime_seconds"})
+
+    def tick(self, mono: float) -> bool:
+        now = self._notable()
+        age = None if self.last is None else mono - self.last
+        if age is not None and age < (SAVE_COALESCE_SECONDS if now != self.mark else SAVE_INTERVAL_SECONDS):
+            return False
+        self.last = mono          # also after a failure: no retry storm
+        if not save_state(self.state, self.log):
+            return False
+        self.mark = now
+        return True
 
 
 def ensure_identity(state: dict, rng: random.Random) -> None:
@@ -312,11 +473,23 @@ def add_xp(state: dict, amount: int) -> bool:
 
 
 # --- Personality weights (bounded EMA, NOT machine learning) -------------
-# Each call nudges one weight toward `target` by a small fixed fraction,
-# then clamps to [0, 1]. Fully deterministic given the same call
-# sequence - directly unit-testable, no hidden/opaque state.
+# Each event nudges one weight toward `target` by a small fixed fraction,
+# then clamps to [0, 1]. Between events, sociability and vigilance relax by
+# ELAPSED TIME, not per tick (2026-12-16: a per-tick decay used to pin
+# sociability at 0.4 within minutes, and vigilance could never fall, so one
+# end of each trait was unreachable). Regular visitors or admin visits hold a
+# trait up; a quiet month lets it settle. Fully deterministic.
 
 _WEIGHT_ALPHA = 0.02
+_WEIGHT_REST = 0.2
+_WEIGHT_HALF_LIFE_S = {"sociability": 14 * 86400.0, "vigilance": 30 * 86400.0}
+
+
+def relax_weights(state: dict, dt: float) -> None:
+    for name, half_life in _WEIGHT_HALF_LIFE_S.items():
+        w = state["weights"].get(name, 0.5)
+        if w > _WEIGHT_REST:
+            state["weights"][name] = _WEIGHT_REST + (w - _WEIGHT_REST) * 0.5 ** (dt / half_life)
 
 
 def nudge_weight(state: dict, name: str, target: float) -> None:
@@ -509,17 +682,19 @@ RARITY_LEGENDARY = "legendary"
 RARITY_SECRET = "secret"
 
 
-def _v(vid, rarity, weight, render, condition=None, cooldown_s=None, min_level=1):
+def _v(vid, rarity, weight, render, condition=None, cooldown_s=None, min_level=1, asleep=False):
     """One alternate reaction inside an event family. `render` is a
     plain dict the OLED daemon interprets - this module never imports a
     drawing library, keeping it fully testable without hardware or
     Pillow. `condition`, if given, is (state, ctx) -> bool; `cooldown_s`
     suppresses re-selection of this specific variant for that many
     seconds after it last won a roll (common variants should leave this
-    None - they're meant to recur freely)."""
+    None - they're meant to recur freely). `asleep`: may also appear while
+    the face is sleeping (quiet night scenes that want nobody around)."""
     return {
         "id": vid, "rarity": rarity, "weight": weight, "render": render,
         "condition": condition, "cooldown_s": cooldown_s, "min_level": min_level,
+        "asleep": asleep,
     }
 
 
@@ -563,7 +738,10 @@ EVENT_FAMILIES = {
            {"expression": "royal_welcome", "quip": "A guest of note!"},
            condition=lambda s, c: s["stats"]["total_client_encounters"] >= 10,
            cooldown_s=86400 * 2, min_level=5),
-        _v("client_arrival.legendary_reunion", RARITY_LEGENDARY, 0.4,
+        # Weight (2026-12-16): the condition is what makes this legendary.
+        # At 0.4 a qualifying arrival showed it 1 time in 300+ - in practice
+        # never. ~1 in 8 of arrivals after two silent days.
+        _v("client_arrival.legendary_reunion", RARITY_LEGENDARY, 20,
            {"scene": "reunion", "quip": "It's been a while, hasn't it?"},
            condition=_long_idle(48), cooldown_s=86400 * 21, min_level=8),
     ],
@@ -575,7 +753,7 @@ EVENT_FAMILIES = {
            {"anim": "look_around_curious", "quip": "Where was I?"}, cooldown_s=5400, min_level=2),
         _v("wake.rare_startled", RARITY_RARE, 5,
            {"anim": "startle_and_settle", "quip": "Oh! Didn't see you there."},
-           condition=_quiet_hours, cooldown_s=86400, min_level=4),
+           condition=lambda s, c: _quiet_hours(c), cooldown_s=86400, min_level=4),
     ],
     "flourish": [
         _v("flourish.common", RARITY_COMMON, 100, {"expression": "pirate_flourish"}),
@@ -600,19 +778,10 @@ EVENT_FAMILIES = {
         # opportunistically as texture ON TOP of the normal ambient
         # cycle (see the daemon's own integration), so an empty result
         # (None) is the expected, ordinary outcome almost every time.
-        # NOTE ON COOLDOWN LENGTH: unlike every OTHER family, "ambient"
-        # has no condition-free "common" baseline entry to dilute
-        # against (see the family-level comment above) - every ambient
-        # tick that isn't showing "pirate_flourish" calls roll_event()
-        # here, so an entry's OWN cooldown is the only thing standing
-        # between "uncommon" and "constant." A short cooldown was tried
-        # and caught live during this round's own development smoke
-        # test (it won almost every single ambient tick, immediately
-        # drowning out the plain ambient cycle AND bias_ambient_
-        # expression()'s mannerism layer, which only ever gets a chance
-        # to show through on ticks this family returns None) - these
-        # cooldowns are deliberately long enough (many hours, not
-        # minutes) to actually read as occasional.
+        # HOW OFTEN (2026-12-16): weights here are RATES, not shares - see
+        # AMBIENT_RATE_PER_WEIGHT_HOUR. This family used to pick a winner on
+        # every tick that had anything eligible, so a "secret" appeared
+        # within seconds of qualifying.
         _v("ambient.uncommon_skeptical", RARITY_UNCOMMON, 8,
            {"expression": "skeptical"}, cooldown_s=3600 * 10, min_level=2),
         _v("ambient.uncommon_curiouser", RARITY_UNCOMMON, 6,
@@ -620,11 +789,11 @@ EVENT_FAMILIES = {
         _v("ambient.secret_star", RARITY_SECRET, 0.15,
            {"scene": "shooting_star", "quip": "Make a wish."},
            condition=lambda s, c: c.get("idle_seconds", 0) >= 1800 and _quiet_hours(c),
-           cooldown_s=86400 * 14, min_level=3),
+           cooldown_s=86400 * 14, min_level=3, asleep=True),
         _v("ambient.secret_glimmer", RARITY_SECRET, 0.1,
            {"scene": "treasure_glimmer"},
            condition=lambda s, c: s["weights"].get("sociability", 0.5) < 0.3,
-           cooldown_s=86400 * 10, min_level=7),
+           cooldown_s=86400 * 10, min_level=7, asleep=True),
         _v("ambient.secret_night_watch", RARITY_SECRET, 0.1,
            {"scene": "night_watch"},
            # Future BH1750 hook: `ctx["hardware"]["ambient_lux"]` is
@@ -637,9 +806,14 @@ EVENT_FAMILIES = {
                (c.get("hardware") or {}).get("ambient_lux") is not None
                and c["hardware"]["ambient_lux"] < 5
            ),
-           cooldown_s=86400 * 5, min_level=4),
+           cooldown_s=86400 * 5, min_level=4, asleep=True),
     ],
 }
+
+# Expected appearances per eligible hour on screen, per unit of weight, for
+# "ambient": uncommon (8) about every 3 h, secret (0.15) about every 150 h,
+# each on top of its own cooldown.
+AMBIENT_RATE_PER_WEIGHT_HOUR = 0.044
 
 _forced_queue = []
 
@@ -684,6 +858,8 @@ def roll_event(family: str, state: dict, ctx: dict, rng: random.Random):
     for v in variants:
         if v["min_level"] > level:
             continue
+        if ctx.get("asleep") and not v["asleep"]:
+            continue
         if v["condition"] is not None and not v["condition"](state, ctx):
             continue
         if v["cooldown_s"] is not None:
@@ -695,6 +871,10 @@ def roll_event(family: str, state: dict, ctx: dict, rng: random.Random):
 
     if not pool:
         return None
+    if family == "ambient":
+        rate = AMBIENT_RATE_PER_WEIGHT_HOUR * sum(weights)
+        if rng.random() >= 1.0 - math.exp(-rate * ctx.get("dt", 3.0) / 3600.0):
+            return None
 
     chosen = rng.choices(pool, weights=weights, k=1)[0]
     if chosen["cooldown_s"] is not None:
@@ -794,15 +974,27 @@ def check_achievements(state: dict, ctx: dict) -> list:
 # cosmetic display is switched on right now. All XP sources here are
 # deliberately small and gated by award_once() - see the module header.
 
-def observe_boot(state: dict) -> None:
-    """Call exactly once, at daemon startup, before the main loop."""
+def observe_boot(state: dict, boot_id: str = None, booted_at: float = None) -> bool:
+    """Call once at daemon startup. Counts a boot of the device, not a
+    restart of the daemon (an update is not a voyage). A save from before
+    boot ids were recorded was already counted if it was written since
+    `booted_at`. With no boot id at all, every call counts."""
+    seen = state.get("last_boot_id")
+    if boot_id is not None:
+        state["last_boot_id"] = boot_id
+        counted = seen == boot_id or (
+            seen is None and booted_at is not None
+            and state["stats"]["boots_observed"] > 0 and state["updated_at"] >= booted_at)
+        if counted:
+            return False
     state["stats"]["boots_observed"] += 1
+    return True
 
 
 def observe_tick(state: dict, ctx: dict) -> dict:
     """`ctx` (all already computed by the daemon from data it reads
     anyway - nothing new is polled here):
-      now, dt (seconds since the last tick), tier, current_clients
+      now, dt (MEASURED monotonic seconds since the last tick), tier, current_clients
       (int or None), ssh_active (bool), idle_seconds (float),
       emergency_exercised (bool - True exactly on an emergency->normal
       transition tick), silly_enabled (bool), external_radio (bool),
@@ -819,6 +1011,7 @@ def observe_tick(state: dict, ctx: dict) -> dict:
     # Lifetime uptime counts all operational time, any tier - it's a
     # fact about the device, not a reward for being perfectly healthy.
     state["stats"]["lifetime_uptime_seconds"] += dt
+    relax_weights(state, dt)
 
     # Passive XP: healthy ("ok") operation earns slightly more per hour
     # than "warning" (the known chronic condition) - both earn something,
@@ -845,8 +1038,6 @@ def observe_tick(state: dict, ctx: dict) -> dict:
             if award_once(state, "xp.client_arrival", now, daily_cap=10):
                 add_xp(state, 8)
             nudge_weight(state, "sociability", 1.0)
-        elif (current_clients or 0) == 0 and (prev or 0) == 0:
-            nudge_weight(state, "sociability", 0.4)  # slow decay toward solitude while quiet
         state["_last_clients_seen"] = current_clients
 
     if ctx.get("ssh_active") and award_once(state, "xp.ssh_daily", now, cooldown_s=3600):
@@ -902,17 +1093,6 @@ def observe_tick(state: dict, ctx: dict) -> dict:
     }
 
 
-def maybe_save_and_report(state: dict, dirty: bool, last_save_at: float, now: float, log=None):
-    """Coalesced save: writes at most once every SAVE_COALESCE_SECONDS,
-    and only if something actually changed since the last write - most
-    ticks do zero disk I/O. Returns (new_last_save_at, did_save) -
-    `new_last_save_at` is unchanged unless a write actually happened."""
-    if dirty and (now - last_save_at) >= SAVE_COALESCE_SECONDS:
-        save_state(state, log=log)
-        return now, True
-    return last_save_at, False
-
-
 # --- Reset / import, single-writer design -----------------------------
 # `piratebox-silly` (unprivileged) never writes progression.json
 # directly - only this daemon process does, avoiding any concurrent-
@@ -962,27 +1142,6 @@ def check_reset_request(state: dict, markers: dict, log=None) -> bool:
     return True
 
 
-def _validate_importable(candidate) -> bool:
-    """Deliberately conservative structural validation (no schema
-    library, no new dependency) - enough to refuse anything that would
-    KeyError or produce nonsense downstream, not a full type-checker.
-    Anything this rejects is left completely unadopted - the live state
-    is simply untouched, per the "corruption must never impair anything"
-    reliability requirement."""
-    if not isinstance(candidate, dict) or candidate.get("schema_version") != SCHEMA_VERSION:
-        return False
-    xp = candidate.get("xp")
-    if not isinstance(xp, dict) or not isinstance(xp.get("total"), (int, float)) or xp.get("total") < 0:
-        return False
-    if not isinstance(candidate.get("stats"), dict):
-        return False
-    if not isinstance(candidate.get("achievements"), list):
-        return False
-    if not all(isinstance(a, str) for a in candidate["achievements"]):
-        return False
-    return True
-
-
 def check_import_request(state: dict, markers: dict, log=None) -> bool:
     """Returns True if an import was just adopted. An invalid/malformed
     staged file is rejected and logged - live state is left completely
@@ -1004,7 +1163,7 @@ def check_import_request(state: dict, markers: dict, log=None) -> bool:
         if log is not None:
             log.warning("Progression import request unreadable/invalid JSON (%s) - ignored.", exc)
         return False
-    if not _validate_importable(candidate):
+    if not valid_state(candidate):
         if log is not None:
             log.warning("Progression import request failed validation - ignored, live state unchanged.")
         return False
@@ -1057,15 +1216,18 @@ def _trait_label(value: float, low: str, mid: str, high: str) -> str:
     return mid
 
 
-def personality_traits(weights: dict) -> dict:
+def personality_traits(weights: dict, stats: dict = None) -> dict:
     """Broad, human-readable trait labels derived from the bounded
     weights - never the raw floats (see the module header's "NOT
     machine learning" note). Any presentation layer (this web page, a
-    future status light) should use this, never `weights` directly."""
+    future status light) should use this, never `weights` directly.
+    Resilience starts mid-scale and only rises, so "Untested" comes from
+    the record itself: no Emergency Mode exercise yet."""
+    untested = stats is not None and not stats.get("emergency_exercises")
     return {
         "sociability": _trait_label(weights.get("sociability", 0.5), "Solitary", "Balanced", "Social"),
         "vigilance": _trait_label(weights.get("vigilance", 0.5), "Relaxed", "Watchful", "Vigilant"),
-        "resilience": _trait_label(weights.get("resilience", 0.5), "Untested", "Steady", "Resilient"),
+        "resilience": "Untested" if untested else _trait_label(weights.get("resilience", 0.5), "Untested", "Steady", "Resilient"),
     }
 
 
@@ -1093,6 +1255,7 @@ def build_public_summary(state: dict, now: float = None) -> dict:
         achievements.append({
             "name": spec["name"],
             "hidden": bool(spec["hidden"]),
+            "earned": True,   # by construction; a missing date is not "locked"
             "unlocked_at": unlocked_at.get(aid),  # None for pre-existing unlocks
             # Spoiler-safe MEANING only (see _mk()'s own header) - safe
             # to include here specifically because this loop only ever
@@ -1113,6 +1276,7 @@ def build_public_summary(state: dict, now: float = None) -> dict:
     return {
         "available": True,
         "generated_at": now,
+        "saved_at": state.get("updated_at"),   # how current the figures are
         "device": {"name": state.get("device", {}).get("name") or "Unnamed PirateBox"},
         "xp": {
             "total": xp_total,
@@ -1125,7 +1289,7 @@ def build_public_summary(state: dict, now: float = None) -> dict:
         "stats": dict(state.get("stats", {})),
         "achievements": achievements,
         "history": history,
-        "traits": personality_traits(state.get("weights", {})),
+        "traits": personality_traits(state.get("weights", {}), state.get("stats", {})),
         "hardware": read_hardware_signals(),  # {} in this file alone (nothing
         # registered at import time by design) - a running daemon that has
         # registered a reader (ambient_lux, since 2026-09-07) sees it here too;
@@ -1139,8 +1303,8 @@ if __name__ == "__main__":
     # request. Always prints valid JSON, even on total failure, so the
     # caller's redirect is never at risk of writing garbage.
     try:
-        _state = load_state()
-        _summary = build_public_summary(_state)
+        _state, _source = load_with_source()
+        _summary = build_public_summary(_state) if _source not in ("lost", "new") else {"available": False}
     except Exception:  # noqa: BLE001 - this must never fail to produce valid JSON
         _summary = {"available": False}
     print(json.dumps(_summary))

@@ -555,11 +555,11 @@ if (!function_exists('piratebox_display_str')) {
         }
         $ach = [];
         foreach (is_array($d['achievements'] ?? null) ? $d['achievements'] : [] as $a) {
-            $unlocked = is_numeric($a['unlocked_at'] ?? null);
-            $hidden = !empty($a['hidden']) && !$unlocked;
-            $ach[] = ['name' => $hidden ? '???' : piratebox_display_str($a['name'] ?? null, 40),
-                      'description' => $hidden ? 'A secret yet to be discovered.' : piratebox_display_str($a['description'] ?? null, 140),
-                      'unlocked_at' => $unlocked ? (int) $a['unlocked_at'] : null];
+            // The export lists earned achievements only. The oldest ones were
+            // earned before dates were recorded: a missing date is not "locked".
+            $ach[] = ['name' => piratebox_display_str($a['name'] ?? null, 40),
+                      'description' => piratebox_display_str($a['description'] ?? null, 140),
+                      'unlocked_at' => is_numeric($a['unlocked_at'] ?? null) ? (int) $a['unlocked_at'] : null];
         }
         $statsKeep = ['lifetime_uptime_seconds', 'boots_observed', 'total_client_encounters', 'max_simultaneous_clients',
                       'emergency_exercises', 'rare_events_witnessed', 'silly_days_used'];
@@ -579,7 +579,7 @@ if (!function_exists('piratebox_display_str')) {
         $xp = is_array($d['xp'] ?? null) ? $d['xp'] : [];
         return [
             'available' => true,
-            'stale' => (time() - (int) ($d['generated_at'] ?? 0)) > PIRATEBOX_PROGRESSION_STALE_AFTER,
+            'stale' => piratebox_progression_is_stale($d, time()),
             'name' => piratebox_display_str($d['device']['name'] ?? 'PirateBox', 40),
             'title' => piratebox_display_str($d['title'] ?? null, 40),
             'level' => piratebox_display_int($xp['level'] ?? null), 'xp' => piratebox_display_int($xp['total'] ?? null),

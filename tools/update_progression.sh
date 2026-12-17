@@ -48,10 +48,11 @@
 # hostapd/dnsmasq/nginx/php-fpm or any core PirateBox function - worst
 # case, Silly Mode/the OLED face stops updating until fixed.
 #
-# Durable state is untouched by this script: /var/lib/piratebox-oled/
-# progression.json (XP, levels, achievements already unlocked, history)
-# is never written, moved, or reset here - only the CODE that reads and
-# renders it changes. An achievement a device already discovered before
+# Durable state (2026-12-16, docs/PROGRESSION-RELIABILITY.md): XP,
+# achievements and history are never reset. The save is copied first, and if
+# the running daemon predates save-on-stop, the progress it only holds in
+# memory is copied out, checked, and becomes the save. On any failure the
+# previous code is put back. An achievement a device already discovered before
 # this update keeps its exact unlock timestamp and XP; it simply gains
 # a description the next time the daemon builds its public summary.
 
@@ -64,15 +65,86 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-for f in piratebox_progression.py piratebox_oled_daemon.py piratebox_bh1750.py piratebox_glance.py piratebox_fieldsync_oled.py piratebox_admin_tls_oled.py; do
-    cp "$REPO_ROOT/$f" "/usr/local/bin/$f"
-    chown root:root "/usr/local/bin/$f"
-    chmod 755 "/usr/local/bin/$f"
-    echo "Copied $f -> /usr/local/bin/$f"
-done
+BIN=/usr/local/bin
+STATE_DIR=/var/lib/piratebox-oled
+SAVE="$STATE_DIR/progression.json"
+STAMP=$(date +%Y%m%d-%H%M%S)
+KEEP="$STATE_DIR/update-$STAMP"        # save, rescued state and old code, kept
+UNIT=/etc/systemd/system/piratebox-oled.service
+TMPFILES=/etc/tmpfiles.d/piratebox-tmp.conf
+FILES=(piratebox_progression.py piratebox_oled_daemon.py piratebox_expressions.py
+       piratebox_glance.py piratebox_bh1750.py piratebox_fieldsync_oled.py piratebox_admin_tls_oled.py)
 
-systemctl restart piratebox-oled
-sleep 3
+python3 -c 'import ast,sys
+for f in sys.argv[1:]: ast.parse(open(f).read(), f)' "${FILES[@]/#/$REPO_ROOT/}"
+
+mkdir -m 0750 "$KEEP"
+for f in "${FILES[@]}"; do if [ -e "$BIN/$f" ]; then cp -p "$BIN/$f" "$KEEP/"; fi; done
+cp -p "$BIN/piratebox-silly" "$UNIT" "$TMPFILES" "$KEEP/"
+if [ -e "$SAVE" ]; then cp -p "$SAVE" "$KEEP/progression.json"; fi
+
+# A daemon from before 2026-12-16 does not save when stopped. Copy its unsaved
+# progress out of memory first, and refuse to stop it if that fails.
+PID=$(systemctl show -p MainPID --value piratebox-oled)
+RESCUED=""
+if [ "${PID:-0}" -gt 0 ] && [ -e "$SAVE" ] && ! grep -q "^class Saver" "$BIN/piratebox_progression.py"; then
+    if python3 "$REPO_ROOT/tools/progression_memory_rescue.py" --pid "$PID" --disk "$SAVE" --out "$KEEP/rescued.json"; then
+        RESCUED="$KEEP/rescued.json"
+    elif [ "${1:-}" != "--accept-progress-loss" ]; then
+        echo >&2
+        echo "STOPPED: nothing was installed or restarted; the running daemon still holds its progress." >&2
+        echo "To update anyway and lose what it never saved, re-run with --accept-progress-loss." >&2
+        exit 1
+    fi
+fi
+
+rollback() {
+    trap - ERR
+    echo "UPDATE FAILED - putting the previous code back. Progression data is kept." >&2
+    systemctl stop piratebox-oled || true
+    for f in "${FILES[@]}" piratebox-silly; do if [ -e "$KEEP/$f" ]; then cp -p "$KEEP/$f" "$BIN/$f"; fi; done
+    cp -p "$KEEP/piratebox-oled.service" "$UNIT"
+    cp -p "$KEEP/piratebox-tmp.conf" "$TMPFILES"
+    systemctl daemon-reload
+    systemctl start piratebox-oled || true
+    exit 1
+}
+trap rollback ERR
+
+systemctl stop piratebox-oled
+if [ -n "$RESCUED" ]; then
+    install -o piratebox-gpio -g gpio -m 0640 "$RESCUED" "$SAVE.rescued"
+    mv "$SAVE.rescued" "$SAVE"
+    sync -f "$SAVE"
+fi
+for f in "${FILES[@]}" piratebox-silly; do
+    install -o root -g root -m 0755 "$REPO_ROOT/$f" "$BIN/$f"
+    echo "Installed $BIN/$f"
+done
+install -o root -g root -m 0644 "$REPO_ROOT/etc/systemd/system/piratebox-oled.service" "$UNIT"
+install -o root -g root -m 0644 "$REPO_ROOT/etc/tmpfiles.d/piratebox-tmp.conf" "$TMPFILES"
+systemctl daemon-reload
+systemctl start piratebox-oled
+sleep 12
+
+# The new daemon must be up and have saved a state at least as far along as
+# what it was given.
+systemctl is-active --quiet piratebox-oled
+python3 - "$SAVE" "${RESCUED:-$KEEP/progression.json}" <<'PYEOF'
+import json, os, sys, time
+new = json.load(open(sys.argv[1]))
+if os.path.exists(sys.argv[2]):
+    old = json.load(open(sys.argv[2]))
+    assert new["device"] == old["device"], "identity changed"
+    assert new["xp"]["total"] >= old["xp"]["total"] and new["xp"]["level"] >= old["xp"]["level"], "XP went back"
+    assert new["achievements"][:len(old["achievements"])] == old["achievements"], "achievements changed"
+    assert new["stats"]["lifetime_uptime_seconds"] >= old["stats"]["lifetime_uptime_seconds"], "uptime went back"
+assert time.time() - new["updated_at"] < 60, "the new daemon has not saved"
+print(f"Verified: {new['device']['name']}, level {new['xp']['level']}, {new['xp']['total']} XP, "
+      f"{new['stats']['lifetime_uptime_seconds'] / 86400:.2f} days, {len(new['achievements'])} achievements.")
+PYEOF
+trap - ERR
+echo "Previous code and save kept in $KEEP"
 systemctl status piratebox-oled --no-pager -l || true
 echo
 echo "Recent journal:"

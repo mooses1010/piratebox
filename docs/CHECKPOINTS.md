@@ -2311,3 +2311,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Switched on by the operator (2026-12-15)** and checked against the live feeds; the own radio was then removed from the list (MESH-DESIGN §24).
 - **Tests:** full suite **64/64** (new `test_mesh_nodes_js.py` executes the page scripts; mesh web 140).
 - **Not validated:** appearance in a real browser.
+
+
+## 2026-12-16 - Progression reliability
+- **Implemented:** see `docs/PROGRESSION-RELIABILITY.md`. Web and backup parts live on merge/deploy; the daemon part needs `sudo bash tools/update_progression.sh`, which rescues unsaved progress first and rolls the code back on failure.
+- **Tests:** new `test_progression_reliability.py` (27). The update script was rehearsed against the old daemon in a sandbox, including a forced rollback.
+- **Not validated:** the new daemon on the real OLED, a real reboot and a real low-battery shutdown.
