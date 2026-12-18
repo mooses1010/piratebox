@@ -1567,3 +1567,21 @@ the running firmware (first 4 MB, all the partition table covers) and modules,
 flashes, installs the daemon/sampler/OLED modules and verifies. It prints the undo
 command. Web pages: `piratebox_deploy.sh`. Tests: `tools/test_bme280.py` (runs
 the real drivers against a simulated I2C bus), `tools/test_climate_web.php`.
+
+The script checks every tool and file it needs before stopping the service. (The
+first live run stopped after its backup, before flashing, because `xxd` was not
+installed; `od` is used now.)
+
+### 26f. Installed and verified (2026-12-17)
+
+- Firmware `0.3.0` flashed 22:55 over the direct USB connection. Chip id `0x60`
+  at 0x76, BH1750 at 0x23, `capabilities` `temp_internal`/`bh1750`/`bme280`.
+- First readings: 28.6 degC, 51 % RH, 1001.6 hPa, dew point 17.5 degC. Over one
+  minute: 28.64-28.67 degC, 51.0-51.3 %, 1001.57-1001.67 hPa.
+- All five commissioned probes listed as disconnected (harness unplugged on
+  purpose). History samples recorded on the normal timer.
+- First 7 minutes: no resets, no malformed lines, no USB or undervoltage kernel
+  messages. Supervisor daemon about 0.4 % CPU, 14 MB.
+- Not yet seen on hardware: unplugging and replugging a sensor while running
+  (simulated only), the pressure trend (needs three hours), and accuracy against
+  a reference instrument.

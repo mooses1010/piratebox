@@ -2323,3 +2323,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Implemented:** see `docs/VOYAGES-AND-ORDERS.md`. Web part live on deploy; the daemon part needs `sudo bash tools/update_progression.sh`.
 - **Tests:** new `test_rpg.py` (27) and `test_rpg_web.py` (4, runs the real page and Live Display script). The new daemon ran on a copy of the live save: XP, achievements and history intact.
 - **Not validated:** a real voyage, a real shutdown during one, the new scenes on the real OLED, page layout in a real browser.
+
+
+## 2026-12-17 - BME280 enclosure climate and sensor recovery
+- **Live:** firmware `0.3.0`, Pi modules and web pages (`be4e3fd`). See `docs/ESP32-SUPERVISOR-DESIGN.md` §26, live results in §26f.
+- **Tests:** 68 of 69 files pass; new `test_bme280.py` (28) and `test_climate_web.php` (59). `test_progression_reliability.py` has 3 failures (XP total 3015 instead of 2825) that also occur on the previous `main` (`4251699`); not investigated here.
+- **Rollback:** web `~/piratebox-backups/bme280-pre-pre-20261217-225818/`; firmware `0.2.0` and the previous Pi modules `~/piratebox-esp32-firmware-backups/pre-update-20261217-225240/`.
+- **Not validated:** hot unplugging on real hardware, the three-hour trend, page layout in a real browser.
