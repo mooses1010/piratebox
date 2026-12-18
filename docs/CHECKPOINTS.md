@@ -2349,3 +2349,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Tests:** all 73 test files pass (`test_geo.php` failed once on a shadowed name, fixed and passed). New: `test_display_fit.py`. Layout checked in a temporary Chromium, removed afterwards.
 - **Rollback:** `~/piratebox-backups/ld-fit-pre-pre-20261218-005532/`.
 - **Not validated:** the operator's own monitor and TV; phones in landscape or with several alerts still lose content on the densest screens.
+
+## 2026-12-18 - Voyage Computer
+- **Live:** web `aba3e95`; supervisor and OLED modules from the same commit, installed by the operator with `tools/update_voyage_computer.sh`. Firmware unchanged (`0.4.1`). Account: `docs/VOYAGE-COMPUTER.md`.
+- **Tests:** all 77 test files pass. New: `test_trip.py`, `test_trip_daemon.py`, `test_trip_web.php`, `test_trip_js.py`. Layout checked in a temporary Chromium, removed afterwards.
+- **Verified live:** real fix, altitude steadied by pressure, 0 m counted in a minute at rest; progression kept (3060 XP, level 12, 21 achievements); public pages and feeds give no trip figures by default; private file still 0640. Supervisor uses 1.66667 % of one core and 17 MB, OLED daemon 0.716667 % and 32 MB.
+- **Rollback:** services `sudo bash tools/update_voyage_computer.sh --undo /var/lib/piratebox-esp32/update-20261218-021119`; Captain's Log and OLED files in `/var/lib/piratebox-oled/update-20261218-021121/`; web `~/piratebox-backups/voyage-pre-pre-20261218-020748/`.
+- **Not validated:** any real journey (distance, climb, battery and mesh figures), a trip started from the live admin page, the operator's own screens, the physical OLED trip page.

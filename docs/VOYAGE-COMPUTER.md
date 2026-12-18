@@ -1,6 +1,6 @@
 # Voyage Computer
 
-Status: software complete, tested with simulated journeys 2026-12-18. **Not
+Status: live since 2026-12-18, tested with simulated journeys. **Not
 yet checked against a real drive or walk** (see "Still to be proven").
 
 An offline trip computer built from what was already there: the GNSS receiver
