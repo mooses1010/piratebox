@@ -80,17 +80,20 @@ def classify_esp32_supervisor(diag: dict) -> str:
 
 
 def classify_simple_sensor(diag: dict, capability: str) -> str:
-    """For a sensor whose export shape is one flat {ok, value, unit}
-    dict directly under sensors[capability] - covers both temp_internal
-    and bh1750 today; any future single-value ESP32 sensor (e.g.
-    BME280's individual fields) fits the same shape without a new
-    function."""
+    """For a sensor whose export shape is one flat dict with an "ok" flag
+    directly under sensors[capability]: temp_internal, bh1750, bme280.
+
+    Absent from `capabilities` means "not seen since the ESP32 booted":
+    UNAVAILABLE if this device is known to have the sensor
+    (`known_capabilities`), NOT_INSTALLED only if it never had one."""
     link_state = classify_esp32_supervisor(diag)
     if link_state != "AVAILABLE":
         return link_state
-    if capability not in (diag.get("capabilities") or []):
-        return "NOT_INSTALLED"
     reading = (diag.get("sensors") or {}).get(capability)
+    if capability not in (diag.get("capabilities") or []):
+        if isinstance(reading, dict) and reading.get("err") == "wrong_chip":
+            return "DEGRADED"  # something else answers at its address
+        return "UNAVAILABLE" if capability in (diag.get("known_capabilities") or []) else "NOT_INSTALLED"
     if not isinstance(reading, dict):
         # Capability was advertised in the hello/capabilities list but
         # this particular sensors message didn't carry it - genuinely
@@ -110,7 +113,11 @@ def classify_ds18b20_bus(diag: dict, commissioned_roms=()) -> dict:
 
         {"state": ..., "bus_ok": bool|None, "probes_ok": int,
          "probes_expected": int, "missing_commissioned": [rom, ...],
-         "failing_commissioned": [rom, ...]}
+         "failing_commissioned": [rom, ...], "seen_since_boot": bool}
+
+    `seen_since_boot` is False when no probe at all has answered since the
+    ESP32 started: the harness was already unplugged, as opposed to lost
+    while running. The state is UNAVAILABLE either way.
 
     `missing_commissioned` = a commissioned ROM absent from this
     cycle's probes entirely. `failing_commissioned` = a commissioned
@@ -123,6 +130,7 @@ def classify_ds18b20_bus(diag: dict, commissioned_roms=()) -> dict:
         "probes_expected": len(commissioned_roms),
         "missing_commissioned": [],
         "failing_commissioned": [],
+        "seen_since_boot": False,
     }
 
     link_state = classify_esp32_supervisor(diag)
@@ -136,7 +144,7 @@ def classify_ds18b20_bus(diag: dict, commissioned_roms=()) -> dict:
         # device previously had commissioned identities and the
         # capability itself has now vanished.
         state = "UNAVAILABLE" if commissioned_roms else "NOT_INSTALLED"
-        return {"state": state, **base}
+        return {"state": state, **base, "missing_commissioned": sorted(commissioned_roms)}
 
     ds18b20 = (diag.get("sensors") or {}).get("ds18b20")
     if not isinstance(ds18b20, dict):
@@ -156,6 +164,7 @@ def classify_ds18b20_bus(diag: dict, commissioned_roms=()) -> dict:
         "probes_expected": len(commissioned_roms),
         "missing_commissioned": missing,
         "failing_commissioned": failing,
+        "seen_since_boot": True,
     }
 
     if bus_ok is False:

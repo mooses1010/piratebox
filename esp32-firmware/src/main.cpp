@@ -28,7 +28,9 @@
 
 #include "protocol.h"
 #include "sensors.h"
+#include "i2c_bus.h"
 #include "bh1750.h"
+#include "bme280.h"
 #include "ds18b20.h"
 
 // --- Timing ----------------------------------------------------------
@@ -45,7 +47,7 @@ static unsigned long heartbeatSeq = 0;
 static unsigned long sensorsSeq = 0;
 
 static bool tempInternalAvailable = false;
-static bool bh1750Available = false;
+static int announcedCapabilities = 0;
 
 static String inputBuffer;
 
@@ -85,9 +87,17 @@ static void sendLine(const String &line) {
     Serial.print('\n');
 }
 
+// Number of external sensors seen since boot. Only ever grows.
+static int capabilityCount() {
+    return (pb_bh1750_reading().everFound ? 1 : 0) + (pb_bme280_reading().everFound ? 1 : 0) +
+           (pb_ds18b20_ever_found_a_probe() ? 1 : 0);
+}
+
 static void sendHello() {
+    announcedCapabilities = capabilityCount();
     sendLine(pb_build_hello(macAddressString(), resetReasonString(), millis(),
-                             bh1750Available, pb_ds18b20_ever_found_a_probe()));
+                             pb_bh1750_reading().everFound, pb_bme280_reading().everFound,
+                             pb_ds18b20_ever_found_a_probe()));
 }
 
 static void handleLine(const String &line) {
@@ -143,10 +153,11 @@ void setup() {
     esp_task_wdt_add(NULL);
 
     tempInternalAvailable = pb_sensor_temp_internal_init();
-    // Real probe, not an assumption - see bh1750.cpp's header. Expected
-    // to report false until the operator physically wires one; the
-    // capability then appears on its own on the very next boot.
-    bh1750Available = pb_sensor_bh1750_init();
+    // Real probes, not assumptions. A sensor absent now is looked for
+    // again every 30 s (i2c_bus.h) and announced when it appears.
+    pb_i2c_begin();
+    pb_bh1750_init();
+    pb_bme280_init();
     // Real bus search, not an assumption - see ds18b20.cpp's header.
     // Expected to find zero probes until the operator physically wires
     // them; the bus itself always "initializes" successfully either way.
@@ -174,6 +185,14 @@ void loop() {
     // slower internal cadence regardless of how often this outer loop
     // spins, so calling it every iteration costs nothing when idle.
     pb_ds18b20_tick(now);
+    pb_bh1750_tick(now);
+    pb_bme280_tick(now);
+
+    // A sensor connected after boot: tell the Pi without waiting for it to
+    // ask. uptime keeps rising, so the Pi does not read this as a reboot.
+    if (capabilityCount() != announcedCapabilities) {
+        sendHello();
+    }
 
     if (now - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
         lastHeartbeatAt = now;
@@ -184,8 +203,6 @@ void loop() {
         lastSensorsAt = now;
         float tempC = 0.0f;
         bool tempOk = tempInternalAvailable && pb_sensor_temp_internal_read(tempC);
-        float lux = 0.0f;
-        bool bh1750Ok = bh1750Available && pb_sensor_bh1750_read(lux);
         // DS18B20 values are whatever its own last completed ~30s cycle
         // computed - this 5s "sensors" send just reports the latest
         // known state, it never triggers a new conversion itself.
@@ -194,7 +211,8 @@ void loop() {
         for (int i = 0; i < probeCount; i++) {
             probeSnapshot[i] = pb_ds18b20_probe_at(i);
         }
-        sendLine(pb_build_sensors(sensorsSeq++, tempC, tempOk, bh1750Available, lux, bh1750Ok,
+        sendLine(pb_build_sensors(sensorsSeq++, tempC, tempOk,
+                                   pb_bh1750_reading(), pb_bme280_reading(), now,
                                    pb_ds18b20_ever_found_a_probe(), pb_ds18b20_bus_ok(),
                                    probeCount, probeSnapshot));
     }

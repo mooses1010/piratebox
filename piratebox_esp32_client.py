@@ -57,6 +57,8 @@ def get_diagnostics() -> dict:
         "uptime_ms": data.get("uptime_ms"),
         "reboot_count": data.get("reboot_count"),
         "capabilities": data.get("capabilities") or [],
+        "known_capabilities": data.get("known_capabilities") or [],
+        "i2c_devices": data.get("i2c_devices"),
         "sensors": data.get("sensors") or {},
         "malformed_lines": data.get("malformed_lines"),
         "export_age_seconds": round(age, 1),
@@ -79,6 +81,17 @@ def read_temp_internal():
         return None
     value = reading.get("value")
     return float(value) if isinstance(value, (int, float)) else None
+
+
+def current_climate(diag: dict):
+    """The BME280 reading from a get_diagnostics() snapshot, or None unless
+    it is current and good. Air INSIDE the enclosure, canonical units."""
+    if not diag.get("connected") or diag.get("stale"):
+        return None
+    reading = (diag.get("sensors") or {}).get("bme280")
+    if not isinstance(reading, dict) or reading.get("ok") is not True:
+        return None
+    return reading
 
 
 def _ds18b20_block():

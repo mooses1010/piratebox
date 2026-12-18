@@ -157,9 +157,11 @@ if (!function_exists('piratebox_classify_esp32_link')) {
 
 if (!function_exists('piratebox_classify_simple_sensor')) {
     /**
-     * For a sensor whose export shape is one flat {ok, value, unit}
-     * dict directly under sensors[$capability] - covers temp_internal
-     * and bh1750 today.
+     * For a sensor whose export shape is one flat dict with an "ok" flag
+     * directly under sensors[$capability]: temp_internal, bh1750, bme280.
+     * Same rules as piratebox_hardware_health.classify_simple_sensor():
+     * a sensor not seen since the ESP32 booted is UNAVAILABLE if this
+     * device is known to have it, NOT_INSTALLED only if it never did.
      *
      * @param array{installed: bool, connected: bool, stale: bool} $status
      * @param array<string, mixed> $decoded Full decoded export (for
@@ -172,10 +174,14 @@ if (!function_exists('piratebox_classify_simple_sensor')) {
             return $linkState;
         }
         $capabilities = is_array($decoded['capabilities'] ?? null) ? $decoded['capabilities'] : [];
-        if (!in_array($capability, $capabilities, true)) {
-            return 'NOT_INSTALLED';
-        }
         $sensors = is_array($decoded['sensors'] ?? null) ? $decoded['sensors'] : [];
+        if (!in_array($capability, $capabilities, true)) {
+            if (($sensors[$capability]['err'] ?? null) === 'wrong_chip') {
+                return 'DEGRADED';  // something else answers at its address
+            }
+            $known = is_array($decoded['known_capabilities'] ?? null) ? $decoded['known_capabilities'] : [];
+            return in_array($capability, $known, true) ? 'UNAVAILABLE' : 'NOT_INSTALLED';
+        }
         $reading = $sensors[$capability] ?? null;
         if (!is_array($reading)) {
             return 'UNKNOWN';
@@ -215,7 +221,9 @@ if (!function_exists('piratebox_classify_ds18b20_bus')) {
 
         if (!in_array('ds18b20', $capabilities, true)) {
             $state = $commissionedRoms !== [] ? 'UNAVAILABLE' : 'NOT_INSTALLED';
-            return ['state' => $state] + $base + ['probes_expected' => count($commissionedRoms)];
+            $missing = array_map('strval', $commissionedRoms);
+            sort($missing);
+            return ['state' => $state, 'probes_expected' => count($missing), 'missing_commissioned' => $missing] + $base;
         }
         if ($ds18b20 === null) {
             return ['state' => 'UNKNOWN'] + $base;
@@ -285,8 +293,12 @@ if (!function_exists('piratebox_get_ds18b20_probes')) {
      * instead so the page can honestly say "N more probe(s) detected,
      * not yet set up" without exposing anything about them.
      *
+     * A commissioned probe that is not on the bus right now is listed too,
+     * with `connected` false (2026-12-17), so "unplugged" can be told from
+     * "connected but failing to read" (`ok` false, `connected` true).
+     *
      * @param ?array{data: array<string, mixed>, stale: bool} $export
-     * @return array{probes: list<array{label: string, has_name: bool, value_c: ?float, ok: bool}>, uncommissioned_count: int}
+     * @return array{probes: list<array{label: string, has_name: bool, value_c: ?float, ok: bool, connected: bool}>, uncommissioned_count: int}
      */
     function piratebox_get_ds18b20_probes(?array $export = null): array
     {
@@ -310,6 +322,13 @@ if (!function_exists('piratebox_get_ds18b20_probes')) {
         }
         $readings = is_array($ds18b20['probes'] ?? null) ? $ds18b20['probes'] : [];
 
+        $commissioned = is_array($ds18b20['commissioned'] ?? null) ? $ds18b20['commissioned'] : [];
+        foreach ($commissioned as $rom => $info) {
+            if (is_array($info) && !isset($readings[$rom])) {
+                $readings[$rom] = ['ok' => false, 'absent' => true] + $info;
+            }
+        }
+
         $display = [];
         $uncommissionedCount = 0;
         foreach ($readings as $rom => $reading) {
@@ -330,6 +349,7 @@ if (!function_exists('piratebox_get_ds18b20_probes')) {
                 'has_name' => $name !== '',
                 'value_c' => $value,
                 'ok' => $ok && $value !== null,
+                'connected' => !isset($reading['absent']),
                 'sort_key' => $name !== '' ? "0:{$name}" : sprintf('1:%05d', $physicalIndex ?? 0),
             ];
         }

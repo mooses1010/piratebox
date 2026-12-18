@@ -5,11 +5,11 @@ require_once __DIR__ . '/../../../includes/sensors.php';
 require_once __DIR__ . '/../../../includes/esp32_supervisor.php';
 require_once __DIR__ . '/../../../includes/history.php';
 require_once __DIR__ . '/../../../includes/temp_unit.php';
+require_once __DIR__ . '/../../../includes/climate.php';
 
 // Environment - live readings from PirateBox's onboard sensors
 // (2026-09-07). First real sensor: BH1750 ambient light. Designed to
-// grow: a future commissioned sensor (BME280 temperature/humidity/
-// pressure, DS18B20 probes, INA226 power telemetry, or something
+// grow: a future commissioned sensor (INA226 power telemetry, or something
 // behind a future ESP32-S3 supervisor) gets its OWN reading function
 // in includes/sensors.php and its OWN conditionally-rendered section
 // below, following the exact same pattern as Ambient Light - never
@@ -77,8 +77,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'set_t
 $ambientLight = piratebox_get_ambient_light_reading();
 $esp32 = piratebox_get_esp32_supervisor_status();
 $ds18b20 = piratebox_get_ds18b20_probes();
+$climate = piratebox_get_climate();
 $historyCatalog = piratebox_history_catalog();
-$hasHistory = $historyCatalog['ambient_light'] !== null || $historyCatalog['esp32_temp'] !== null || $historyCatalog['probes'] !== []
+$hasHistory = $historyCatalog['ambient_light'] !== null || $historyCatalog['esp32_temp'] !== null || $historyCatalog['probes'] !== [] || $historyCatalog['climate'] !== null
     || $historyCatalog['ups_voltage'] !== null || $historyCatalog['ups_current'] !== null;
 // Temperature display-unit preference (2026-09-08) - purely a
 // presentation choice, applied here at the render boundary only; the
@@ -92,6 +93,8 @@ $tempUnitSymbol = piratebox_temp_unit_symbol($tempUnit);
 // up as the literal text "&deg;C" instead of being entity-decoded (JSON
 // isn't HTML - nothing decodes entities in a fetch() response).
 $tempUnitSymbolRaw = $tempUnit === 'F' ? '°F' : '°C';
+$climateText = piratebox_climate_text($climate, $climate['available'] ? piratebox_pressure_tendency() : null, $tempUnit);
+$climateProblem = piratebox_climate_problem($climate);
 
 // Narrow, range/query-selection history endpoint (2026-09-08) - never
 // dumps the whole stored file, only the points inside the requested
@@ -137,6 +140,14 @@ if (($_GET['history'] ?? '') === '1') {
     } elseif ($group === 'esp32_temp' && $historyCatalog['esp32_temp'] !== null) {
         $q = piratebox_history_query($historyCatalog['esp32_temp']['signal_id'], $rangeSeconds);
         $series[] = ['label' => 'ESP32 chip', 'points' => $convertPoints($q['points'])];
+    } elseif (isset(PIRATEBOX_CLIMATE_CHARTS[$group]) && $historyCatalog['climate'] !== null) {
+        [, $kind, $signals] = PIRATEBOX_CLIMATE_CHARTS[$group];
+        foreach ($signals as $signalId => $label) {
+            $points = piratebox_history_query($signalId, $rangeSeconds)['points'];
+            if ($points !== []) {
+                $series[] = ['label' => $label, 'points' => $kind === 'temp' ? $convertPoints($points) : $points];
+            }
+        }
     } elseif ($group === 'probes') {
         foreach ($historyCatalog['probes'] as $probe) {
             $q = piratebox_history_query($probe['signal_id'], $rangeSeconds);
@@ -181,6 +192,7 @@ if (($_GET['fetch'] ?? '') === '1') {
             fn($p) => [
                 'label' => $p['label'],
                 'ok' => $p['ok'],
+                'connected' => $p['connected'],
                 // Converted at this presentation boundary only - $ds18b20
                 // itself (piratebox_get_ds18b20_probes()) still returns
                 // the raw Celsius value; nothing upstream of this line
@@ -189,6 +201,7 @@ if (($_GET['fetch'] ?? '') === '1') {
             ],
             $ds18b20['probes']
         ),
+        'climate' => $climate['installed'] ? ['problem' => $climateProblem, 'text' => $climateText] : null,
         'unit_symbol' => $tempUnitSymbolRaw,
     ]);
     exit;
@@ -256,13 +269,33 @@ function piratebox_env_duration_text(?float $seconds): string
         </form>
         <?php endif; ?>
 
-        <p>Live readings from this PirateBox's own onboard environmental sensors - not from the Internet, and not stored anywhere: each reading shown here reflects the sensor right now, not a history.</p>
+        <p>Live readings from this PirateBox's own onboard environmental sensors - not from the Internet, and not the weather outside. The readings at the top are the sensors right now; a history of them is kept only on this device and shown below.</p>
 
         <?php if (!$ambientLight['installed'] && !$esp32['installed']): ?>
             <div class="help-note">
                 <p><strong>No environmental sensors are currently installed on this PirateBox.</strong> This page will show real readings automatically once one is wired and commissioned - nothing is fabricated in the meantime.</p>
             </div>
         <?php else: ?>
+            <?php if ($climate['installed']): ?>
+
+            <h2>Enclosure Climate</h2>
+            <div class="stat-grid" id="env-climate-grid">
+                <?php foreach (['temp' => 'Air inside the case', 'humidity' => 'Relative humidity', 'dew_point' => 'Dew point', 'pressure' => 'Air pressure', 'tendency' => 'Pressure trend'] as $key => $label): ?>
+                <div class="stat-card">
+                    <span class="stat-label"><?= $label ?></span>
+                    <span class="stat-value" data-climate="<?= $key ?>"><?= htmlspecialchars($climateText[$key]) ?></span>
+                </div>
+                <?php endforeach; ?>
+                <div class="stat-card">
+                    <span class="stat-label">Sensor status</span>
+                    <span class="stat-value <?= $climateProblem === '' ? 'status-ok' : 'status-bad' ?>" id="env-climate-status"><?= $climateProblem === '' ? 'Responding' : htmlspecialchars(ucfirst($climateProblem)) ?></span>
+                </div>
+            </div>
+            <p class="muted">Measured <strong>inside the PirateBox case</strong> by its own BME280 sensor. This is not the weather outside: the electronics warm the case, which also lowers its relative humidity. If anything inside is colder than the dew point, moisture can condense on it.</p>
+            <p class="muted">Air pressure is the actual pressure at this spot, not adjusted to sea level, so it normally reads lower than a weather report. The trend compares it with three hours ago; falling pressure often comes before unsettled weather. Carrying PirateBox up or down hill changes it too, about 1 hPa for every 8 metres (27 feet).</p>
+
+            <?php endif; // $climate['installed'] ?>
+
             <?php if ($ambientLight['installed']): ?>
 
             <h2>Ambient Light</h2>
@@ -342,7 +375,7 @@ function piratebox_env_duration_text(?float $seconds): string
                     </div>
                     <?php endif; ?>
                 </div>
-                <p class="muted">"Chip temperature" is the ESP32-S3's own on-die sensor - a rough indicator of the board itself, not a calibrated room/ambient reading (that's what Ambient Light, above, is for).</p>
+                <p class="muted">"Chip temperature" is the ESP32-S3's own on-die sensor - a rough indicator of the board itself, not a calibrated room/ambient reading or the air in the case.</p>
             <?php endif; ?>
 
             <p class="muted">Hardware Supervisor: an ESP32-S3 microcontroller, connected to this PirateBox over a local serial link, dedicated to real-time sensor/hardware duties. It has no network or cloud access of any kind.</p>
@@ -357,7 +390,7 @@ function piratebox_env_duration_text(?float $seconds): string
                     <?php if ($probe['ok']): ?>
                     <span class="stat-value probe-value"><?= htmlspecialchars(number_format(piratebox_convert_temp_c($probe['value_c'], $tempUnit), 1)) ?> <?= $tempUnitSymbol ?></span>
                     <?php else: ?>
-                    <span class="stat-value probe-value status-bad">not responding</span>
+                    <span class="stat-value probe-value <?= $probe['connected'] ? 'status-bad' : 'muted' ?>"><?= $probe['connected'] ? 'not responding' : 'disconnected' ?></span>
                     <?php endif; ?>
                 </div>
                 <?php endforeach; ?>
@@ -379,6 +412,20 @@ function piratebox_env_duration_text(?float $seconds): string
         <?php if ($hasHistory): ?>
         <h2>History</h2>
         <p class="muted">How these readings have changed over time - sampled roughly every 5 minutes, never a live poll. A gap in a line means the sensor genuinely had no valid reading then, not zero.</p>
+
+        <?php if ($historyCatalog['climate'] !== null): ?>
+        <?php foreach (PIRATEBOX_CLIMATE_CHARTS as $climateGroup => [$climateTitle, $climateKind]): ?>
+        <?php [$climateUnit, $climateDecimals, $climateSpan] = ['temp' => [$tempUnitSymbol, 1, 2], 'percent' => [' %', 0, 10], 'pressure' => [' hPa', 1, 4]][$climateKind]; ?>
+        <div class="history-chart-panel" data-history-group="<?= $climateGroup ?>" data-history-unit="<?= $climateUnit ?>" data-history-decimals="<?= $climateDecimals ?>" data-history-min-span="<?= $climateSpan ?>">
+            <h3><?= htmlspecialchars($climateTitle) ?></h3>
+            <?php if ($historyCatalog['climate']['current_state'] !== 'AVAILABLE'): ?>
+            <p class="muted status-bad">Current reading unavailable right now - showing past history only.</p>
+            <?php endif; ?>
+            <div class="history-range-buttons" role="group" aria-label="Time range"></div>
+            <div class="history-chart-container"><canvas></canvas></div>
+        </div>
+        <?php endforeach; ?>
+        <?php endif; ?>
 
         <?php if ($historyCatalog['ambient_light'] !== null): ?>
         <div class="history-chart-panel" data-history-group="ambient_light" data-history-unit=" lux">
@@ -430,7 +477,7 @@ function piratebox_env_duration_text(?float $seconds): string
         </noscript>
     </div>
 
-    <?php if (($ambientLight['installed'] && $ambientLight['available']) || $ds18b20['probes']): ?>
+    <?php if ($ambientLight['installed'] || $climate['installed'] || $ds18b20['probes']): ?>
     <script>
         (function () {
             function ago(seconds) {
@@ -445,6 +492,25 @@ function piratebox_env_duration_text(?float $seconds): string
                     const res = await fetch('/utility/environment/?fetch=1', { cache: 'no-cache' });
                     if (!res.ok) return;
                     const data = await res.json();
+                    // Already formatted and converted by the server. With no
+                    // current reading the texts are dashes, so an old value
+                    // can't stay on screen looking live.
+                    if (data.climate) {
+                        document.querySelectorAll('[data-climate]').forEach(function (el) {
+                            el.textContent = data.climate.text[el.dataset.climate];
+                        });
+                        const st = document.getElementById('env-climate-status');
+                        const problem = data.climate.problem;
+                        if (st) {
+                            st.textContent = problem ? problem.charAt(0).toUpperCase() + problem.slice(1) : 'Responding';
+                            st.className = 'stat-value ' + (problem ? 'status-bad' : 'status-ok');
+                        }
+                    }
+                    const lightStatus = document.getElementById('env-ambient-status');
+                    if (lightStatus) {
+                        lightStatus.textContent = data.available ? 'Responding' : 'Not updating';
+                        lightStatus.className = 'stat-value ' + (data.available ? 'status-ok' : 'status-bad');
+                    }
                     if (data.available) {
                         const luxEl = document.getElementById('env-ambient-lux');
                         const labelEl = document.getElementById('env-ambient-label');
@@ -454,7 +520,7 @@ function piratebox_env_duration_text(?float $seconds): string
                         if (labelEl && data.classification) labelEl.textContent = data.classification.label;
                         if (descEl && data.classification) descEl.textContent = data.classification.description;
                         if (updatedEl) updatedEl.textContent = ago(data.last_success_seconds_ago);
-                    } // else: leave the last good ambient-light reading visible rather than blanking it
+                    } // else: the last good reading stays visible, marked "Not updating" above
                     // The server has already converted `value` to the
                     // current display unit and sends its own symbol
                     // (° C or ° F) - this script never does C/F math of
@@ -465,10 +531,11 @@ function piratebox_env_duration_text(?float $seconds): string
                         if (!card) return; // a probe that appears later needs a full page reload, not just JS - fine
                         if (probe.ok) {
                             card.textContent = Number(probe.value).toFixed(1) + ' ' + (data.unit_symbol || '°C');
-                            card.classList.remove('status-bad');
+                            card.classList.remove('status-bad', 'muted');
                         } else {
-                            card.textContent = 'not responding';
-                            card.classList.add('status-bad');
+                            card.textContent = probe.connected ? 'not responding' : 'disconnected';
+                            card.classList.toggle('status-bad', probe.connected);
+                            card.classList.toggle('muted', !probe.connected);
                         }
                     });
                 } catch (e) {
@@ -499,6 +566,7 @@ function piratebox_env_duration_text(?float $seconds): string
                 // Optional per-panel precision (UPS volts/amps need 2
                 // decimals); panels without it keep the chart's default.
                 var decimals = panel.dataset.historyDecimals !== undefined ? Number(panel.dataset.historyDecimals) : undefined;
+                var minSpan = Number(panel.dataset.historyMinSpan) || 0;
                 var canvas = panel.querySelector('canvas');
                 var buttonRow = panel.querySelector('.history-range-buttons');
                 var buttons = {};
@@ -529,7 +597,7 @@ function piratebox_env_duration_text(?float $seconds): string
                         );
                         if (!res.ok) return;
                         var data = await res.json();
-                        window.PirateboxHistoryChart.render(canvas, data.series || [], { unit: unit, decimals: decimals });
+                        window.PirateboxHistoryChart.render(canvas, data.series || [], { unit: unit, decimals: decimals, minSpan: minSpan });
                     } catch (e) {
                         // Offline/transient fetch failure - leave whatever was last drawn.
                     }

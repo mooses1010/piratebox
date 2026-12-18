@@ -6,6 +6,14 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## BME280 enclosure climate and sensor recovery (2026-12-17)
+
+- Full account: `docs/ESP32-SUPERVISOR-DESIGN.md` §26.
+- **Enclosure air is not weather.** It is labelled "inside the case" everywhere, and no altitude or sea-level pressure is derived.
+- **Own BME280 driver, no library.** Bosch's published formulas, about 200 lines, checked against the datasheet example.
+- **Unplugged probes are listed, not alarmed.** The OLED warns only for probes lost while running or partly missing.
+- **Known sensors are remembered on the Pi**, so an unplugged sensor reads as disconnected instead of never installed.
+
 ## Voyages, standing orders and a larger personality (2026-12-16)
 
 - Full account: `docs/VOYAGES-AND-ORDERS.md`.

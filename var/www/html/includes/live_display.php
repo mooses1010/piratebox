@@ -35,6 +35,7 @@ require_once __DIR__ . '/fieldsync.php';
 require_once __DIR__ . '/sensors.php';
 require_once __DIR__ . '/esp32_supervisor.php';
 require_once __DIR__ . '/history.php';
+require_once __DIR__ . '/climate.php';
 require_once __DIR__ . '/temp_unit.php';
 require_once __DIR__ . '/progression.php';
 require_once __DIR__ . '/mesh.php';
@@ -434,6 +435,8 @@ if (!function_exists('piratebox_display_str')) {
         $ds = piratebox_get_ds18b20_probes($export);
         $light = piratebox_get_ambient_light_reading();
         $catalog = piratebox_history_catalog($export);
+        $climate = piratebox_get_climate($export);
+        $tendency = $climate['available'] ? piratebox_pressure_tendency() : null;
         $sens = is_array($export['data']['sensors'] ?? null) ? $export['data']['sensors'] : [];
         $internal = $sens['temp_internal'] ?? null;
         $conv = static fn($v) => $v === null ? null : piratebox_convert_temp_c((float) $v, $unit);
@@ -444,6 +447,7 @@ if (!function_exists('piratebox_display_str')) {
             $live = $labels[$c['label']] ?? null;
             $label = piratebox_display_str($c['label'], 40);
             $probes[] = ['label' => $label, 'state' => $c['current_state'],
+                         'connected' => $link !== 'AVAILABLE' || ($live['connected'] ?? false),
                          // Default labels are "Probe N"; anything else is an operator-assigned role.
                          'role_assigned' => !preg_match('/^Probe \d+$/', (string) $label),
                          'value' => $live && $live['ok'] ? round((float) piratebox_convert_temp_c($live['value_c'], $unit), 2) : null,
@@ -451,6 +455,19 @@ if (!function_exists('piratebox_display_str')) {
         }
         return [
             'link' => $link, 'unit' => $unit,
+            // BME280: air INSIDE the case, never outdoor weather. Pressure is
+            // station pressure (no sea-level or altitude conversion).
+            'climate' => $climate['installed'] ? [
+                'available' => $climate['available'],
+                'problem' => piratebox_climate_problem($climate),
+                'temp' => piratebox_display_num($conv($climate['temp_c']), 1),
+                'dew_point' => piratebox_display_num($conv($climate['dew_point_c']), 1),
+                'humidity' => piratebox_display_num($climate['humidity_pct'], 0),
+                'pressure' => piratebox_display_num($climate['pressure_hpa'], 1),
+                'tendency' => $tendency,
+                'history' => ['temp' => $series('bme280_temp', true), 'humidity' => $series('bme280_humidity', false),
+                              'pressure' => $series('bme280_pressure', false)],
+            ] : null,
             'probes' => $probes,
             'light' => ['available' => (bool) $light['available'], 'lux' => piratebox_display_num($light['lux'], 1),
                         'label' => piratebox_display_str($light['classification']['label'] ?? null, 30),

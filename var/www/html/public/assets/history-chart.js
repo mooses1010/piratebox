@@ -82,6 +82,9 @@
         var maxT = Math.max.apply(null, allPoints.map(function (p) { return p.t; }));
         var minV = Math.min.apply(null, allPoints.map(function (p) { return p.v; }));
         var maxV = Math.max.apply(null, allPoints.map(function (p) { return p.v; }));
+        // Optional floor on the range, so sensor noise on a steady reading
+        // isn't stretched to look like a real swing.
+        if (opts.minSpan && maxV - minV < opts.minSpan) { var mid = (minV + maxV) / 2; minV = mid - opts.minSpan / 2; maxV = mid + opts.minSpan / 2; }
         if (minV === maxV) { minV -= 1; maxV += 1; }  // flat data still gets a visible range
         var vPad = (maxV - minV) * 0.08;
         minV -= vPad; maxV += vPad;

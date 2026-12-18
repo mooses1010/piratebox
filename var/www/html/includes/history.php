@@ -66,6 +66,15 @@ if (!defined('PIRATEBOX_HISTORY_RANGES')) {
     ]);
 }
 
+// Enclosure climate charts: group => [title, kind, [signal id => series label]].
+if (!defined('PIRATEBOX_CLIMATE_CHARTS')) {
+    define('PIRATEBOX_CLIMATE_CHARTS', [
+        'climate_temp' => ['Enclosure Temperature and Dew Point', 'temp', ['bme280_temp' => 'Air inside the case', 'bme280_dew_point' => 'Dew point']],
+        'climate_humidity' => ['Enclosure Humidity', 'percent', ['bme280_humidity' => 'Relative humidity']],
+        'climate_pressure' => ['Air Pressure', 'pressure', ['bme280_pressure' => 'Station pressure']],
+    ]);
+}
+
 if (!function_exists('piratebox_history_is_safe_signal_id')) {
     /**
      * Mirrors piratebox_history.py's _is_safe_signal_id() - a signal id
@@ -238,6 +247,7 @@ if (!function_exists('piratebox_history_catalog')) {
      * @return array{
      *   ambient_light: ?array{signal_id: string, current_state: string},
      *   esp32_temp: ?array{signal_id: string, current_state: string},
+     *   climate: ?array{current_state: string},
      *   probes: array<string, array{signal_id: string, label: string, current_state: string}>,
      *   ups_voltage: ?array{signal_id: string, current_state: string},
      *   ups_current: ?array{signal_id: string, current_state: string}
@@ -254,7 +264,7 @@ if (!function_exists('piratebox_history_catalog')) {
         $decoded = $export['data'];
         $status = piratebox_get_esp32_supervisor_status($export);
 
-        $catalog = ['ambient_light' => null, 'esp32_temp' => null, 'probes' => [], 'ups_voltage' => null, 'ups_current' => null];
+        $catalog = ['ambient_light' => null, 'esp32_temp' => null, 'climate' => null, 'probes' => [], 'ups_voltage' => null, 'ups_current' => null];
 
         $ups = $ups ?? piratebox_get_ups_status();
         $dir = $historyDir ?? PIRATEBOX_HISTORY_DIR;
@@ -279,6 +289,15 @@ if (!function_exists('piratebox_history_catalog')) {
         $tempState = piratebox_classify_simple_sensor($status, $decoded, 'temp_internal');
         if ($tempState !== 'NOT_INSTALLED') {
             $catalog['esp32_temp'] = ['signal_id' => 'esp32_temp_internal', 'current_state' => $tempState];
+        }
+
+        // BME280: one sensor, so one state for its three charts
+        // (PIRATEBOX_CLIMATE_CHARTS). During a link outage only a sensor
+        // this device is known to have keeps its charts.
+        $climateState = piratebox_classify_simple_sensor($status, $decoded, 'bme280');
+        $climateSeen = array_merge((array) ($decoded['capabilities'] ?? []), (array) ($decoded['known_capabilities'] ?? []));
+        if ($climateState !== 'NOT_INSTALLED' && in_array('bme280', $climateSeen, true)) {
+            $catalog['climate'] = ['current_state' => $climateState];
         }
 
         $linkState = piratebox_classify_esp32_link($status);

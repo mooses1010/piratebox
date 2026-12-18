@@ -84,6 +84,10 @@
 #                          build_glance_metrics()'s own comment).
 #   probe_temp_c           float, or None (paired with probe_name -
 #                          both are None or both are set, together).
+#   climate_temp_c         float or None, with climate_humidity_pct and
+#   climate_humidity_pct   climate_pressure_hpa (2026-12-17, BME280): air
+#   climate_pressure_hpa   INSIDE the enclosure. None unless the reading
+#                          is current and good.
 #   ups_percent            int, or None - UPS HAT (D) voltage-curve
 #                          ESTIMATE from status.json's "ups" block
 #                          (2026-12-03); None unless the battery
@@ -355,6 +359,17 @@ def _render_ambient(draw, label_fonts, font_cpu_label, font_medium, font_big, me
     _draw_centered(draw, "--" if lux is None else _classify_ambient_light_label(lux), font_medium, 41)
 
 
+def _render_climate(draw, label_fonts, font_cpu_label, font_medium, font_big, metrics: dict) -> None:
+    # Same three-line layout as _render_ambient. "IN CASE": this is the air
+    # inside the box, never to be taken for outdoor weather. Dew point and
+    # the pressure trend stay on the web pages - no room for them here.
+    _draw_top_aligned(draw, "IN CASE", font_cpu_label, 0)
+    humidity, pressure = metrics.get("climate_humidity_pct"), metrics.get("climate_pressure_hpa")
+    _draw_centered(draw, f"{_fmt_temp(metrics.get('climate_temp_c'), metrics.get('temp_unit', 'C'))} {_fmt_pct(humidity)}",
+                   font_medium, 19)
+    _draw_centered(draw, "--" if pressure is None else f"{round(pressure)}hPa", font_medium, 41)
+
+
 def _render_probe(draw, label_fonts, font_cpu_label, font_medium, font_big, metrics: dict) -> None:
     # Single big-value layout (like RAM/DISK/CLIENTS/TIME above), not
     # ambient's three-line layout - a probe only needs its name and
@@ -404,6 +419,7 @@ _RENDERERS = {
     "time": _render_time,
     "power_warning": _render_power_warning,
     "ambient": _render_ambient,
+    "climate": _render_climate,
     "probe": _render_probe,
     "battery": _render_battery,
     "battery_runtime": _render_battery_runtime,
@@ -496,6 +512,10 @@ GLANCE_PAGES = {
         # (per instruction) the way "clients" or "power_warning" can
         # become in their own more attention-worthy moments.
         "weight": lambda m: 8.0,
+    },
+    "climate": {
+        "eligible": lambda m: m.get("climate_temp_c") is not None,
+        "weight": lambda m: 8.0,  # routine, same as "ambient"
     },
     "probe": {
         # Only eligible once at least one probe has both a real,
@@ -593,4 +613,4 @@ def select_glance_page(metrics: dict, rng: random.Random, last_page_id, cooldown
 # (2026-09-07, DS18B20 phase) is included for the same reason - on a
 # Pi with no named probe yet it renders its own honest "PROBE / --"
 # placeholder (see _render_probe), never a fabricated reading.
-GLANCE_PREVIEW_ORDER = ["cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "probe", "battery"]
+GLANCE_PREVIEW_ORDER = ["cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "climate", "probe", "battery"]

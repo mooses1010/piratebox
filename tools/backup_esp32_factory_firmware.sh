@@ -78,7 +78,7 @@ fi
 # Sanity check: a genuine factory image should not be all-0x00 or
 # all-0xFF (both patterns a botched/erased read would produce). Sample
 # the first 4KB rather than hashing the whole 16MB for this quick check.
-HEAD_HEX=$(head -c 4096 "$OUT_FILE" | xxd -p | tr -d '\n')
+HEAD_HEX=$(head -c 4096 "$OUT_FILE" | od -An -v -tx1 | tr -d ' \n')
 if [[ "$HEAD_HEX" =~ ^(00)+$ ]] || [[ "$HEAD_HEX" =~ ^(ff)+$ ]]; then
     echo "ERROR: first 4KB of the backup is uniformly 0x00 or 0xFF - this does not" >&2
     echo "look like a real factory image. NOT trusting this backup." >&2

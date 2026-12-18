@@ -25,7 +25,9 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include "ds18b20.h"  // for the Ds18b20Probe type used in pb_build_sensors()
+#include "bh1750.h"
+#include "bme280.h"
+#include "ds18b20.h"
 
 #ifndef PIRATEBOX_FW_VERSION
 #define PIRATEBOX_FW_VERSION "0.0.0-dev"
@@ -51,6 +53,7 @@
 // update being required first).
 #define CAP_TEMP_INTERNAL "temp_internal"
 #define CAP_BH1750 "bh1750"
+#define CAP_BME280 "bme280"
 // DS18B20 is deliberately NOT reported as "detected only once a real
 // device answers" the way temp_internal/bh1750 are - it is a genuinely
 // multi-instance bus, so "0 probes currently found" is itself a valid,
@@ -83,16 +86,16 @@
 // (main.cpp) append '\n' when writing to Serial, keeping the framing
 // decision in exactly one place.
 
-// `bh1750Available` reflects whether THIS BOOT's init probe found a
-// real sensor responding - see bh1750.cpp's header for why this can
-// legitimately be false (not yet physically wired) and why that's
-// correct, not a fault. `ds18b20EverFound` uses the different,
-// latching rule described at CAP_DS18B20 above.
+// Since 0.3.0 every external sensor follows the latching rule described at
+// CAP_DS18B20 above: its capability appears once it has answered since
+// boot and then stays, with "ok": false while it is away. main.cpp sends a
+// fresh hello whenever that set grows. `i2c` (0.3.0, additive) lists which
+// of the known sensor addresses acknowledge right now - diagnostics only.
 String pb_build_hello(const String &mac, const String &resetReason, unsigned long uptimeMs,
-                       bool bh1750Available, bool ds18b20EverFound);
+                       bool bh1750EverFound, bool bme280EverFound, bool ds18b20EverFound);
 String pb_build_heartbeat(unsigned long seq, unsigned long uptimeMs);
 String pb_build_sensors(unsigned long seq, float internalTempC, bool tempOk,
-                         bool bh1750Available, float bh1750Lux, bool bh1750Ok,
+                         const Bh1750Reading &bh1750, const Bme280Reading &bme280, unsigned long nowMs,
                          bool ds18b20EverFound, bool ds18b20BusOk,
                          int ds18b20ProbeCount, const Ds18b20Probe *ds18b20Probes);
 String pb_build_pong(const String &nonce);
