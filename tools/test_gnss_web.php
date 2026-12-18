@@ -7,9 +7,10 @@ declare(strict_types=1);
 
 $tmp = sys_get_temp_dir() . '/pb-gnss-' . getmypid();
 mkdir($tmp);
+mkdir($tmp . '/pol');
 define('PIRATEBOX_ESP32_PUBLIC_FILE', $tmp . '/esp32.json');
 define('PIRATEBOX_GNSS_PRIVATE_FILE', $tmp . '/private.json');
-define('PIRATEBOX_GNSS_POLICY_FILE', $tmp . '/policy.json');
+define('PIRATEBOX_GNSS_POLICY_FILE', $tmp . '/pol/policy.json');
 $web = dirname(__DIR__) . '/var/www/html';
 require_once $web . '/includes/gnss.php';
 require_once $web . '/includes/capability_state.php';
@@ -88,12 +89,20 @@ file_put_contents("$tmp/pre.php", '<?php define("PIRATEBOX_ESP32_PUBLIC_FILE", '
     . ');if (isset($_SERVER["HTTP_X_TEST_IP"])) $_SERVER["REMOTE_ADDR"] = $_SERVER["HTTP_X_TEST_IP"];');
 mkdir("$tmp/t");
 $port = 20000 + getmypid() % 20000;
-$srv = proc_open([PHP_BINARY, '-d', "auto_prepend_file=$tmp/pre.php", '-d', "sys_temp_dir=$tmp/t", '-d', "session.save_path=$tmp/t", '-d', 'display_errors=1',
+// Same file restrictions as the real server (2026-12-18: the live page could not
+// open the private file because only open_basedir, not its mode, was in the way).
+preg_match('/^open_basedir *= *(\S+)/m', (string) file_get_contents(dirname(__DIR__) . '/etc/php/8.4/fpm/php.ini'), $m);
+$allowed = explode(':', $m[1] ?? '');
+ok('php.ini lets the web server open the private file, not its folder', in_array('/run/piratebox-esp32/gnss-private.json', $allowed, true) && !in_array('/run/piratebox-esp32', $allowed, true));
+$basedir = implode(':', array_merge(array_diff($allowed, ['/tmp', '/run/piratebox-esp32/gnss-private.json']),
+    [$web, "$tmp/t", "$tmp/pre.php", PIRATEBOX_ESP32_PUBLIC_FILE, PIRATEBOX_GNSS_PRIVATE_FILE, dirname(PIRATEBOX_GNSS_POLICY_FILE)]));
+$srv = proc_open([PHP_BINARY, '-d', "open_basedir=$basedir", '-d', "auto_prepend_file=$tmp/pre.php", '-d', "sys_temp_dir=$tmp/t", '-d', "session.save_path=$tmp/t", '-d', 'display_errors=1',
     '-S', "127.0.0.1:$port", '-t', "$web/public"], [1 => ['file', "$tmp/log", 'w'], 2 => ['file', "$tmp/log", 'w']], $pipes);
 register_shutdown_function(static function () use ($tmp, $srv): void {
     proc_terminate($srv);
-    foreach (array_merge(glob("$tmp/t/*") ?: [], glob("$tmp/*.*") ?: [], ["$tmp/log"]) as $f) @unlink($f);
+    foreach (array_merge(glob("$tmp/t/*") ?: [], glob("$tmp/pol/*") ?: [], glob("$tmp/*.*") ?: [], ["$tmp/log"]) as $f) @unlink($f);
     @rmdir("$tmp/t");
+    @rmdir("$tmp/pol");
     @rmdir($tmp);
 });
 $cookie = '';
@@ -116,7 +125,7 @@ foreach ($public as $path) {
     [$b, $head] = $get($path);
     ok("$path answers", str_contains($head, ' 200 ') && strlen($b) > 50);
     ok("$path: private by default" . json_encode($leaks($b)), $leaks($b) === []);
-    ok("$path: no PHP errors", !preg_match('~(Warning|Notice|Fatal error|Deprecated)</b>~', $b));
+    ok("$path: no PHP errors " . (preg_match('~(Warning|Notice|Fatal error|Deprecated)</b>.{0,200}~s', $b, $e) ? $e[0] : ''), !preg_match('~(Warning|Notice|Fatal error|Deprecated)</b>~', $b));
 }
 [$b, $head] = $get('/utility/navigation/');
 ok('status page works', str_contains($b, '3D satellite fix') && str_contains($b, 'stays private') && !str_contains($b, 'gnss-map') && str_contains($head, 'no-store'));
@@ -126,6 +135,7 @@ ok('Live Display has the receiver', ($d['gnss']['state'] ?? null) === 'fix' && $
 
 // operator page
 [$b] = $get('/admin/gnss.php');
+ok('no permission warning', !str_contains($b, 'cannot be read by the web server'));
 ok('operator sees the position', str_contains($b, '48.11735, -11.51668') && str_contains($b, 'gnss-map') && str_contains($b, 'gnss-sky'));
 [$w, ] = $get('/admin/gnss.php', null, ['X-Test-IP: 10.0.0.42']);
 ok('not over open visitor Wi-Fi' . json_encode($leaks($w)), $leaks($w) === [] && str_contains($w, 'not over the open visitor Wi-Fi'));
