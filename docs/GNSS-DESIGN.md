@@ -1,7 +1,6 @@
 # GNSS receiver (REYAX RYS352A) — design
 
-**Status (2026-12-18): live.** Firmware `0.4.0`, Pi modules and web pages are installed; the receiver has a real fix.
-Firmware `0.4.1` (§7) is built and tested, not flashed yet. Code: `esp32-firmware/include/nmea.h`, `src/gnss.cpp`,
+**Status (2026-12-18): live.** Firmware `0.4.1`, Pi modules and web pages are installed; the receiver has a real fix. Code: `esp32-firmware/include/nmea.h`, `src/gnss.cpp`,
 `piratebox_gnss.py`, `var/www/html/includes/gnss.php`. Tests: `tools/test_gnss.py`, `test_gnss_web.php`, `test_gnss_js.py`.
 
 ## 1. Wiring (replaces the earlier GPIO16/17/18 reservation)
@@ -47,7 +46,9 @@ The daemon splits the data before writing anything:
 | `/run/piratebox-esp32/esp32-public.json` | everyone on the Pi | state, counts, signal, time, PPS, link quality |
 | `/run/piratebox-esp32/gnss-private.json` | daemon account and `www-data` (0640) | position, speed, last fix, sky, distance total |
 
-The service has the `www-data` supplementary group only so it can set that file's group.
+The service has the `www-data` supplementary group only so it can set that file's group. PHP must also be allowed to open
+that path: `open_basedir` in PHP-FPM's `php.ini` lists this one file, not its folder (`tools/allow_gnss_position_file.sh`).
+Without it the operator page says the position file cannot be read although its permissions are right.
 
 Visitors see what `/admin/gnss.php` allows (`data/gnss-policy.json`, switches only):
 
@@ -88,11 +89,12 @@ parked day with drifting fixes counts zero. Progression receives two totals, nev
 
 ## 7. "Partial" configuration after power-up
 
-Firmware 0.4.0 reported `partial` 20 s after its first start and `ok` by 150 s. It treated the receiver's "busy, try
-again" reply (code 5) as a refusal and did not repeat it. The later `ok` came from a second pass, started when the
-receiver sent `$PAIR010`. Which commands failed the first time was not recorded. All sentences were arriving anyway.
+Firmware 0.4.0 reported `partial` 20 s after its first start and `ok` by 150 s, after a second pass started by the
+receiver's own `$PAIR010`. It never retried by itself. `0.4.1` showed the same first pass live and named it: `062:-`, a
+command that got no answer, so lost rather than refused or "busy". Its own retry then reached `ok` with nothing failed.
+Why the first commands are lost is not known. All sentences arrive either way.
 
-`0.4.1` repeats a command when the receiver is busy, retries the whole setup up to three more times, and reports the
+`0.4.1` also repeats a command when the receiver is busy, retries the whole setup up to three more times, and reports the
 first failure as `config_failed` (`752:3` = command 752, reply 3; `752:-` = no answer).
 
 `no_reply` for good means the receiver does not hear the ESP32: check the white wire. Reception still works.

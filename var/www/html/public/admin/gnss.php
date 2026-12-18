@@ -74,7 +74,7 @@ $tick = static fn(string $k): string => $policy[$k] ? ' checked' : '';
             <div class="help-note"><p><strong>No GNSS receiver has been seen on this PirateBox.</strong></p></div>
         <?php else: ?>
             <?php if (!$netOk): ?><p class="status-bad">The position is only shown over the management network or HTTPS admin, not over the open visitor Wi-Fi where this login is not encrypted.</p>
-            <?php elseif (!$view['private_readable']): ?><p class="status-bad">The supervisor's position file cannot be read by the web server. Run tools/update_esp32_supervisor.sh to install the current service unit.</p><?php endif; ?>
+            <?php elseif (!$view['private_readable']): ?><p class="status-bad">The supervisor's position file cannot be read by the web server. If the supervisor has only just started, wait a moment. Otherwise run: sudo bash tools/allow_gnss_position_file.sh</p><?php endif; ?>
             <?php piratebox_gnss_render($view, '/admin/gnss.php?fetch=1'); ?>
         <?php endif; ?>
     </div>

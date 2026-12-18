@@ -2336,3 +2336,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Tests:** all test files pass, including `test_progression_reliability.py`. New: `test_gnss.py`, `test_gnss_web.php`, `test_gnss_js.py`.
 - **Rollback:** web `~/piratebox-backups/gnss-pre-pre-20261217-234837/`; firmware `0.3.0`, previous Pi modules and service unit `~/piratebox-esp32-firmware-backups/pre-update-20261217-235258/`.
 - **Not validated:** firmware `0.4.1` on the board, fix loss, unplugging and real movement on hardware, the logged-in admin page, page layout in a real browser, the physical OLED page.
+
+## 2026-12-18 - GNSS firmware 0.4.1 and operator page access
+- **Live:** firmware `0.4.1`; the setup status clears from `partial` to `ok` by itself. One malformed supervisor line at startup, none after.
+- **Operator confirmed by eye:** public Navigation page and the Live Display Navigation screen.
+- **Fixed:** the operator page could not read the private position file because PHP's `open_basedir` did not list it. Needs `sudo bash tools/allow_gnss_position_file.sh` once; file mode stays 0640.
+- **Rollback:** firmware `0.4.0` and modules: the newest `~/piratebox-esp32-firmware-backups/pre-update-*`; php.ini: the `.pre-gnss.*` copy beside it.
+- **Not validated:** fix loss, unplugging and real movement on hardware, the physical OLED page.

@@ -42,7 +42,7 @@ for c in runuser getent systemctl install cmp sha256sum stat od tr df awk sed gr
     command -v "$c" >/dev/null || missing+=("$c")
 done
 for f in "$PY" "$ESPTOOL" "$USER_HOME/.venvs/esp32-toolchain/bin/pio" "$REPO/tools/flash_esp32_supervisor.sh" \
-         "$REPO/tools/update_progression.sh" "$REPO/tools/diagnose_esp32_supervisor.py" "$UNIT_SRC" "${MODULES[@]/#/$REPO/}"; do
+         "$REPO/tools/update_progression.sh" "$REPO/tools/diagnose_esp32_supervisor.py" "$REPO/tools/allow_gnss_position_file.sh" "$UNIT_SRC" "${MODULES[@]/#/$REPO/}"; do
     [ -e "$f" ] || missing+=("$f")
 done
 [ -n "$WANT" ] || missing+=("firmware version in esp32-firmware/platformio.ini")
@@ -111,4 +111,7 @@ fi
 sleep 6
 systemctl start piratebox-history-sample.service || true
 python3 "$REPO/tools/diagnose_esp32_supervisor.py" | sed -n '1,60p'
+if ! grep -qE '^open_basedir.*[:=] */?[^:]*gnss-private\.json' /etc/php/*/fpm/php.ini 2>/dev/null; then
+    bash "$REPO/tools/allow_gnss_position_file.sh"
+fi
 echo "DONE: firmware $WANT is running and reporting."
