@@ -6,6 +6,14 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Live Display refinements (2026-12-18)
+
+- Full account: `docs/LIVE-DISPLAY-DESIGN.md` §17.
+- **Viewing distance is a limit for the shared fit step, not three layouts**, and is stored per browser.
+- **Alert cards scroll by hand as well as by themselves**; nobody reading is interrupted by the rotation or by new data.
+- **Emergency Watch leaves out banners that repeat its own cards** on wide screens, to give the text the room.
+- **The radio name stays private** (`show_identity_public` unchanged, off). Only the wording changed.
+
 ## Voyage Computer (2026-12-18)
 
 - Full account: `docs/VOYAGE-COMPUTER.md`.

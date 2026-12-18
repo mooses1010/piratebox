@@ -427,8 +427,8 @@ Display is feature-complete for this phase.
 
 **Rule.** `fit()` in `display.js` sizes every screen to the space it has:
 1. `--ld-vh` is 1 % of the height left for the screen. It equals 1vh when nothing takes extra space. Screen styles use `calc(N * var(--ld-vh, 1vh))`, never plain `vh`.
-2. The largest text size at which nothing is cut off. Sparse screens grow up to 1.2x (Navigation 1.5x, Environment 1.08x), but on 4K-class windows (1800 px and taller) only Navigation grows.
-3. Below 0.8x, secondary lines are dropped first (`.ld-tight`), then whole list rows, counted as "+N more", and only then does text shrink further (not under 10.5 px). Alerts for this area are never dropped.
+2. The largest text size at which nothing is cut off, within the limits of the viewing preference (§17).
+3. Below the preference's lower size (0.8x in Automatic), secondary lines are dropped first (`.ld-tight`), then whole list rows, counted as "+N more", and only then does text shrink further (not under 10.5 px). Alerts for this area are never dropped.
 
 **When it runs:** when a screen is drawn, when the stage changes size (window, fullscreen, banners) and once when fonts load. No timer. A data refresh keeps the text size if it still fits.
 
@@ -446,3 +446,26 @@ moving). Without the motion permission only distance, times and the neutral figu
 Motion panel out while this screen has those figures. It uses the shared fit step (§15) and may grow up to 1.5 times.
 Checked in a temporary Chromium at 1080p, 1440p and 4K, each with and without two official alert banners, with ordinary
 and very large figures: nothing cut or overlapping. The other screens except Atlas (unchanged) were checked again at the same sizes.
+
+## 17. Viewing distance and refinements (2026-12-18)
+
+**Viewing distance** (display settings): *Automatic* (default), *Desktop* (text 12 % smaller everywhere, more on screen) or *TV* (screens with room grow up to about 1.5x, and lists lose rows before text shrinks). It is kept in this browser's `localStorage` with the other display settings and never sent to PirateBox, so every display has its own. `?view=tv` sets it from a bookmark. There is still one layout: `VIEWS` in `display.js` only gives `fit()` (§15) its limits. Automatic now grows sparse screens to 1.15x instead of 1.2x, and News, Emergency Watch and the Captain's Log less than that.
+
+**Optional detail:** elements marked `.ld-extra` (summaries of the later headlines, older log entries) appear only when all of them fit at the chosen size.
+
+**Local Weather:** current conditions take less height. Temperature and precipitation have separate bands; hours, icons, chance and wind have their own row below the bars.
+
+**Emergency Watch**
+- The text area of a card is a real scroll area: wheel, touch, a thin scrollbar, or the arrow keys when it has focus.
+- It scrolls by itself after 4 s, at most 0.6 lines a second, rests at the end and starts over. A text too long for one showing continues the next time the screen comes round.
+- A card in use is left alone until 10 s after the last touch. The rotation and data refreshes wait too. Other cards keep moving.
+- Positions are kept by alert, so new data does not move the text. The screen now refreshes with each poll (before, only on the next showing).
+- The timer (25 times a second, in the viewing browser) runs only while a card on screen has more text than it can show. With reduced motion there is none, and manual scrolling still works.
+- On wide screens the banners are left out here, because the cards say the same; an Extreme alert without a card keeps its banner. Other screens are unchanged.
+- Alerts for this area now always come first, also before the server's limit of 12.
+- Long area lists are shortened in the heading and complete in the text.
+
+**Navigation:** every reading has a tile and the tiles share the height; the privacy notice is a footer with its own space.
+
+**Mesh Watch radio name:** it is private on purpose. `show_identity_public` is off by default and controls only PirateBox's own radio; the list of heard nodes has its own switch (`show_nodes_public`), which is why other names are visible. Switch: Admin > Mesh radio > Channels & visibility > "This radio's name". Instead of "Name hidden" the screen now says "PirateBox's own radio ... name kept private", the same fact the public Mesh page already shows. No name, ID or position was added to the feed.
+

@@ -218,9 +218,15 @@ if (!function_exists('piratebox_display_str')) {
         foreach ($a['coverage'] as $pid => $c) {
             $coverage[] = piratebox_display_fresh($fs, $pid);
         }
+        // Alerts for this area first (severity order within each group), so a busy
+        // day elsewhere in the state can never push a local alert off the screen.
+        $first = static function (array $l): array {
+            usort($l, static fn($x, $y) => (($x['scope'] ?? '') !== 'local') <=> (($y['scope'] ?? '') !== 'local'));
+            return array_slice($l, 0, 12);
+        };
         return [
-            'active' => array_map($pick, array_slice($a['active'], 0, 12)),
-            'unknown' => array_map($pick, array_slice($a['unknown'], 0, 12)),
+            'active' => array_map($pick, $first($a['active'])),
+            'unknown' => array_map($pick, $first($a['unknown'])),
             'expired_count' => count($a['expired']),
             'any_data' => $a['any_data'],
             'coverage' => $coverage,
@@ -670,6 +676,8 @@ if (!function_exists('piratebox_display_str')) {
             'since' => piratebox_display_int($conn['since'] ?? null),
             'protocol' => piratebox_display_str($m['protocol'] ?? null, 20),
             'identity' => ['name' => piratebox_display_str($id['name'] ?? null, 40), 'short' => piratebox_display_str($id['short'] ?? null, 8)],
+            // Which kind of radio it is (as on the public Mesh page); its name only if the operator allows it.
+            'placement' => in_array($m['link']['placement'] ?? null, ['internal', 'external'], true) ? $m['link']['placement'] : null,
             'capabilities' => $caps, 'channels' => $channels, 'messages' => array_reverse($msgs), 'nodes' => $nodes,
             'nodes_visible' => ($pol['show_nodes_public'] ?? false) === true,
             'channel_util' => piratebox_display_num($r['channel_util'] ?? null, 1),

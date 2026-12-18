@@ -11,7 +11,7 @@ body.ld {
     margin: 0;
     padding: 0 !important;
     overflow: hidden;
-    font-size: clamp(14px, .62vw + .9vh, 34px);
+    font-size: calc(clamp(14px, .62vw + .9vh, 34px) * var(--ld-k, 1));   /* --ld-k: viewing preference (display.js VIEWS) */
     line-height: 1.35;
     -webkit-font-smoothing: antialiased;
 }
@@ -558,7 +558,7 @@ body.ld-emergency .ld-app { box-shadow: inset 0 0 0 calc(.35 * var(--ld-vh, 1vh)
     .ld-controls .ld-profile-pick { display: none; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-    body.ld { font-size: clamp(12px, 1vw + .5vh, 20px); }
+    body.ld { font-size: calc(clamp(12px, 1vw + .5vh, 20px) * var(--ld-k, 1)); }
     .ld-fc-detail, .ld-clock-row, .ld-hr-w { display: none; }
 }
 @media (min-width: 2400px) {
@@ -703,13 +703,14 @@ html[data-motion="off"] .ld-heading-title::after, html[data-motion="off"] .ld-pa
 .ld-wx-temp { font-size: min(calc(17 * var(--ld-vh, 1vh)), 13vw); }
 .ld-wx-grid { grid-template-columns: repeat(auto-fit, minmax(10em, 1fr)); }
 .ld-wx-hourly { flex: 1; min-height: 0; }
-.ld-hr-plot { position: relative; flex: 1; min-height: 9em; }
-.ld-hr-area { position: absolute; left: 0; right: 0; top: 0; bottom: 6.2em; }
+.ld-hr-plot { display: flex; flex-direction: column; gap: .5em; flex: 1; }
+.ld-hr-cols { display: grid; flex: none; }
+.ld-hr-area { position: relative; flex: 1; min-height: 6.5em; }
 .ld-hr-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ld-hr-line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
 .ld-hr-pop { fill: color-mix(in srgb, #5fb4ff 45%, transparent); }
 .ld-hr-lbl { position: absolute; transform: translate(-50%, -135%); font-size: 1.05em; white-space: nowrap; text-shadow: 0 0 .3em var(--bg-panel); }
-.ld-hr-col { position: absolute; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .1em; width: 5.5em; text-align: center; }
+.ld-hr-col { justify-self: center; display: flex; flex-direction: column; align-items: center; gap: .25em; width: max-content; text-align: center; }
 .ld-hr-h { font-size: .8em; color: var(--text-muted); white-space: nowrap; }
 .ld-hr-p { font-size: .72em; color: #5fb4ff; min-height: 1em; }
 .ld-hr-w { font-size: .64em; color: var(--text-muted); white-space: nowrap; }
@@ -734,15 +735,19 @@ html[data-motion="off"] .ld-heading-title::after, html[data-motion="off"] .ld-pa
 .ld-fc-temps { margin-top: .2em; }
 
 /* Emergency Watch: full text scrolls inside the card -------------------- */
-.ld-alert-body { position: relative; flex: 1; min-height: 3em; overflow: hidden; }
+/* Scrolls by itself (display.js) and by hand. Text fades at an edge only where there is more of it. */
+.ld-alert-body {
+    position: relative; flex: 1; min-height: 4.5em; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y;
+    scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-muted) 45%, transparent) transparent; padding-right: .5em;
+    --up: #000; --down: #000;
+    mask-image: linear-gradient(var(--up), #000 1em, #000 calc(100% - 1em), var(--down));
+}
+.ld-alert-body.ld-up { --up: transparent; }
+.ld-alert-body.ld-down { --down: transparent; }
+.ld-alert-body:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ld-alert-scroll { display: flex; flex-direction: column; gap: .6em; }
 .ld-alert-body .ld-alert-desc { display: block; -webkit-line-clamp: unset; overflow: visible; white-space: pre-line; }
 .ld-al-n1 .ld-alert-body .ld-alert-desc { font-size: 1.05em; }
-.ld-alert-body.ld-overflow::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2.2em; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--bg-panel) 92%, transparent)); }
-.ld-scrolling { animation: ld-scrollup linear both; }
-@keyframes ld-scrollup { 0%, 12% { transform: translateY(0); } 92%, 100% { transform: translateY(var(--ld-scroll)); } }
-html[data-motion="off"] .ld-scrolling { animation: none; }
-@media (prefers-reduced-motion: reduce) { .ld-scrolling { animation: none; } }
 .ld-alert-area { -webkit-line-clamp: 3; }
 
 /* World Watch: Natural Earth basemap --------------------------------- */
@@ -891,7 +896,6 @@ html[data-motion="off"] .ld-scrolling { animation: none; }
 .ld-clock-info { display: flex; flex-direction: column; gap: .25em; }
 
 /* Hourly chart: temperature reference lines + fixed 0-100 % rain band. */
-.ld-hr-area { bottom: 4.9em; }
 .ld-hr-ref { stroke: color-mix(in srgb, var(--text-muted) 26%, transparent); stroke-width: 1; stroke-dasharray: 3 6; }
 .ld-hr-base { stroke: color-mix(in srgb, var(--text-muted) 55%, transparent); stroke-width: 1; }
 .ld-hr-pop-na { fill: none; stroke: color-mix(in srgb, var(--text-muted) 45%, transparent); stroke-width: 1; stroke-dasharray: 2 4; }
@@ -1082,7 +1086,6 @@ html[data-theme="christmas"] body.ld-emergency .ld-stage::after { opacity: .5; }
 .ld-screen > .ld-foot { padding: .35em .7em; margin-bottom: calc(.2 * var(--ld-vh, 1vh)); }
 
 /* Local Weather: the hourly chart gives way before the source line does. */
-.ld-s-weather .ld-hr-plot { min-height: 6.5em; }
 .ld-s-weather .ld-wx-hourly { flex: 1 1 0; }
 @media (max-height: 900px) {
     .ld-s-weather .ld-wx-big { width: min(calc(16 * var(--ld-vh, 1vh)), 15vw); height: min(calc(16 * var(--ld-vh, 1vh)), 15vw); }
@@ -1162,8 +1165,6 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 /* The list numbers sit outside the text; leave them room inside the screen. */
 .ld-news-list { padding-left: 2.2em; }
 
-/* Navigation: use the panel's height instead of leaving its lower half empty. */
-.ld-nav-grid .ld-panel { justify-content: space-between; }
 .ld-nav-grid .ld-panel > .ld-empty { margin: auto; }
 
 /* Very little room: secondary lines go before the text becomes too small. */
@@ -1173,7 +1174,7 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 .ld-tight .ld-clock-face { width: min(calc(40 * var(--ld-vh, 1vh)), 70vw); }
 .ld-tight .ld-clock-time { font-size: min(calc(10 * var(--ld-vh, 1vh)), 15vw); }
 .ld-tight .ld-alert-area { -webkit-line-clamp: 1; }
-.ld-tight .ld-alert-body { min-height: 0; }
+.ld-tight .ld-alert-body { min-height: 3em; }   /* fewer cards rather than cards without their text */
 
 /* Voyage Computer: instruments above, profile and details below (2026-12-18) */
 .ld-trip-head { display: flex; align-items: baseline; gap: 1.2em; }
@@ -1200,3 +1201,58 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 }
 .ld-trip-elev .ld-chart-y { white-space: nowrap; width: auto; left: auto; right: calc(100% + .4em); }
 .ld-trip-elev .ld-chart-plot, .ld-trip-elev .ld-chart-x { margin-left: 4.2em; }
+
+/* =================================================================
+   Refinement (2026-12-18, docs/LIVE-DISPLAY-DESIGN.md "Viewing distance")
+   ================================================================= */
+/* Local Weather: current conditions in less height, the next hours in more. */
+@media (orientation: landscape) and (min-width: 1200px) {
+    .ld-wx-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+    .ld-wx-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(1.2 * var(--ld-vh, 1vh)) 1vw; }
+    .ld-s-weather .ld-wx-hero { gap: 2vw; }
+    .ld-s-weather .ld-wx-big { width: min(calc(18 * var(--ld-vh, 1vh)), 14vw); height: min(calc(18 * var(--ld-vh, 1vh)), 14vw); }
+    .ld-s-weather .ld-wx-temp { font-size: min(calc(14 * var(--ld-vh, 1vh)), 11vw); }
+}
+.ld-wx-now { min-width: 0; }
+/* Optional detail, shown by fit() only when all of it fits. */
+.ld-screen:not(.ld-roomy) .ld-extra { display: none; }
+
+/* Emergency Watch: a compact heading, so each card shows more lines of text. */
+.ld-alert-top { align-items: center; flex-wrap: wrap; }
+.ld-alert-top .ld-alert-scope { font-size: 1em; }
+.ld-al-n2 .ld-alert-event { font-size: 1.7em; }
+.ld-al-n3 .ld-alert-event, .ld-al-n4 .ld-alert-event { font-size: 1.45em; }
+.ld-al-n3 .ld-alert, .ld-al-n4 .ld-alert { gap: calc(.45 * var(--ld-vh, 1vh)); }
+.ld-al-n3 .ld-alert-area, .ld-al-n4 .ld-alert-area { -webkit-line-clamp: 2; font-size: .92em; }
+.ld-alert-scroll { font-size: .94em; }
+.ld-alert-body .ld-alert-desc, .ld-alert-body .ld-alert-instr { font-size: 1em; }
+.ld-al-n1 .ld-alert-scroll { font-size: 1.05em; }
+
+/* News Briefing: the lead story leads, without crowding the other headlines. */
+.ld-news-lead { padding: calc(1.6 * var(--ld-vh, 1vh)) 1.6vw; flex: none; }
+.ld-news-lead h1 { font-size: 2em; }
+.ld-news-lead p { font-size: 1.05em; max-width: 90ch; }
+.ld-news-list { flex: 1 0 auto; align-content: space-evenly; column-gap: 3.2em; }   /* the numbers hang in the gap */
+.ld-news-list b { font-size: 1.2em; }
+.ld-news-sum { font-size: .9em; }
+
+/* Captain's Log: rank, name and XP stay prominent; the rest steps back a little. */
+.ld-cap-name { font-size: 2.3em; }
+.ld-cap-title { font-size: 1.35em; margin-bottom: .4em; }
+.ld-cap-ring .ld-ring-text b { font-size: 2em; }
+.ld-oled { width: min(22em, 26vw); font-size: .84em; }
+.ld-ach.ld-ach-dense { font-size: .86em; }
+.ld-ach { flex: 1; align-content: space-evenly; }
+.ld-timeline b { font-size: .94em; }
+
+/* Navigation: every reading has its own tile, and the tiles share the panel's height. */
+.ld-nav-state { font-size: 2.3em; flex: none; }
+.ld-nav-stats { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(min-content, 1fr); gap: calc(1 * var(--ld-vh, 1vh)) .9vw; flex: 1; }
+.ld-nav-stats .ld-stat, .ld-nav-sats .ld-meter {
+    padding: calc(.7 * var(--ld-vh, 1vh)) 1vw; border-left: 3px solid var(--accent);
+    background: color-mix(in srgb, var(--bg-page) 35%, transparent);
+}
+.ld-nav-stats .ld-stat { justify-content: center; }
+.ld-nav-stats .ld-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.ld-nav-sats .ld-meter { flex: 1 1 0; min-height: min-content; align-content: center; }
+.ld-nav-sats .ld-meter .ld-bar { height: .6em; margin-top: .3em; }

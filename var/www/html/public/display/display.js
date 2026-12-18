@@ -52,9 +52,17 @@
     var defaults = {
         profile: 'everything', duration: 20, theme: '', showProgress: true, showTitle: true,
         skipEmpty: true, clock24: true, preferLocalMaps: true,
+        view: 'auto',       // text size: 'auto', 'desktop' (close up, denser) or 'tv' (across the room)
         units: 'site',      // 'site' (PirateBox setting), 'imperial' or 'metric'
         zone: 'local',      // 'local' (configured location) or 'utc'
         custom: { screens: ['clock', 'weather', 'forecast', 'alerts', 'system'], durations: {} }
+    };
+    // One layout, three text sizes. k scales all text (header and banners too); grow is how far a screen with
+    // room to spare may enlarge (grow4k: on 4K-class windows; by: one screen's own limit); low is the size below which rows give way first.
+    var VIEWS = {
+        auto: { k: 1, grow: 1.15, grow4k: 1, low: 0.8, by: { weather: 1.05, alerts: 1, news: 1.04, captain: 0.92, environment: 1.08, navigation: 1.3, voyage: 1.4 } },
+        desktop: { k: 0.88, grow: 1.08, grow4k: 1, low: 0.84, by: { weather: 1, alerts: 1, news: 1, captain: 0.92, navigation: 1.2, voyage: 1.3 } },
+        tv: { k: 1, grow: 1.48, grow4k: 1.35, low: 1, by: { navigation: 1.55, voyage: 1.55 } }
     };
     var S = load();
 
@@ -70,12 +78,14 @@
         if (!out.custom.durations || typeof out.custom.durations !== 'object') out.custom.durations = {};
         if (['site', 'imperial', 'metric'].indexOf(out.units) === -1) out.units = 'site';
         if (out.zone !== 'utc') out.zone = 'local';
+        if (!VIEWS[out.view]) out.view = 'auto';
         return out;
     }
     function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { } }
 
     var Q = new URLSearchParams(location.search);
     if (Q.get('profile') && PROFILES[Q.get('profile')]) S.profile = Q.get('profile');
+    if (VIEWS[Q.get('view')]) S.view = Q.get('view');
     var kiosk = Q.get('kiosk') === '1';
 
     // --------------------------------------------------------------- state
@@ -451,15 +461,17 @@
         var stepT = (hi - lo) > 20 ? 10 : (hi - lo) > 8 ? 5 : 2;
         lo = Math.floor(lo / stepT) * stepT; hi = Math.ceil(hi / stepT) * stepT;
         if (hi === lo) hi = lo + stepT;
-        var n = hours.length, W = 1000, H = 260, top = 30, bot = 150, popTop = 172, popBot = 252;
+        var n = hours.length, W = 1000, H = 260, top = 46, bot = 150, popTop = 184, popBot = 258;
         var X = function (i) { return (W * (i + 0.5) / n); };
         var Y = function (v) { return bot - (bot - top) * (v - lo) / (hi - lo); };
         var PY = function (pct) { return popBot - (popBot - popTop) * pct / 100; };
         var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', class: 'ld-hr-svg', 'aria-hidden': 'true' });
         var area = add(el('div', 'ld-hr-area'), svg);
         // Temperature reference lines + labels (left edge).
-        for (var v = lo; v <= hi + 0.001; v += stepT) {
+        var lines = Math.round((hi - lo) / stepT), every = lines > 3 ? 2 : 1;      // labels never closer than a third of the band
+        for (var k = 0, v = lo; k <= lines; k++, v += stepT) {
             add(svg, svgEl('line', { x1: 0, x2: W, y1: Y(v), y2: Y(v), class: 'ld-hr-ref', 'vector-effect': 'non-scaling-stroke' }));
+            if (k % every) continue;
             var tl = el('span', 'ld-hr-scale', Math.round(v) + '°'); tl.style.top = (100 * Y(v) / H).toFixed(1) + '%'; add(area, tl);
         }
         // Precipitation band: fixed 0-100 % scale, same for every screen.
@@ -479,7 +491,9 @@
         var d = '';
         temps.forEach(function (v, i) { if (v !== null) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); });
         add(svg, svgEl('path', { d: d, class: 'ld-hr-line', 'vector-effect': 'non-scaling-stroke' }));
-        var plot = add(el('div', 'ld-hr-plot'), area);
+        // Hour, icon, chance and wind sit in their own row below the bars, on the same time axis.
+        var cols = el('div', 'ld-hr-cols'), plot = add(el('div', 'ld-hr-plot'), area, cols);
+        cols.style.gridTemplateColumns = 'repeat(' + n + ', minmax(0, 1fr))';
         var tickStep = n > 16 ? 3 : 2;
         hours.forEach(function (h, i) {
             if (i % tickStep !== 0) return;
@@ -493,11 +507,11 @@
             }
             var night = data.clock.sun && data.clock.sun[0] ? !isDayAt(h.start) : false;
             var col = el('div', 'ld-hr-col');
-            col.style.left = x;
+            col.style.gridColumn = String(i + 1);
             add(col, el('span', 'ld-hr-h', fmtTime(h.start, S.clock24 ? { minute: '2-digit' } : { minute: undefined })), icon(wxIcon(h.short, !night), 'ld-wx-small'),
                 el('span', 'ld-hr-p' + (h.pop === null || h.pop === undefined ? ' ld-hr-p-na' : ''), h.pop === null || h.pop === undefined ? 'n/a' : '☂ ' + h.pop + '%'),
                 h.wind ? el('span', 'ld-hr-w', windText(h.wind) + (h.wind_dir ? ' ' + h.wind_dir : '')) : null);
-            add(plot, col);
+            add(cols, col);
         });
         add(p, plot, add(el('div', 'ld-hr-legend'), el('span', 'ld-lg-line', 'temperature ' + deg()), el('span', 'ld-lg-bar', 'chance of precipitation, 0–100 %'),
             hours.some(function (h) { return h.pop === null || h.pop === undefined; }) ? el('span', 'ld-lg-na', 'not reported') : null));
@@ -586,11 +600,12 @@
     };
 
     // Emergency Watch -----------------------------------------------------
+    function alertList() { return data.alerts.active.concat(data.alerts.unknown); }
     R.alerts = function () {
         var a = data.alerts, s = screenShell('alerts');
         var head = add(el('div', 'ld-al-head'), el('span', 'ld-official', 'OFFICIAL ALERTS'), el('span', 'ld-al-scope', placeName() ? 'for ' + placeName() + ' and statewide' : ''));
         add(s, head);
-        var list = a.active.concat(a.unknown);
+        var list = alertList();
         if (list.length) {
             var grid = el('div', 'ld-al-list ld-al-n' + Math.min(list.length, 4));
             list.slice(0, 4).forEach(function (x) { add(grid, alertCard(x)); });
@@ -622,9 +637,9 @@
             // it does NOT mean the whole state is affected; the area line says where.
             el('span', 'ld-alert-scope ld-scope-' + (x.scope === 'local' ? 'local' : 'state'), scopeLabel(x)), x.msg_type && x.msg_type !== 'Alert' ? el('span', 'ld-alert-urg', x.msg_type) : null));
         add(c, el('h2', 'ld-alert-event', x.event || x.title || 'Official alert'));
-        if (x.area) {
-            // NWS lists affected zones separated by ";" - long lists get summarised.
-            var areas = x.area.split(/\s*;\s*/).filter(Boolean);
+        // NWS lists affected zones separated by ";" - long lists get summarised here and given in full in the text.
+        var areas = (x.area || '').split(/\s*;\s*/).filter(Boolean);
+        if (areas.length) {
             add(c, add(el('p', 'ld-alert-area'), el('span', 'ld-alert-area-k', 'Affected area: '),
                 document.createTextNode(areas.length > 5 ? areas.slice(0, 5).join(' · ') + ' and ' + (areas.length - 5) + ' more areas' : areas.join(' · '))));
         }
@@ -632,12 +647,15 @@
             : (x.expires ? 'In effect until ' + fmtTime(x.expires, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' ' + zoneLabel() : 'No end time given')));
         // Full official text scrolls slowly inside the card when it doesn't fit.
         var body = el('div', 'ld-alert-body');
+        body.setAttribute('data-ld-id', x.id);
+        body.setAttribute('role', 'region'); body.setAttribute('tabindex', '0'); body.setAttribute('aria-label', 'Text of ' + (x.event || 'official alert'));
         var inner = el('div', 'ld-alert-scroll');
         if (x.description) add(inner, alertText(x.description));
         if (x.instruction) add(inner, add(el('div', 'ld-alert-sec ld-alert-instr'), el('span', 'ld-alert-h', 'Precautions'), el('p', null, x.instruction)));
+        if (areas.length > 3) add(inner, add(el('div', 'ld-alert-sec'), el('span', 'ld-alert-h', 'All areas'), el('p', null, areas.join(' · '))));
         if (x.truncated) add(inner, el('p', 'ld-note', 'This official text is very long; the remainder is on the Situation Room page.'));
         if (x.description || x.instruction) add(c, add(body, inner));
-        add(c, el('p', 'ld-alert-src', (x.sender || 'National Weather Service') + (x.published ? ' · issued ' + fmtTime(x.published, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' (' + ago(x.published) + ')' : '') + ' · full text also on the Situation Room page'));
+        add(c, el('p', 'ld-alert-src', (x.sender || 'National Weather Service') + (x.published ? ' · issued ' + fmtTime(x.published, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' (' + ago(x.published) + ')' : '')));
         return c;
     }
     function scopeLabel(x) {
@@ -660,22 +678,83 @@
         }
         return wrap;
     }
-    // After a screen is on the page: let overflowing official text scroll
-    // through once within the time the screen is shown (no motion: it stays
-    // put and the card says where the full text is).
+    // Official text longer than its card scrolls by itself, at reading speed,
+    // and can be scrolled by hand (wheel, touch, scrollbar, keyboard). A card
+    // somebody is using is left alone for SCROLL_HOLD, and the rotation waits
+    // too. Positions are kept by alert, so new data does not move the text and
+    // a long text carries on when the screen next comes round. The timer runs
+    // only while a card on screen has more text than it can show.
+    var SCROLL_HOLD = 10000, scrollT = null, reading = {};   // alert id -> { y, set, user, rest, end, touch }
+    function stopScrollers() { clearInterval(scrollT); scrollT = null; }
+    function scrollTo(b, st, y) { st.y = y; b.scrollTop = y; st.set = b.scrollTop; }
+    function edges(b, over) {
+        b.classList.toggle('ld-up', b.scrollTop > 4);
+        b.classList.toggle('ld-down', over - b.scrollTop > 4);
+    }
+    function someoneReading() {
+        for (var k in reading) if (reading[k].touch || Date.now() - reading[k].user < SCROLL_HOLD) return true;
+        return false;
+    }
+    function handled(st) {
+        st.user = Date.now(); st.end = false;
+        // Do not turn the page on somebody who is reading.
+        if (!paused && curDur - (Date.now() - startedAt) < SCROLL_HOLD) { curDur = SCROLL_HOLD * 1.5; startedAt = Date.now(); schedule(curDur); }
+    }
+    // Once per drawn screen: earlier positions, and what counts as using a card.
+    function prepScrollers(node, refresh) {
+        stopScrollers();
+        Array.prototype.forEach.call(node.querySelectorAll('.ld-alert-body'), function (b) {
+            var id = b.getAttribute('data-ld-id'), st = reading[id];
+            if (!st) st = reading[id] = { y: 0, set: 0, user: 0, rest: 0, end: false, touch: false, done: false };
+            st.touch = false;
+            if (!refresh) {
+                // A new showing: from the top, or a little before where an unfinished text left off.
+                st.y = st.done ? 0 : Math.max(0, st.y - b.clientHeight / 3);
+                st.end = st.done = false; st.user = 0; st.rest = Date.now() + 4000;
+            }
+            scrollTo(b, st, st.y);
+            var use = function () { handled(st); };
+            b.addEventListener('wheel', use, { passive: true });
+            b.addEventListener('pointerdown', use);
+            b.addEventListener('touchstart', function () { st.touch = true; handled(st); }, { passive: true });
+            ['touchend', 'touchcancel'].forEach(function (ev) { b.addEventListener(ev, function () { st.touch = false; handled(st); }, { passive: true }); });
+            b.addEventListener('scroll', function () {
+                if (!b.isConnected) return;
+                // Any movement that is not our own: scrollbar, keys, a flick still rolling.
+                if (Math.abs(b.scrollTop - st.set) > 1.5) { st.y = st.set = b.scrollTop; handled(st); }
+                edges(b, b.scrollHeight - b.clientHeight);
+            }, { passive: true });
+        });
+    }
     function armScrollers(node, ms) {
-        var list = node.querySelectorAll('.ld-alert-body');
-        for (var i = 0; i < list.length; i++) {
-            var b = list[i], inner = b.firstElementChild;
-            var over = inner.scrollHeight - b.clientHeight;
-            b.classList.toggle('ld-overflow', over > 8);
-            if (over <= 8) { inner.classList.remove('ld-scrolling'); continue; }
-            if (reducedMotion()) continue;
-            inner.style.setProperty('--ld-scroll', -over + 'px');
-            if (inner.classList.contains('ld-scrolling')) continue;   // resized while scrolling: only the distance changes
-            inner.style.animationDuration = Math.max(8, (ms / 1000) * 0.85) + 's';
-            inner.classList.add('ld-scrolling');
-        }
+        stopScrollers();
+        if (!node.isConnected) return;
+        var list = [];
+        Array.prototype.forEach.call(node.querySelectorAll('.ld-alert-body'), function (b) {
+            var st = reading[b.getAttribute('data-ld-id')], over = b.scrollHeight - b.clientHeight;
+            if (!st || !b.clientHeight) return;
+            st.set = b.scrollTop;                                  // a resize may have moved it
+            st.y = Math.min(st.y, Math.max(0, over));
+            edges(b, over);
+            if (over <= 4) return;
+            // Through once in the time shown, but never faster than can be read.
+            var line = (parseFloat(getComputedStyle(b).fontSize) || 16) * 1.35;
+            list.push({ b: b, st: st, over: over, v: clamp(over / (ms * 0.75), line * 0.0003, line * 0.0006) });   // px per ms
+        });
+        if (!list.length || reducedMotion()) return;
+        var last = Date.now();
+        scrollT = setInterval(function () {
+            var t = Date.now(), dt = Math.min(100, t - last);
+            last = t;
+            list.forEach(function (c) {
+                var st = c.st;
+                if (st.touch || t - st.user < SCROLL_HOLD || t < st.rest) return;
+                if (st.end) { st.end = false; st.rest = t + 4000; scrollTo(c.b, st, 0); return; }
+                var y = Math.min(c.over, st.y + c.v * dt);
+                if (y >= c.over) { st.end = st.done = true; st.rest = t + 6000; }
+                scrollTo(c.b, st, y);
+            });
+        }, 40);
     }
 
     // ------------------------------------------------------------- fitting
@@ -684,11 +763,12 @@
     // Runs when a screen is drawn, when the stage changes size (window,
     // fullscreen, banners) and when fonts arrive - never on a timer.
     //  1. the largest text size at which nothing is cut off (sparse screens
-    //     grow, except on 4K-class displays, which keep their size);
-    //  2. still too much at FIT_LOW: drop secondary lines (.ld-tight);
+    //     grow; how much is set by the viewing preference, VIEWS above);
+    //  2. still too much at the preference's lower size: drop secondary lines (.ld-tight);
     //  3. then whole rows from the longest list, counted as "+N more";
     //  4. only then smaller text, down to FIT_MIN.
-    var FIT_LOW = 0.8, FIT_MIN = 0.6, FIT_STEP = 0.04;
+    // Room left at the chosen size goes to optional detail (.ld-extra), if all of it fits.
+    var FIT_MIN = 0.6, FIT_STEP = 0.04;
     var FIT_BOXES = '.ld-panel,.ld-list,.ld-w-grid,.ld-rg-grid,.ld-rg-side,.ld-fc-row,.ld-fc-col,.ld-fc-part,.ld-al-list,.ld-alert,' +
         '.ld-cap-grid,.ld-sys-grid,.ld-env-grid,.ld-mesh-grid,.ld-nav-grid,.ld-trip-main,.ld-trip-inst,.ld-wx-top';
     var FIT_SOFT = '.ld-nodes,.ld-li-main b,.ld-li-main small,.ld-env-id,.ld-env-id b,.ld-order b,.ld-order small';
@@ -700,13 +780,15 @@
         node.style.setProperty('--ld-vh', Math.min(win, h / 0.92) / 100 + 'px');
         node.style.fontSize = '';
         node.classList.remove('ld-tight');
+        node.classList.remove('ld-roomy');
         Array.prototype.forEach.call(node.querySelectorAll('[data-ld-hidden]'), function (x) { x.style.display = ''; x.removeAttribute('data-ld-hidden'); });
         Array.prototype.forEach.call(node.querySelectorAll('.ld-more'), function (x) { x.parentNode.removeChild(x); });
         Array.prototype.forEach.call(node.querySelectorAll('[data-ld-note]'), function (x) { x.textContent = x.getAttribute('data-ld-note'); });
         if (name === 'atlas') return;                    // the map image already scales itself
         var base = parseFloat(getComputedStyle(node).fontSize) || 16;
-        var max = small ? 1 : name === 'navigation' || name === 'voyage' ? 1.5 : win >= 1800 ? 1 : name === 'environment' ? 1.08 : 1.2;
-        var min = Math.min(1, Math.max(FIT_MIN, 10.5 / base)), low = Math.max(FIT_LOW, min);
+        var view = VIEWS[S.view];
+        var max = small ? 1 : view.by[name] || (win >= 1800 ? view.grow4k : view.grow), top = Math.min(1, max);
+        var min = Math.min(1, Math.max(FIT_MIN, 10.5 / base)), low = Math.max(view.low, min);
         var boxes = [node].concat(Array.prototype.slice.call(node.querySelectorAll(FIT_BOXES)));
         var soft = Array.prototype.slice.call(node.querySelectorAll(FIT_SOFT));
         var size = 1;
@@ -724,25 +806,32 @@
             set(a + lo * FIT_STEP);
         }
         var fits = function () { return !hard(); };
-        var key = [window.innerWidth, win, h].join('x'), last = fitted[name];
+        var key = [S.view, window.innerWidth, win, h].join('x'), last = fitted[name];
         if (refresh && last && last.key === key) {
             node.classList.toggle('ld-tight', last.tight);
+            node.classList.toggle('ld-roomy', last.roomy);
             set(last.size);
             if (fits()) return;
             node.classList.remove('ld-tight');
+            node.classList.remove('ld-roomy');
         }
-        set(1);
+        set(top);
         if (fits()) {
             // Grow only while no name loses letters and no row drops out.
             var was = cut();
-            if (max > 1) best(1, max, function () { return fits() && cut() <= was; });
+            if (max > top) best(top, max, function () { return fits() && cut() <= was; });
         } else {
-            best(low, 1, fits);
-            if (!fits()) { node.classList.add('ld-tight'); best(low, 1, fits); }
+            best(low, top, fits);
+            if (!fits()) { node.classList.add('ld-tight'); best(low, top, fits); }
             if (!fits()) { for (var i = 0; i < 30 && !fits() && dropRow(node, boxes.filter(over)); i++) { /* one row at a time */ } }
             if (!fits()) best(min, low, fits);
         }
-        fitted[name] = { key: key, size: size, tight: node.classList.contains('ld-tight') };
+        var roomy = size >= top && node.querySelectorAll('.ld-extra').length > 0;
+        if (roomy) {
+            node.classList.add('ld-roomy');
+            if (!fits()) { node.classList.remove('ld-roomy'); roomy = false; }
+        }
+        fitted[name] = { key: key, size: size, tight: node.classList.contains('ld-tight'), roomy: roomy };
     }
     // Hide the last row of the longest list in an overflowing box and count it.
     // Official alerts for this area are never dropped.
@@ -1113,7 +1202,7 @@
         add(s, add(el('article', 'ld-news-lead'), el('h1', null, lead.title), lead.summary ? el('p', null, lead.summary) : null, el('small', null, lead.published ? fmtTime(lead.published, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' · ' + ago(lead.published) : '')));
         var rest = el('ol', 'ld-news-list');
         g.items.slice(1, 7).forEach(function (x, i) {
-            add(rest, add(el('li'), el('b', null, x.title), i < 2 && x.summary ? el('p', 'ld-news-sum', x.summary) : null,
+            add(rest, add(el('li'), el('b', null, x.title), x.summary ? el('p', 'ld-news-sum' + (i < 2 ? '' : ' ld-extra'), x.summary) : null,
                 el('small', null, x.published ? fmtTime(x.published, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' · ' + ago(x.published) : '')));
         });
         add(s, rest, add(el('div', 'ld-foot'), freshChip(g.fresh, g.source), el('span', 'ld-src', 'Headlines and short summaries, attributed to ' + g.source + '. Full articles: the source\'s own website.')));
@@ -1141,7 +1230,9 @@
         var head = el('div', 'ld-mesh-head');
         var rset = m.radio_settings || {};
         add(head, stat('Protocol', m.protocol ? m.protocol.replace(/^mesh/, 'Mesh') : '—', m.since ? 'link up ' + dur(nowS - m.since) : null),
-            stat('Radio', (m.identity && (m.identity.name || m.identity.short)) || 'Name hidden', rset.region || rset.modem ? [rset.region, rset.modem].filter(Boolean).join(' · ') : null),
+            // Without a name the operator has kept it private (Admin > Mesh radio); say which radio it is instead.
+            stat('Radio', (m.identity && (m.identity.name || m.identity.short)) || { internal: 'PirateBox’s own radio', external: 'Plugged-in radio' }[m.placement] || 'Connected radio',
+                [rset.region, rset.modem, m.identity && (m.identity.name || m.identity.short) ? null : 'name kept private'].filter(Boolean).join(' · ') || null),
             m.channel_util !== null ? add(stat('Channel use', m.channel_util + '%', 'all traffic the radio hears'), bar(m.channel_util / 100, m.channel_util > 25 ? 'ld-bar-warn' : '')) : null,
             m.air_util_tx !== null && m.air_util_tx !== undefined ? stat('Own airtime', m.air_util_tx + '%', 'this radio’s transmissions, last hour') : null,
             m.radio_power ? stat('Radio power', m.radio_power === 'external' ? 'External' : (m.radio_battery !== null ? m.radio_battery + '%' : 'Battery'), m.radio_power === 'external' ? 'plugged in / USB' : 'on its own battery') : null);
@@ -1311,9 +1402,9 @@
         var fixed = g.state === 'fix';
         var rx = panel('Receiver', 'ld-nav-rx');
         add(rx, el('p', 'ld-nav-state' + (fixed ? ' ld-tone-ok' : ''), g.state_text), el('p', 'ld-fine', g.hint));
-        add(rx, add(el('div', 'ld-row'), stat('Satellites used', String(g.used)), stat('Heard', String(g.tracked), 'of ' + g.in_view + ' above the horizon'),
-            g.accuracy_m !== null ? stat('Estimated accuracy', '±' + (imperial() ? Math.round(g.accuracy_m * 3.28084) + ' ft' : Math.round(g.accuracy_m) + ' m')) : null));
-        add(rx, add(el('div', 'ld-row'), stat('Satellite time (UTC)', g.utc ? g.utc.slice(11, 16) : '—', g.utc ? g.utc.slice(0, 10) + (g.utc_confirmed ? '' : ' · not confirmed yet') : 'not received yet'),
+        add(rx, add(el('div', 'ld-nav-stats'), stat('Satellites used', String(g.used)), stat('Heard', String(g.tracked), 'of ' + g.in_view + ' above the horizon'),
+            g.accuracy_m !== null ? stat('Estimated accuracy', '±' + (imperial() ? Math.round(g.accuracy_m * 3.28084) + ' ft' : Math.round(g.accuracy_m) + ' m')) : null,
+            stat('Satellite time (UTC)', g.utc ? g.utc.slice(11, 16) : '—', g.utc ? g.utc.slice(0, 10) + (g.utc_confirmed ? '' : ' · not confirmed yet') : 'not received yet'),
             stat('Time pulse', g.pps_text)));
         var sats = panel('Signals by system', 'ld-nav-sats');
         if (g.systems.length) {
@@ -1332,7 +1423,7 @@
                 stat('Altitude', m.alt_m === null ? '—' : imperial() ? Math.round(m.alt_m * 3.28084) + ' ft' : Math.round(m.alt_m) + ' m', 'above mean sea level')));
             add(s, add(el('div', 'ld-nav-grid'), rx, sats), mv);
         } else add(s, add(el('div', 'ld-nav-grid'), rx, sats));
-        add(s, el('p', 'ld-note', 'Position is private and never shown on this display.'));
+        add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', 'Position is private and never shown on this display.')));
         return s;
     };
 
@@ -1532,7 +1623,7 @@
         orders.forEach(function (o) {
             add(log, add(el('div', 'ld-order'), el('b', null, o.name), el('small', null, o.text + ' ' + o.done + '/' + o.target + o.unit), bar(o.done / o.target)));
         });
-        c.history.slice(0, orders.length ? 3 : 6).forEach(function (h) { add(ol, add(el('li', 'ld-tl-' + (h.kind || 'x')), el('small', null, h.ts ? fmtTime(h.ts, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }) : ''), el('b', null, h.label || ''))); });
+        c.history.slice(0, 6).forEach(function (h, i) { add(ol, add(el('li', 'ld-tl-' + (h.kind || 'x') + (orders.length && i > 2 ? ' ld-extra' : '')), el('small', null, h.ts ? fmtTime(h.ts, { month: 'short', day: 'numeric', hour: undefined, minute: undefined }) : ''), el('b', null, h.label || ''))); });
         add(log, ol);
         var st = c.stats, stats = el('div', 'ld-row ld-cap-stats');
         if (st.lifetime_uptime_seconds) add(stats, stat('Time running', dur(st.lifetime_uptime_seconds)));
@@ -1717,11 +1808,12 @@
     function show(name, opts) {
         opts = opts || {};
         tickers.forEach(clearInterval); tickers = [];
+        stopScrollers();
         var stage = $('ld-stage');
         var node;
         try { node = (R[name] || R.clock)(); }
         catch (e) { node = add(screenShell(name), empty('This screen could not be drawn', 'It will be skipped until new data arrives.')); if (window.console) console.error(e); }
-        node.classList.add('ld-enter');
+        if (!opts.refresh) node.classList.add('ld-enter');   // new figures replace old ones without a fade
         // Every screen already on the stage leaves - not just the first child.
         // (Before 2026-12-04 only firstElementChild was faded; with rapid
         // navigation that was an already-leaving screen, and the visible one
@@ -1742,13 +1834,16 @@
             stage.textContent = '';
             stage.appendChild(node);
         }
+        var same = current === name;                           // a new alert while the alerts are up is not a new showing
+        current = name;
+        document.body.setAttribute('data-screen', name);
+        renderRibbon();                                        // before fitting: it decides the height left
         fit(node, name, opts.refresh);
+        prepScrollers(node, opts.refresh || same);
         requestAnimationFrame(function () {
             node.classList.remove('ld-enter');
             setTimeout(function () { armScrollers(node, opts.refresh ? Math.max(4000, curDur - (Date.now() - startedAt)) : durationFor(name) * (opts.hold ? 2 : 1)); }, 650);
         });
-        current = name;
-        document.body.setAttribute('data-screen', name);
         $('ld-title').textContent = SCREENS[name].title;
         var pos = rotation.indexOf(name);
         $('ld-pos').textContent = idx >= 0 && rotation.length > 1 ? (idx % rotation.length + 1) + ' / ' + rotation.length : '';
@@ -1810,12 +1905,16 @@
         for (var x in seen) if (t - seen[x] > 6 * 3600 * 1000) delete seen[x];   // re-announce after 6 h if still active
         try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (e) { }
     }
-    function handlePriority() {
+    function renderRibbon() {
         var rib = $('ld-ribbon');
         var items = (data && data.priority) || [];
         var linkStale = data && Date.now() - lastOk > STALE_LINK_MS;
         rib.textContent = '';
-        var shown = items.filter(function (p) { return p.kind !== 'fieldsync'; });
+        // Emergency Watch shows the alerts themselves; repeating them above it only took room from their text.
+        // Extreme alerts without a card keep their banner, and so does everything on small screens.
+        var wide = !window.matchMedia('(orientation: portrait), (max-width: 900px)').matches;
+        var cards = current === 'alerts' && wide ? alertList().slice(0, 4).map(function (x) { return 'alert_' + x.id; }) : null;
+        var shown = items.filter(function (p) { return p.kind !== 'fieldsync' && !(cards && p.kind === 'alert' && (p.level !== 'critical' || cards.indexOf(p.key) !== -1)); });
         if (linkStale) shown.push({ level: 'warning', kind: 'display', title: 'Display not receiving updates', detail: 'Showing information received ' + ago(dataAt) });
         shown.sort(function (a, b) { var o = { critical: 0, warning: 1, info: 2 }; return o[a.level] - o[b.level]; });
         shown.slice(0, 3).forEach(function (p) {
@@ -1829,13 +1928,19 @@
         rib.hidden = !shown.length;
         document.body.classList.toggle('ld-has-ribbon', !!shown.length);
         document.body.classList.toggle('ld-emergency', !!(data && data.meta.emergency));
+    }
+    function handlePriority() {
+        var items = (data && data.priority) || [];
+        renderRibbon();
         // Interrupt once per new (or changed) item; never for FieldSync.
         for (var i = 0; i < items.length; i++) {
             var p = items[i];
             if (p.kind === 'fieldsync' || p.level === 'info' || seen[p.key]) continue;
             markSeen(p.key);
             if (S.profile === 'atlas' && p.kind !== 'hardware' && p.level !== 'critical') continue;
-            goTo(p.kind === 'hardware' ? 'system' : 'alerts', { hold: true });
+            var to = p.kind === 'hardware' ? 'system' : 'alerts';
+            if (to === 'alerts' && current === 'alerts' && someoneReading()) break;   // drawn with the next data, once they are done
+            goTo(to, { hold: true });
             break;
         }
     }
@@ -1867,7 +1972,7 @@
             renderChips();
             if (first) { buildRotation(); step(1); }
             else if (modeChanged) { idx = -1; buildRotation(); step(1); }
-            else if (current && current !== 'atlas' && current !== 'news' && current !== 'clock' && current !== 'alerts') show(current, { refresh: true });
+            else if (current && current !== 'atlas' && current !== 'news' && current !== 'clock' && !(current === 'alerts' && someoneReading())) show(current, { refresh: true });
             handlePriority();
         }).catch(function () {
             handlePriority();
@@ -1924,12 +2029,12 @@
         else if (/^[0-9]$/.test(k)) { var n = k === '0' ? 9 : +k - 1; if (rotation[n]) { idx = n; show(rotation[n]); } }
     });
     // Swipe on touch screens.
-    var tx = null;
-    document.addEventListener('touchstart', function (e) { tx = e.touches[0].clientX; }, { passive: true });
+    var tx = null, ty = 0;
+    document.addEventListener('touchstart', function (e) { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
     document.addEventListener('touchend', function (e) {
         if (tx === null || !$('ld-sheet').hidden) return;
-        var dx = e.changedTouches[0].clientX - tx; tx = null;
-        if (Math.abs(dx) > 70) step(dx < 0 ? 1 : -1);
+        var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; tx = null;
+        if (Math.abs(dx) > 70 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
     }, { passive: true });
 
     // Sheets: screen picker + settings ----------------------------------
@@ -1985,12 +2090,14 @@
         };
         var unitsSel = opts([['site', 'Same as PirateBox'], ['imperial', 'Imperial (°F, mph, miles)'], ['metric', 'Metric (°C, km/h, km)']], 'units');
         var zoneSel = opts([['local', 'Local time (' + ((data && data.clock.tz) || 'configured zone') + ')'], ['utc', 'UTC']], 'zone');
+        var viewSel = opts([['auto', 'Automatic – balanced'], ['desktop', 'Desktop – smaller text, more on screen'], ['tv', 'TV – large text for across the room']], 'view');
         var mot = el('input'); mot.type = 'checkbox'; mot.checked = document.documentElement.getAttribute('data-motion') !== 'off';
         mot.onchange = function () {
             try { if (mot.checked) localStorage.removeItem('piratebox_motion'); else localStorage.setItem('piratebox_motion', 'off'); } catch (e) { }
             if (mot.checked) document.documentElement.removeAttribute('data-motion'); else document.documentElement.setAttribute('data-motion', 'off');
         };
         add(form, row('Profile', prof), row('Seconds per screen', durI, 'Atlas, news and alerts get a little longer by default.'), row('Theme on this display', th),
+            row('Viewing distance', viewSel, 'Text size and density. Saved on this device only, so a monitor and a TV can differ.'),
             row('Theme animations', mot, 'Shared with the rest of PirateBox on this device. Reduced-motion settings always win.'),
             row('Show progress bar', chk('showProgress')), row('Show screen title and position', chk('showTitle')),
             row('Skip screens with no information', chk('skipEmpty'), 'Emergency Watch is never skipped.'),
@@ -2009,12 +2116,14 @@
             });
             add(box, cu);
         }
-        add(box, el('p', 'ld-fine', 'Settings are saved in this browser only, so each screen can show its own profile and theme. Bookmark ?profile=atlas&theme=mariner&kiosk=1 to start a display directly.'));
+        add(box, el('p', 'ld-fine', 'Settings are saved in this browser only, so each screen can show its own profile and theme. Bookmark ?profile=atlas&theme=mariner&view=tv&kiosk=1 to start a display directly.'));
         prof.focus();
     }
     function applyPrefs() {
         document.body.classList.toggle('ld-no-progress', !S.showProgress);
         document.body.classList.toggle('ld-no-title', !S.showTitle);
+        document.body.style.setProperty('--ld-k', VIEWS[S.view].k);
+        document.body.setAttribute('data-view', S.view);
         if (data) renderChips();
     }
 

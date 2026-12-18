@@ -222,6 +222,14 @@ t('mesh connected', $p['mesh']['state'] === 'connected');
 t('only public channels', array_column($p['mesh']['channels'], 'name') === ['LongFast']);
 t('only public-channel messages', count($p['mesh']['messages']) === 1 && $p['mesh']['messages'][0]['text'] === 'hello mesh');
 t('sender name and route passed', $p['mesh']['messages'][0]['from'] === 'RDG' && $p['mesh']['messages'][0]['route'] === 'relayed');
+t('radio placement is passed, unknown values are not', $p['mesh']['placement'] === null
+    && (static function () use ($root, $meshPub, $now) {
+        put("$root/mesh/run/public.json", ['link' => ['placement' => 'internal', 'mode' => 'auto'], 'identity' => []] + $meshPub);
+        $m = piratebox_display_build($now)['mesh'];
+        put("$root/mesh/run/public.json", $meshPub);
+        return $m['placement'] === 'internal' && $m['identity'] === ['name' => null, 'short' => null];
+    })());
+t('a private radio name is described, not called "hidden"', !str_contains($js, 'Name hidden') && str_contains($js, 'name kept private'));
 t('no positions for nodes', !isset($p['mesh']['nodes'][0]['position']) && !isset($p['mesh']['nodes'][0]['lat']));
 t('node visibility flag follows the operator policy', is_bool($p['mesh']['nodes_visible']));
 t('web tx flag passed through as false', $p['mesh']['web_tx_enabled'] === false);
@@ -316,6 +324,16 @@ t('two radios: same message shown once, labelled by radio', count(array_filter($
     && $p2['mesh']['messages'][0]['text'] === 'only on B' && $p2['mesh']['messages'][0]['radio'] === 'Radio 2');
 t('two radios: combined counts are the deduplicated ones', $p2['mesh']['combined']['heard_1h'] === 3);
 foreach (['PRIVATE-ON-B', 'PRIVATE-FAMILY-TEXT', '!a1b2c3d4', 'aaaaaaaaaaaa', '45.111'] as $needle) t("two radios: payload omits $needle", !str_contains($j2, $needle));
+
+// ---- alerts for this area come first, and survive the cap of 12
+$many = [];
+for ($i = 0; $i < 14; $i++) $many[] = ['id' => "s$i", 'event' => "State $i", 'severity' => 'Severe', 'scope' => 'state', 'published' => $now - $i, 'expires' => $now + 3600];
+put("$fs/state/data/nws_alerts_state.json", ['items' => $many]);
+put("$fs/state/data/nws_alerts_local.json", ['items' => [['id' => 'loc', 'event' => 'Local Advisory', 'severity' => 'Minor', 'scope' => 'local', 'published' => $now - 99, 'expires' => $now + 3600]]]);
+$st = json_decode(file_get_contents("$fs/run/status.json") ?: '[]', true) ?: [];
+$al = piratebox_display_alerts(['data' => null] + (piratebox_fs_load() ?: []));
+$ev = array_column(array_merge($al['active'], $al['unknown']), 'event');
+t('a local alert is listed before statewide ones, whatever their number', ($ev[0] ?? null) === 'Local Advisory' && ($ev[1] ?? null) === 'State 0');
 
 rmrf($root);
 echo "$pass passed, " . count($fail) . " failed\n";
