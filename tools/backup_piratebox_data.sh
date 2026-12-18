@@ -91,6 +91,13 @@ for f in progression.json progression.json.previous silly-mode.json; do
     fi
 done
 
+# Voyage Computer: finished trips, lifetime totals and records (2026-12-18).
+# Distances and heights only, no places. To restore: stop
+# piratebox-esp32-supervisor, copy trips.json back, start it again.
+if [ -r /var/lib/piratebox-esp32/trips.json ]; then
+    cp /var/lib/piratebox-esp32/trips.json "$STAGING/progression/trips.json"
+fi
+
 tar -czf "$ARCHIVE" -C "$STAGING" data uploads progression
 
 # Verify the archive is actually readable before trusting it - a backup

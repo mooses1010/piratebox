@@ -1349,7 +1349,7 @@
         add(svg, svgEl('circle', { r: 100, class: 'ld-dialc-rim' }));
         for (var d = 0; d < 360; d += 15) add(svg, svgEl('path', { d: 'M0-100V' + (d % 45 ? -92 : -84), transform: 'rotate(' + d + ')', class: 'ld-dialc-tick' }));
         [['N', 0, -60], ['E', 70, 8], ['S', 0, 78], ['W', -70, 8]].forEach(function (p) { var t = svgEl('text', { x: p[1], y: p[2], class: 'ld-dialc-dir' }); t.textContent = p[0]; add(svg, t); });
-        if (c !== null) add(svg, svgEl('path', { d: 'M0-84L18 36L0 23L-18 36Z', transform: 'rotate(' + c + ')', class: 'ld-dialc-needle' }));
+        if (c !== null) add(svg, svgEl('path', { d: 'M0-50L16 40L0 27L-16 40Z', transform: 'rotate(' + c + ')', class: 'ld-dialc-needle' }));
         return svg;
     }
     function instrument(label, value, unitName, sub, cls) {
@@ -1357,7 +1357,9 @@
             add(el('b', 'ld-inst-v', value), unitName ? el('small', null, ' ' + unitName) : null), el('span', 'ld-stat-sub', sub || ' '));
     }
     R.voyage = function () {
-        var t = data.trip, s = screenShell('voyage'), n = t.now, m = t.meters[0] || null;
+        var t = data.trip, s = screenShell('voyage');
+        if (!t) return add(s, empty('No travel figures right now', 'The Voyage Computer is not reporting, or its figures are private.'));
+        var n = t.now, m = t.meters[0] || null;
         var u = TRAVEL[S.units === 'site' ? t.unit : S.units] || TRAVEL.metric;
         var far = function (v) { var x = v / u[1]; return x.toFixed(x < 10 ? 2 : x < 1000 ? 1 : 0); };
         var fast = function (v) { return v === null || v === undefined ? '—' : (v * u[3]).toFixed(v * u[3] < 10 ? 1 : 0); };

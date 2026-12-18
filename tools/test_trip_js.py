@@ -89,6 +89,7 @@ class LiveDisplay(unittest.TestCase):
             text = self.render(v)
             for junk in ("NaN", "null", "undefined"):
                 self.assertNotIn(junk, text)
+        self.assertIn("not reporting", self.render(None))
         self.assertIn("only while moving", self.render({**FULL, "now": {**NOW, "course_deg": None}}))
         self.assertIn("No satellite fix", self.render({**FULL, "fix": False, "now": none}))
 

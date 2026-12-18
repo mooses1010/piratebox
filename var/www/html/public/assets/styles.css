@@ -5780,6 +5780,11 @@ span.li-dot { background: var(--c, var(--accent)); }
 .trip-tip { top: .2rem; padding: .1rem .5rem; color: var(--text-primary); background: var(--bg-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); white-space: nowrap; }
 .trip-hair[hidden], .trip-tip[hidden] { display: none; }
 .trip-x { display: flex; justify-content: space-between; font-size: .8rem; color: var(--text-muted); }
-.trip-controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: 0 0 1rem; }
-.trip-controls form { display: contents; }
+.trip-controls { display: flex; flex-flow: row wrap; max-width: none; gap: .6rem; align-items: center; margin: 0 0 1rem; }
+.trip-log { margin: .5rem 0; }
 .trip-log summary { cursor: pointer; }
+@media (max-width: 600px) {
+    .trip .stat-grid, .trip-more { grid-template-columns: 1fr 1fr; padding: 0; gap: .6rem; }
+    .trip-main .stat-value { font-size: 1.25rem; }
+    .trip-dial { margin: 0 auto; }
+}

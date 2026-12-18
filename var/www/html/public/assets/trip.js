@@ -26,7 +26,7 @@
         for (var d = 0; d < 360; d += 15) s.appendChild(svg('path', { d: 'M0-100V' + (d % 45 ? -93 : -86), transform: 'rotate(' + d + ')', 'class': 'trip-dial-tick' }));
         [['N', 0, -66], ['E', 72, 6], ['S', 0, 80], ['W', -72, 6]].forEach(function (p) { s.appendChild(svg('text', { x: p[1], y: p[2], 'class': 'trip-dial-dir' }, p[0])); });
         if (c === null) s.appendChild(svg('text', { y: 5, 'class': 'trip-dial-none' }, 'no course'));
-        else s.appendChild(svg('path', { d: 'M0-84L17 34L0 22L-17 34Z', transform: 'rotate(' + c + ')', 'class': 'trip-dial-needle' }));
+        else s.appendChild(svg('path', { d: 'M0-54L16 40L0 27L-16 40Z', transform: 'rotate(' + c + ')', 'class': 'trip-dial-needle' }));
     }
 
     function profile(box, m, unit) {
