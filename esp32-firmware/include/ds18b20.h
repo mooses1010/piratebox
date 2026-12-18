@@ -1,12 +1,8 @@
 // DS18B20 multi-device 1-Wire temperature bus driver.
 //
-// PREPARED, NOT YET WIRED: as of this firmware revision, no DS18B20
-// hardware is physically connected - four waterproof probes exist but
-// remain unwired pending the operator's physical commissioning gate
-// (docs/ESP32-SUPERVISOR-DESIGN.md §16b). Exactly like bh1750.cpp
-// before its own migration, this driver's init() performs a real bus
-// search; if nothing responds (the current, expected state), zero
-// probes are ever reported - never a fake/phantom entry.
+// init() performs a real bus search; if nothing responds, zero probes
+// are reported - never a fake/phantom entry. The Pi, which keeps the
+// commissioned-probe list, is what turns "not here" into "disconnected".
 //
 // GENUINE MULTI-DEVICE 1-WIRE BUS, NOT FOUR HARDCODED INPUTS: probes
 // are identified by their own 64-bit 1-Wire ROM address (family code +

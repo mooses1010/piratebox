@@ -49,6 +49,7 @@ static int cycleCount = 0;
 static DeviceAddress knownAddresses[DS18B20_MAX_PROBES];
 static Ds18b20Probe probes[DS18B20_MAX_PROBES];
 static int probeCount = 0;
+static int mostProbesSeen = 0;
 static bool busOk = true;
 static bool everFoundAnyProbe = false;
 
@@ -61,16 +62,9 @@ static void romToHex(const DeviceAddress addr, char *out) {
     out[16] = '\0';
 }
 
-// Real bus search - never assumes probe count or identity. Rebuilds
-// the known-address list from scratch each time it's called, so a
-// removed probe simply doesn't reappear (matches the "no fabricated/
-// stale phantom entries" contract) and a newly added one is picked up
-// on the next scheduled rescan, not instantly (see this file's header
-// on rescan cadence).
-static void rescanBus() {
-    DeviceAddress found[DS18B20_MAX_PROBES];
+// One walk of the bus: every valid temperature-probe ROM that answers.
+static int searchBus(DeviceAddress *found) {
     int foundCount = 0;
-
     oneWire.reset_search();
     DeviceAddress addr;
     while (foundCount < DS18B20_MAX_PROBES && oneWire.search(addr)) {
@@ -83,6 +77,21 @@ static void rescanBus() {
         memcpy(found[foundCount], addr, sizeof(DeviceAddress));
         foundCount++;
     }
+    return foundCount;
+}
+
+// Real bus search - never assumes probe count or identity. Rebuilds
+// the known-address list from scratch each time it's called, so a
+// removed probe simply doesn't reappear (matches the "no fabricated/
+// stale phantom entries" contract) and a newly added one is picked up
+// on the next scheduled rescan, not instantly (see this file's header
+// on rescan cadence).
+static void rescanBus() {
+    DeviceAddress found[DS18B20_MAX_PROBES];
+    int foundCount = searchBus(found);
+    if (foundCount < probeCount) {
+        foundCount = searchBus(found);  // confirm a loss: one glitch must not drop a probe
+    }
 
     if (foundCount == 0 && everFoundAnyProbe) {
         busOk = false;  // regression: we've seen probes before, now see none
@@ -93,11 +102,27 @@ static void rescanBus() {
         everFoundAnyProbe = true;
     }
 
+    // Probes we already had keep their last state, so a routine rescan
+    // never makes a healthy probe look failed until its next conversion.
+    Ds18b20Probe next[DS18B20_MAX_PROBES];
+    for (int i = 0; i < foundCount; i++) {
+        next[i].ok = false;
+        next[i].value = 0.0f;
+        next[i].err = "not_yet_read";
+        for (int j = 0; j < probeCount; j++) {
+            if (memcmp(knownAddresses[j], found[i], sizeof(DeviceAddress)) == 0) {
+                next[i] = probes[j];
+                break;
+            }
+        }
+        romToHex(found[i], next[i].romHex);
+    }
     for (int i = 0; i < foundCount; i++) {
         memcpy(knownAddresses[i], found[i], sizeof(DeviceAddress));
-        romToHex(found[i], probes[i].romHex);
-        probes[i].ok = false;
-        probes[i].err = "not_yet_read";
+        probes[i] = next[i];
+    }
+    if (foundCount > mostProbesSeen) {
+        mostProbesSeen = foundCount;
     }
     probeCount = foundCount;
 }
@@ -143,7 +168,10 @@ void pb_ds18b20_tick(unsigned long nowMs) {
             if (nowMs - lastCycleAt >= DS18B20_CYCLE_INTERVAL_MS) {
                 lastCycleAt = nowMs;
                 cycleCount++;
-                if (cycleCount % DS18B20_RESCAN_EVERY_N_CYCLES == 1) {
+                // With none or fewer than before, look every cycle (30 s):
+                // an empty bus answers a search in about a millisecond.
+                if (cycleCount % DS18B20_RESCAN_EVERY_N_CYCLES == 1 ||
+                    probeCount == 0 || probeCount < mostProbesSeen) {
                     rescanBus();
                 }
                 if (probeCount > 0) {

@@ -1,7 +1,13 @@
 #include "protocol.h"
+#include "i2c_bus.h"
+#include <math.h>
+
+static float round2(float v) {
+    return roundf(v * 100.0f) / 100.0f;
+}
 
 String pb_build_hello(const String &mac, const String &resetReason, unsigned long uptimeMs,
-                       bool bh1750Available, bool ds18b20EverFound) {
+                       bool bh1750EverFound, bool bme280EverFound, bool ds18b20EverFound) {
     StaticJsonDocument<PIRATEBOX_JSON_DOC_SIZE> doc;
     doc["v"] = PIRATEBOX_PROTOCOL_VERSION;
     doc["t"] = "hello";
@@ -11,21 +17,28 @@ String pb_build_hello(const String &mac, const String &resetReason, unsigned lon
     doc["reset_reason"] = resetReason;
     doc["uptime_ms"] = uptimeMs;
     JsonArray caps = doc.createNestedArray("caps");
-    // Only capabilities actually confirmed at boot belong here - see
-    // sensors.cpp/bh1750.cpp's own init functions. temp_internal is
-    // every ESP32-S3's own on-die sensor (no wiring required), so it's
-    // always listed. bh1750 is listed only if THIS boot's real I2C
-    // probe found a sensor actually responding - see bh1750.cpp's
-    // header for why "not listed" is the correct, expected state until
-    // the operator physically wires one.
+    // Only sensors that have really answered since boot belong here.
+    // temp_internal is on-die (no wiring), so it's always listed.
     caps.add(CAP_TEMP_INTERNAL);
-    if (bh1750Available) {
+    if (bh1750EverFound) {
         caps.add(CAP_BH1750);
     }
-    // ds18b20 uses the different, latching "ever found" rule - see
-    // CAP_DS18B20's own comment in protocol.h.
+    if (bme280EverFound) {
+        caps.add(CAP_BME280);
+    }
     if (ds18b20EverFound) {
         caps.add(CAP_DS18B20);
+    }
+    // BH1750 0x23/0x5C and BME280 0x76/0x77: the second of each pair means
+    // the address strap is wired differently from what this build expects.
+    JsonArray i2c = doc.createNestedArray("i2c");
+    static const uint8_t known[] = {0x23, 0x5C, 0x76, 0x77};
+    for (uint8_t address : known) {
+        if (pb_i2c_present(address)) {
+            char hex[5];
+            snprintf(hex, sizeof(hex), "0x%02x", address);
+            i2c.add(hex);
+        }
     }
 
     String out;
@@ -45,7 +58,7 @@ String pb_build_heartbeat(unsigned long seq, unsigned long uptimeMs) {
 }
 
 String pb_build_sensors(unsigned long seq, float internalTempC, bool tempOk,
-                         bool bh1750Available, float bh1750Lux, bool bh1750Ok,
+                         const Bh1750Reading &bh1750, const Bme280Reading &bme280, unsigned long nowMs,
                          bool ds18b20EverFound, bool ds18b20BusOk,
                          int ds18b20ProbeCount, const Ds18b20Probe *ds18b20Probes) {
     StaticJsonDocument<PIRATEBOX_JSON_DOC_SIZE> doc;
@@ -61,18 +74,35 @@ String pb_build_sensors(unsigned long seq, float internalTempC, bool tempOk,
     } else {
         temp["err"] = "read_failed";
     }
-    // Only reported at all if this boot's init found a sensor - a
-    // never-wired board must never appear to have a failing sensor,
-    // just no entry at all (mirrors CAP_BH1750's own hello behavior).
-    if (bh1750Available) {
-        JsonObject bh1750 = readings.createNestedObject(CAP_BH1750);
-        bh1750["ok"] = bh1750Ok;
-        if (bh1750Ok) {
-            bh1750["value"] = bh1750Lux;
-            bh1750["unit"] = "lux";
+    // Only reported once the sensor has answered since boot - a never-
+    // wired board must never appear to have a failing sensor.
+    if (bh1750.everFound) {
+        JsonObject o = readings.createNestedObject(CAP_BH1750);
+        o["ok"] = bh1750.ok;
+        if (bh1750.ok) {
+            o["value"] = bh1750.lux;
+            o["unit"] = "lux";
         } else {
-            bh1750["err"] = "read_failed";
+            o["err"] = bh1750.err;
         }
+    }
+    // Units are in the field names: this block carries three quantities.
+    // A wrong chip is also reported (it did answer), so a BMP280 sold as a
+    // BME280 is diagnosable from the Pi; it never becomes a capability.
+    if (bme280.everFound || (bme280.chipId != 0 && bme280.chipId != PB_BME280_CHIP_ID)) {
+        JsonObject o = readings.createNestedObject(CAP_BME280);
+        o["ok"] = bme280.ok;
+        if (bme280.ok) {
+            o["temp_c"] = round2(bme280.tempC);
+            o["humidity_pct"] = round2(bme280.humidityPct);
+            o["pressure_hpa"] = round2(bme280.pressureHpa);
+            o["age_s"] = (nowMs - bme280.readAtMs) / 1000UL;
+        } else {
+            o["err"] = bme280.err;
+        }
+        char hex[5];
+        snprintf(hex, sizeof(hex), "0x%02x", bme280.chipId);
+        o["chip_id"] = hex;
     }
     // Only reported at all once the bus has EVER found a probe - see
     // CAP_DS18B20's own comment. Unlike temp_internal/bh1750, "0

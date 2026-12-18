@@ -54,7 +54,7 @@ def main():
     print("=== ESP32 supervisor status (from cached export) ===")
     for key in ("connected", "stale", "fw_version", "protocol_version", "board",
                 "mac", "reset_reason", "uptime_ms", "reboot_count",
-                "capabilities", "malformed_lines", "export_age_seconds"):
+                "capabilities", "known_capabilities", "i2c_devices", "malformed_lines", "export_age_seconds"):
         print(f"  {key}: {diag.get(key)}")
     link_state = health.classify_esp32_supervisor(diag)
     print(f"  link health: {link_state}")

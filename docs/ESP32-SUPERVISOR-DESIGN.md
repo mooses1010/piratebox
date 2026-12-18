@@ -151,9 +151,9 @@ disconnect).
 
 | `t` | When sent | Fields |
 |---|---|---|
-| `hello` | Once at boot; again on request (`get_info`) | `fw` (semver string), `board` (`"esp32s3-n16r8"`), `mac`, `reset_reason`, `uptime_ms`, `caps` (array of capability id strings) |
+| `hello` | Once at boot; on request (`get_info`); and, since 0.3.0, whenever a sensor is found for the first time since boot | `fw` (semver string), `board` (`"esp32s3-n16r8"`), `mac`, `reset_reason`, `uptime_ms`, `caps` (array of capability id strings), `i2c` (0.3.0+: which of 0x23/0x5c/0x76/0x77 answer now, diagnostics only) |
 | `hb` (heartbeat) | Every 2s | `seq` (monotonic counter, resets to 0 on reboot), `uptime_ms` |
-| `sensors` | Every 5s | `seq`, `readings`: `{capability_id: {"ok": bool, "value"?, "unit"?, "err"?}}` |
+| `sensors` | Every 5s | `seq`, `readings`: `{capability_id: {"ok": bool, "value"?, "unit"?, "err"?}}`; `ds18b20` (§17c) and `bme280` (§26) have their own shapes |
 | `pong` | Reply to `ping` | `nonce` (echoed back unchanged) |
 | `err` | Malformed/unrecognized input received | `reason` (`"bad_json"` or `"unknown_type"`) |
 
@@ -305,9 +305,12 @@ GPIO table).
 | Strapping pins (GPIO0, GPIO3, GPIO45, GPIO46) | — | **Reserved, deliberately unused** | Boot-mode/voltage-selection significance on this chip — avoided for any general-purpose sensor/GPIO use |
 | USB "COM" port (UART0, physical pins) | — | **WIRED, VERIFIED, IN USE** | The Pi↔ESP32 communication link itself (§4) — not available for other use |
 | Native USB "USB" port | — | Present, unused by this firmware | Native USB-CDC peripheral; this firmware never initializes it (§4) |
-| 1-Wire bus (DS18B20) | **GPIO4** | **Firmware ready (2026-09-07), not yet wired** | Chosen for this bus — free on this board's PlatformIO definition, not a strapping pin, not part of the flash/PSRAM QSPI bus (GPIO26-37 avoided entirely — this module's PSRAM bus width hasn't been independently confirmed, see §15), not shared with the existing I2C bus. See §17 for the full multi-probe design and the wiring plan awaiting the physical gate |
+| 1-Wire bus (DS18B20) | **GPIO4** | **WIRED, VERIFIED (2026-09-07)**; probes unplugged during enclosure assembly (2026-12-17) | Chosen for this bus — free on this board's PlatformIO definition, not a strapping pin, not part of the flash/PSRAM QSPI bus (GPIO26-37 avoided entirely — this module's PSRAM bus width hasn't been independently confirmed, see §15), not shared with the existing I2C bus. See §17 for the full multi-probe design and the wiring plan awaiting the physical gate |
 | INA226 (future) | not yet assigned | CANDIDATE, not wired | I2C — would share GPIO8/9 above, same bus, no new pins needed |
-| BME280 (future) | not yet assigned | CANDIDATE, not wired | I2C — would share GPIO8/9 above, same bus, no new pins needed |
+| BME280 (enclosure climate) | GPIO8 (SDA) / GPIO9 (SCL), shared bus above | **WIRED (2026-12-17)** | Address 0x76: SDO to GND, CSB to 3.3V. See §26 |
+| GNSS UART (future) | **GPIO17 (TX) / GPIO18 (RX)** | **RESERVED, not wired (2026-12-17)** | UART1's own pins. Crossed: GPIO17 to module RX, GPIO18 to module TX. Module pinout, supply voltage and signal level (max 3.3V) must be verified first |
+| GNSS PPS (future, optional) | **GPIO16** (fallback GPIO21) | **RESERVED, not wired (2026-12-17)** | Any interrupt-capable pin would do; 16 sits next to 17/18 |
+| Capacitive touch (future) | GPIO1, 2, 5, 6, 7, 10-14 | Kept free | The touch-capable pins (GPIO1-14) not already used or strapping. Not assigned |
 | Onboard RGB LED | **unknown, deliberately not guessed** | **Evaluated, not implemented (2026-09-07)** | This board's generic PlatformIO manifest (`esp32-s3-devkitc-1.json`) declares no LED pin at all — some ESP32-S3 dev board revisions use GPIO48, others GPIO38, and guessing wrong risks driving a pin wired to something else entirely. See §20 |
 | Physical buttons | not yet assigned | CANDIDATE, not wired | No pins reserved speculatively |
 
@@ -549,10 +552,7 @@ Regression: `DisconnectedLoopPacingTests` in
   guessed.
 - **Power supervision (INA226, shutdown cooperation)**: architecture
   seam only (§9) — no hardware wired, no protocol messages defined yet.
-- **BME280 / other future sensors**: not implemented — the capability
-  model (§3b) and sensor abstraction (§7) exist specifically so adding
-  them later doesn't require protocol changes, but no code for them
-  exists yet.
+- **BME280**: COMPLETE (§26) - no longer an open item.
 
 ## 16. BH1750 migration — COMPLETE (2026-09-07)
 
@@ -1487,3 +1487,83 @@ The restart also recovers the current boot's missing identity. Verify with
 - One isolated DS18B20 `DEGRADED` classification was seen in a manual
   spot check; the next 30 checks over 60 s were all `AVAILABLE`.
   Probably a read landing mid-cycle, not investigated further.
+
+## 26. BME280 enclosure climate, sensor recovery, missing probes (2026-12-17)
+
+Firmware `0.3.0`, protocol still `1`. Old firmware with the new daemon and the
+new firmware with the old daemon both keep working: every change is additive.
+
+### 26a. Wiring
+
+```
+ ESP32-S3              passive I2C distribution board          sensors
+ 3V3  ---- red ------- VCC ---- white ---- BH1750 VCC, BME280 VCC + CSB
+ GND  ---- green ----- GND ---- black ---- BH1750 GND, BME280 GND + SDO
+ GPIO9 --- yellow ---- SCL ---- grey ----- BH1750 SCL, BME280 SCL
+ GPIO8 --- orange ---- SDA ---- purple --- BH1750 SDA, BME280 SDA
+                                           BH1750 ADDR: not connected (0x23)
+ GPIO4 --- blue ------ DS18B20 controller DATA (4.7k pull-up on it)
+```
+
+CSB high selects I2C; SDO low selects address 0x76 (high would be 0x77).
+
+### 26b. Firmware
+
+- `bme280.cpp` / `bme280_math.h`: own driver, Bosch's integer compensation
+  formulas, no new library. The chip id must be `0x60`. A BMP280 (`0x58`, no
+  humidity) is reported as `wrong_chip` with its id and never becomes a
+  capability.
+- One forced measurement every 10 s (T x2, H x1, P x4), asleep in between.
+  Skipped-channel codes, blank calibration and values outside -40..85 degC or
+  300..1100 hPa are `invalid_data`, never published.
+- Block: `{"ok":true,"temp_c":..,"humidity_pct":..,"pressure_hpa":..,"age_s":..,"chip_id":"0x60"}`
+  or `{"ok":false,"err":"read_failed|disconnected|invalid_data|wrong_chip",..}`.
+- **Recovery, BH1750 and BME280 alike** (`i2c_bus.h`): the first failure is
+  reported at once. Three in a row mean disconnected, after which the sensor is
+  only probed every 30 s and fully re-identified when it answers. A sensor
+  absent at boot is found the same way. A bus held low by a sensor is clocked
+  free first.
+- The BH1750 no longer blocks the loop for 200 ms per reading; a later GNSS
+  UART would have lost data during that.
+- **DS18B20:** with no probes, or fewer than seen before, the bus is searched
+  every 30 s instead of every 5 min. A loss is confirmed by a second search.
+  Known probes keep their state through a rescan, which used to mark healthy
+  probes as failed for a moment every 5 minutes.
+
+### 26c. Pi side
+
+- `dew_point_c` (Magnus) is added to the export by the daemon, its only
+  implementation.
+- **Missing probes.** The firmware sends no `ds18b20` block until it has found a
+  probe since its own boot, and the commissioned list travelled inside that
+  block, so a disconnected harness vanished after an ESP32 restart. The daemon
+  now always supplies it. The web pages list each probe as "disconnected",
+  distinct from "not responding" (on the bus, failing to read).
+- **Known sensors.** `/var/lib/piratebox-esp32/known-sensors.json` remembers that
+  this device has had a BH1750/BME280, so one unplugged at boot is UNAVAILABLE
+  rather than NOT_INSTALLED. To retire one, remove it there and restart the
+  service.
+- **OLED `SENSOR BUS` warning** means probes were lost while running, or only some
+  are missing. A harness already unplugged when the ESP32 started does not raise
+  it: a standing alarm would displace everything else on the display. So after an
+  ESP32 restart, a harness that fell off is shown on the web pages only.
+- Heartbeats without any readings for 20 s mark the link stale.
+- History signals: `bme280_temp`, `bme280_humidity`, `bme280_pressure`,
+  `bme280_dew_point`, with the usual retention.
+
+### 26d. What the numbers mean
+
+- Temperature and humidity are those of the air **inside the case**, which the
+  electronics warm. They are never used as, or mixed with, outdoor weather.
+- Pressure is station pressure. It is not corrected to sea level and no altitude
+  is derived from it. The trend is the three-hour change
+  (`piratebox_pressure_tendency()`); moving the box about 8 m up or down changes
+  it by 1 hPa.
+
+### 26e. Update and rollback
+
+`sudo bash tools/update_esp32_supervisor.sh` builds, stops the service, backs up
+the running firmware (first 4 MB, all the partition table covers) and modules,
+flashes, installs the daemon/sampler/OLED modules and verifies. It prints the undo
+command. Web pages: `piratebox_deploy.sh`. Tests: `tools/test_bme280.py` (runs
+the real drivers against a simulated I2C bus), `tools/test_climate_web.php`.

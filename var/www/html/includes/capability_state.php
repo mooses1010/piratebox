@@ -470,6 +470,23 @@ if (!function_exists('piratebox_get_capability_state')) {
             'detail' => ['owner' => 'esp32_supervisor', 'see_also' => '/utility/environment/'],
         ];
 
+        $bme280 = is_array($esp32Decoded['sensors']['bme280'] ?? null) ? $esp32Decoded['sensors']['bme280'] : [];
+        $capabilities['enclosure_climate'] = [
+            'layer' => 'optional',
+            'core_dependency' => false,
+            'label' => 'Enclosure climate sensor (BME280: temperature, humidity, pressure)',
+            'state' => piratebox_classify_simple_sensor($esp32Status, $esp32Decoded, 'bme280'),
+            'detail' => [
+                'temp_c' => $bme280['temp_c'] ?? null,
+                'humidity_pct' => $bme280['humidity_pct'] ?? null,
+                'dew_point_c' => $bme280['dew_point_c'] ?? null,
+                'station_pressure_hpa' => $bme280['pressure_hpa'] ?? null,
+                'chip_id' => $bme280['chip_id'] ?? null,
+                'error' => $bme280['err'] ?? null,
+                'see_also' => '/utility/environment/',
+            ],
+        ];
+
         $ds18b20Bus = piratebox_classify_ds18b20_bus($esp32Status, $esp32Decoded);
         $capabilities['ds18b20_probes'] = [
             'layer' => 'optional',
@@ -486,16 +503,16 @@ if (!function_exists('piratebox_get_capability_state')) {
         ];
 
         // Everything else in docs/CAPABILITY-REGISTRY.md's Optional/
-        // Field list remains genuinely not installed - BME280, INA226,
+        // Field list remains genuinely not installed - INA226,
         // GNSS, SDR-as-companion, additional DS18B20 placement, etc.
         // Deliberately not enumerated one by one here (that list
         // belongs in the registry, not duplicated in code) - a single
         // honest summary entry instead, now correctly scoped to exclude
-        // what the three rows above already cover.
+        // what the rows above already cover.
         $capabilities['optional_field_capabilities'] = [
             'layer' => 'optional',
             'core_dependency' => false,
-            'label' => 'Other optional/field capabilities (GNSS, BME280, INA226, additional companions, ...)',
+            'label' => 'Other optional/field capabilities (GNSS, INA226, additional companions, ...)',
             'state' => 'NOT_INSTALLED',
             'detail' => ['note' => 'see docs/CAPABILITY-REGISTRY.md for candidates - none installed'],
         ];
@@ -613,7 +630,7 @@ if (!function_exists('piratebox_diagnose_capability')) {
             ],
             'esp32_supervisor' => [
                 'DEGRADED' => 'The ESP32 supervisor is connected but its heartbeat has gone stale - it may be about to disconnect. Suggested check: journalctl -u piratebox-esp32-supervisor.',
-                'UNAVAILABLE' => 'The ESP32 supervisor is not connected. All sensors behind it (ambient light, DS18B20 probes) are unavailable until it reconnects - this never affects Core. Suggested check: systemctl status piratebox-esp32-supervisor, and that the board is powered/plugged in.',
+                'UNAVAILABLE' => 'The ESP32 supervisor is not connected. All sensors behind it (ambient light, enclosure climate, DS18B20 probes) are unavailable until it reconnects - this never affects Core. Suggested check: systemctl status piratebox-esp32-supervisor, and that the board is powered/plugged in.',
                 'UNKNOWN' => 'No supervisor export has been read yet - see tools/diagnose_esp32_supervisor.py for a full picture.',
             ],
             'ambient_light' => [
@@ -621,9 +638,14 @@ if (!function_exists('piratebox_diagnose_capability')) {
                 'UNAVAILABLE' => 'Unavailable because the ESP32 supervisor itself is unavailable - see that row above, not a separate fault.',
                 'UNKNOWN' => 'Sensor reading not present in the current export cycle - see /utility/environment/.',
             ],
+            'enclosure_climate' => [
+                'DEGRADED' => 'A chip answers at the BME280 address but its reading is not usable - see the error in the detail column ("wrong_chip" means the module is really a BMP280, which has no humidity sensor).',
+                'UNAVAILABLE' => 'This device has a BME280, but it has not answered since the ESP32 started, or the ESP32 supervisor itself is unavailable. It is looked for again every 30 seconds. Suggested check: its I2C wiring (SDO to GND, CSB to 3.3V) - see docs/ESP32-SUPERVISOR-DESIGN.md.',
+                'UNKNOWN' => 'Sensor reading not present in the current export cycle.',
+            ],
             'ds18b20_probes' => [
                 'DEGRADED' => 'One or more commissioned probes are missing or failing this cycle (see the detail column) - this is a sensor-health signal only, no physical role is assigned to any probe yet.',
-                'UNAVAILABLE' => 'The 1-Wire bus previously had probes and now finds none, or the ESP32 supervisor itself is unavailable - see tools/ds18b20_commission.py for detail.',
+                'UNAVAILABLE' => 'None of the commissioned probes is connected (expected while they are unplugged on purpose), or the ESP32 supervisor itself is unavailable - see tools/ds18b20_commission.py for detail.',
                 'UNKNOWN' => 'Sensor reading not present in the current export cycle.',
             ],
         ];

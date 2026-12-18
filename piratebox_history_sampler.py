@@ -49,6 +49,14 @@ SIMPLE_SIGNALS = [
     ("temp_internal", "esp32_temp_internal"),
 ]
 
+# One sensor, several quantities: (capability, field in its reading, signal id).
+FIELD_SIGNALS = [
+    ("bme280", "temp_c", "bme280_temp"),
+    ("bme280", "humidity_pct", "bme280_humidity"),
+    ("bme280", "pressure_hpa", "bme280_pressure"),
+    ("bme280", "dew_point_c", "bme280_dew_point"),
+]
+
 # UPS HAT (D) battery signals (2026-12-03, docs/POWER-UPS-DESIGN.md
 # §7). Read from status.json's "ups" block, which piratebox_ups.py
 # (via the root status helper) already publishes every 30s - this
@@ -161,13 +169,13 @@ def sample_once(now: float = None) -> dict:
     recorded = []
     skipped = []
 
-    for capability, signal_id in SIMPLE_SIGNALS:
+    for capability, field, signal_id in [(c, "value", s) for c, s in SIMPLE_SIGNALS] + FIELD_SIGNALS:
         state = health.classify_simple_sensor(diag, capability)
         if state != "AVAILABLE":
             skipped.append((signal_id, state))
             continue
         reading = diag.get("sensors", {}).get(capability)
-        value = reading.get("value") if isinstance(reading, dict) else None
+        value = reading.get(field) if isinstance(reading, dict) else None
         if not isinstance(value, (int, float)):
             skipped.append((signal_id, "no_value"))
             continue

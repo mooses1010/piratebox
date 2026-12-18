@@ -1101,9 +1101,11 @@
     };
 
     // Environment ---------------------------------------------------------
-    // Eight cards in a 4 x 2 grid: five enclosure probes, ambient light, the
-    // ESP32's own chip temperature, and the not-yet-fitted battery cell probe
-    // (stated, not invented). Charts keep a minimum scale so a few tenths of
+    // At most eight cards in a 4 x 2 grid: the air inside the case (BME280),
+    // humidity, pressure, connected enclosure probes, one shared card for
+    // disconnected ones, ambient light, the ESP32's chip temperature and the
+    // not-yet-fitted battery cell probe (stated, not invented). With more to
+    // show than fits, optional cards give way, lowest number first. Charts keep a minimum scale so a few tenths of
     // a degree don't look like a heatwave, and break across recording gaps.
     R.environment = function () {
         var e = data.environment, s = screenShell('environment');
@@ -1112,7 +1114,8 @@
         var u = deg();
         var conv = function (h) { return { points: (h.points || []).map(function (p) { return [p[0], T(p[1])]; }), min: T(h.min), max: T(h.max), range_s: h.range_s, trend_per_h: h.trend_per_h == null ? null : (imperial() !== (eu === 'F') ? (imperial() ? h.trend_per_h * 9 / 5 : h.trend_per_h * 5 / 9) : h.trend_per_h) }; };
         var span = imperial() ? 5 : 3;
-        var grid = el('div', 'ld-env-grid');
+        var grid = el('div', 'ld-env-grid'), cards = [], dropped = [];
+        var put = function (node, optional) { cards.push({ node: node, optional: optional }); };
         var card = function (cls, label, sub, value, h, fmt, spanV, note, floor) {
             var c = panel(null, 'ld-env-card ' + cls);
             add(c, add(el('div', 'ld-env-top'), add(el('span', 'ld-env-id'), el('span', 'ld-env-label', label), sub ? el('small', 'ld-env-role', sub) : null),
@@ -1124,24 +1127,57 @@
             return c;
         };
         var tf = function (v) { return v.toFixed(1) + u; };
+        var c = e.climate;
+        if (c) {
+            var why = c.available ? '' : c.problem.charAt(0).toUpperCase() + c.problem.slice(1);
+            var val = function (v, text) { return c.available && v !== null ? text(v) : 'no reading'; };
+            var pct = function (v) { return Math.round(v) + '%'; };
+            var hpa = function (v) { return v.toFixed(1) + ' hPa'; };
+            var mark = c.available ? '' : ' ld-env-bad';
+            put(card('ld-env-air' + mark, 'Air in the case',
+                c.available ? pct(c.humidity) + ' humidity · dew point ' + (c.dew_point === null ? '—' : tf(T(c.dew_point))) : 'inside PirateBox, not outdoors',
+                val(c.temp, function (v) { return tf(T(v)); }), conv(c.history.temp), tf, span, why));
+            // The three-hour tendency replaces the usual per-hour trend.
+            var ph = c.history.pressure, t = c.tendency;
+            put(card('ld-env-pressure' + mark, 'Air pressure', 'at this spot · not sea-level adjusted', val(c.pressure, hpa),
+                { points: ph.points, min: ph.min, max: ph.max, range_s: ph.range_s }, hpa, 4,
+                why || (t ? t.text + ' · ' + (t.delta_hpa > 0 ? '+' : t.delta_hpa < 0 ? '−' : '') + Math.abs(t.delta_hpa).toFixed(1) + ' hPa in 3 h' : 'Trend needs 3 hours of readings')));
+            put(card('ld-env-humidity' + mark, 'Humidity', 'inside PirateBox, not outdoors', val(c.humidity, pct), c.history.humidity, pct, 10, why, 0), 3);
+        }
+        var gone = e.probes.filter(function (p) { return !p.connected; });
         e.probes.forEach(function (p) {
+            if (!p.connected) return;
             var h = conv(p.history);
-            add(grid, card('ld-env-probe' + (p.state !== 'AVAILABLE' ? ' ld-env-bad' : ''), p.label,
+            put(card('ld-env-probe' + (p.state !== 'AVAILABLE' ? ' ld-env-bad' : ''), p.label,
                 p.role_assigned ? 'enclosure probe' : 'enclosure probe · location not assigned yet',
                 p.value !== null && p.state === 'AVAILABLE' ? tf(T(p.value)) : 'no reading', h, tf, span, p.state === 'AVAILABLE' ? '' : 'Not reporting now'));
         });
+        if (gone.length) {
+            var off = panel(null, 'ld-env-card ld-env-cell ld-env-gone');
+            put(add(off, add(el('div', 'ld-env-top'), add(el('span', 'ld-env-id'), el('span', 'ld-env-label', 'Temperature probes'), el('small', 'ld-env-role', 'disconnected')), el('span', 'ld-env-val', String(gone.length))),
+                el('p', 'ld-env-cellnote', gone.map(function (p) { return p.label; }).join(', '))));
+        }
         var l = e.light;
-        add(grid, card('ld-env-light', 'Ambient light', l.label ? l.label : 'light sensor',
+        put(card('ld-env-light', 'Ambient light', l.label ? l.label : 'light sensor',
             l.available && l.lux !== null ? (l.lux < 10 ? l.lux.toFixed(1) : Math.round(l.lux)) + ' lx' : 'no reading',
             l.history && l.history.points ? l.history : null, function (v) { v = Math.max(0, v); return (v < 10 ? v.toFixed(1) : Math.round(v)) + ' lx'; }, 20, l.description || '', 0));
-        add(grid, card('ld-env-chip', 'Supervisor chip', 'ESP32-S3 internal · runs warmer than the air',
-            e.internal.value !== null ? tf(T(e.internal.value)) : 'no reading', conv(e.internal.history || {}), tf, span));
+        put(card('ld-env-chip', 'Supervisor chip', 'ESP32-S3 internal · runs warmer than the air',
+            e.internal.value !== null ? tf(T(e.internal.value)) : 'no reading', conv(e.internal.history || {}), tf, span), 2);
         var cell = panel(null, 'ld-env-card ld-env-cell');
         add(cell, add(el('div', 'ld-env-top'), add(el('span', 'ld-env-id'), el('span', 'ld-env-label', 'Battery cells'), el('small', 'ld-env-role', 'dedicated probe not fitted yet')), el('span', 'ld-env-val', '—')),
             el('p', 'ld-env-cellnote', 'PirateBox does not measure its battery cell temperature yet. The enclosure probes show air temperature inside the case, which is not the same thing.'));
-        add(grid, cell);
+        put(cell, 1);
+        while (cards.length > 8) {
+            var pick = -1;
+            cards.forEach(function (x, i) { if (x.optional && (pick < 0 || x.optional < cards[pick].optional)) pick = i; });
+            if (pick < 0) break;
+            dropped.push(cards.splice(pick, 1)[0].optional);
+        }
+        cards.forEach(function (x) { add(grid, x.node); });
         add(s, grid);
-        add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', 'Sensors via the ESP32-S3 supervisor (' + (e.link === 'AVAILABLE' ? 'link OK' : 'link: ' + String(e.link).toLowerCase()) + ') · charts: last 24 h, gaps where nothing was recorded')));
+        add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', 'Sensors via the ESP32-S3 supervisor (' + (e.link === 'AVAILABLE' ? 'link OK' : 'link: ' + String(e.link).toLowerCase()) + ') · charts: last 24 h, gaps where nothing was recorded' +
+            (dropped.indexOf(2) >= 0 && e.internal.value !== null ? ' · supervisor chip ' + tf(T(e.internal.value)) : '') +
+            (dropped.indexOf(1) >= 0 ? ' · battery cell temperature is not measured' : ''))));
         return s;
     };
 

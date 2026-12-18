@@ -46,6 +46,7 @@
 import glob
 import json
 import logging
+import math
 import os
 import sys
 import time
@@ -76,6 +77,18 @@ EXPORT_PUBLISH_INTERVAL_S = 5.0
 # heartbeats before declaring the link stale, without taking many
 # seconds to notice a real drop.
 HEARTBEAT_TIMEOUT_S = 8.0
+
+# The firmware sends "sensors" every 5 s. If heartbeats keep coming but no
+# readings do, the last values must not go on looking current.
+SENSORS_TIMEOUT_S = 20.0
+
+# External I2C sensors this device has ever really had (2026-12-17), so one
+# that is unplugged when the ESP32 boots is reported as disconnected instead
+# of vanishing as if it had never existed. DS18B20 probes have their own,
+# richer record (piratebox_ds18b20_roles.py). To retire a sensor for good,
+# remove it from this file and restart the service.
+KNOWN_SENSORS_FILE = "/var/lib/piratebox-esp32/known-sensors.json"
+REMEMBERED_CAPABILITIES = ("bh1750", "bme280")
 
 RECONNECT_POLL_S = 2.0
 RECONNECT_MAX_BACKOFF_S = 10.0
@@ -167,6 +180,7 @@ def fresh_state() -> dict:
         "protocol_version": None,
         "uptime_ms": None,
         "caps": [],
+        "i2c": None,
         "sensors": {},
         "reboot_count": 0,
         "malformed_lines": 0,
@@ -248,6 +262,8 @@ def handle_line(state: dict, raw: bytes, now: float) -> None:
         state["protocol_version"] = v
         caps = msg.get("caps")
         state["caps"] = caps if isinstance(caps, list) else []
+        i2c = msg.get("i2c")  # firmware 0.3.0+; diagnostics only
+        state["i2c"] = [a for a in i2c if isinstance(a, str)] if isinstance(i2c, list) else None
         state["last_hello_monotonic"] = now
     elif t == "hb":
         state["last_heartbeat_monotonic"] = now
@@ -298,6 +314,62 @@ def check_staleness(state: dict, now: float) -> None:
     if now - last > HEARTBEAT_TIMEOUT_S and not state["stale"]:
         log.warning("No heartbeat from ESP32 supervisor in %.1fs - marking stale.", now - last)
         state["stale"] = True
+    last_sensors = state.get("last_sensors_monotonic")
+    if last_sensors is not None and now - last_sensors > SENSORS_TIMEOUT_S and not state["stale"]:
+        log.warning("No sensor readings from ESP32 supervisor in %.1fs - marking stale.", now - last_sensors)
+        state["stale"] = True
+
+
+def dew_point_c(temp_c, humidity_pct):
+    """Magnus formula (Sonntag 1990 constants, -45..60 degC, about 0.35 degC
+    error). The one place dew point is computed; everything else reads the
+    exported value. None if an input is missing or out of range."""
+    for v in (temp_c, humidity_pct):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            return None
+    if not -45.0 <= temp_c <= 85.0 or not 1.0 <= humidity_pct <= 100.0:
+        return None
+    gamma = math.log(humidity_pct / 100.0) + 17.62 * temp_c / (243.12 + temp_c)
+    return round(243.12 * gamma / (17.62 - gamma), 2)
+
+
+def _enrich_bme280(sensors: dict) -> dict:
+    """COPY of `sensors` with the derived dew point added to a good BME280
+    reading. Never mutates the input."""
+    reading = sensors.get("bme280")
+    if not isinstance(reading, dict) or reading.get("ok") is not True:
+        return sensors
+    return {**sensors, "bme280": {
+        **reading, "dew_point_c": dew_point_c(reading.get("temp_c"), reading.get("humidity_pct"))}}
+
+
+def load_known_sensors(path: str = None) -> dict:
+    """{capability: first_seen}. Missing or corrupt file -> nothing known yet."""
+    try:
+        with open(path or KNOWN_SENSORS_FILE) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if k in REMEMBERED_CAPABILITIES} if isinstance(data, dict) else {}
+
+
+def remember_sensors(known: dict, caps: list, now_wall: float, path: str = None) -> dict:
+    """Adds newly seen sensors to `known`, writing the file only when there
+    is something new. A failed write costs nothing but the memory."""
+    new = [c for c in REMEMBERED_CAPABILITIES if c in caps and c not in known]
+    if not new:
+        return known
+    known = {**known, **{c: int(now_wall) for c in new}}
+    path = path or KNOWN_SENSORS_FILE
+    try:
+        tmp_path = f"{path}.tmp.{os.getpid()}"
+        with open(tmp_path, "w") as f:
+            json.dump(known, f, indent=1, sort_keys=True)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    except OSError as exc:
+        log.warning("Could not save %s: %s", path, exc)
+    return known
 
 
 def _enrich_ds18b20_with_names(sensors: dict, ds18b20_roles: dict) -> dict:
@@ -314,8 +386,16 @@ def _enrich_ds18b20_with_names(sensors: dict, ds18b20_roles: dict) -> dict:
     from `probes` alone). `ds18b20_roles` is the {rom: {...}} mapping
     from piratebox_ds18b20_roles.load_roles(); None/empty means no
     probe has ever been commissioned yet - a normal, expected state
-    during initial bring-up, never an error."""
+    during initial bring-up, never an error.
+
+    2026-12-17: the firmware sends no ds18b20 block at all until it has
+    found a probe since ITS boot. When probes are commissioned the block
+    (bus_ok None = unknown) is supplied here anyway; otherwise a whole
+    disconnected harness silently disappeared after any ESP32 restart."""
     ds18b20 = sensors.get("ds18b20")
+    if ds18b20 is None and any(isinstance(r, dict) and r.get("commissioned")
+                               for r in (ds18b20_roles or {}).values()):
+        ds18b20 = {"bus_ok": None, "probes": {}}
     if not isinstance(ds18b20, dict):
         return sensors
     probes = ds18b20.get("probes")
@@ -347,7 +427,7 @@ def _enrich_ds18b20_with_names(sensors: dict, ds18b20_roles: dict) -> dict:
     return new_sensors
 
 
-def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None) -> dict:
+def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None, known_sensors: dict = None) -> dict:
     return {
         "generated_at": int(now_wall),
         "connected": bool(state["connected"]),
@@ -360,13 +440,15 @@ def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None) -> di
         "uptime_ms": state.get("uptime_ms"),
         "reboot_count": state.get("reboot_count", 0),
         "capabilities": state.get("caps", []),
-        "sensors": _enrich_ds18b20_with_names(state.get("sensors", {}), ds18b20_roles),
+        "known_capabilities": sorted(known_sensors or {}),
+        "i2c_devices": state.get("i2c"),
+        "sensors": _enrich_ds18b20_with_names(_enrich_bme280(state.get("sensors", {})), ds18b20_roles),
         "malformed_lines": state.get("malformed_lines", 0),
     }
 
 
 def publish_export(state: dict, last_publish: float, now: float, now_wall: float = None,
-                    ds18b20_roles: dict = None) -> float:
+                    ds18b20_roles: dict = None, known_sensors: dict = None) -> float:
     """Coalesced write, same throttle pattern as piratebox_oled_daemon.
     publish_sensors_export(). `now` is monotonic (throttle bookkeeping),
     `now_wall` is wall-clock for the generated_at field (defaults to
@@ -376,7 +458,7 @@ def publish_export(state: dict, last_publish: float, now: float, now_wall: float
     if now_wall is None:
         now_wall = time.time()
 
-    export = build_export(state, now_wall, ds18b20_roles)
+    export = build_export(state, now_wall, ds18b20_roles, known_sensors)
     try:
         os.makedirs(EXPORT_DIR, exist_ok=True)
         tmp_path = f"{EXPORT_FILE}.tmp.{os.getpid()}"
@@ -425,6 +507,7 @@ def run() -> None:
     # iteration the rest of the time.
     ds18b20_roles = ds18b20_roles_module.load_roles() if ds18b20_roles_module is not None else {}
     ds18b20_role_markers = {}
+    known_sensors = load_known_sensors()
 
     log.info("ESP32 supervisor daemon starting.")
 
@@ -500,7 +583,9 @@ def run() -> None:
         check_staleness(state, now)
         if ds18b20_roles_module is not None:
             ds18b20_roles = ds18b20_roles_module.check_name_request(ds18b20_roles, ds18b20_role_markers, log)
-        last_export_publish = publish_export(state, last_export_publish, now, ds18b20_roles=ds18b20_roles)
+        known_sensors = remember_sensors(known_sensors, state["caps"], time.time())
+        last_export_publish = publish_export(state, last_export_publish, now, ds18b20_roles=ds18b20_roles,
+                                             known_sensors=known_sensors)
 
         if ser is None:
             time.sleep(disconnected_idle_s(time.monotonic(), next_reconnect_attempt))

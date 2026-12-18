@@ -637,6 +637,7 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(
             set(gl.GLANCE_PAGES.keys()),
             {"cpu", "ram", "disk", "clients", "uptime", "time", "power_warning", "ambient", "probe", "battery",
+             "climate",  # 2026-12-17: BME280 wired; ineligible without a current reading
              "battery_runtime"},  # 2026-12-05: real UPS data, only on battery with a published range
         )
 
@@ -685,7 +686,7 @@ class PreviewOrderTests(unittest.TestCase):
         self.assertNotIn("power_warning", gl.GLANCE_PREVIEW_ORDER)
 
     def test_preview_order_covers_every_baseline_page(self):
-        self.assertEqual(set(gl.GLANCE_PREVIEW_ORDER), {"cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "probe", "battery"})
+        self.assertEqual(set(gl.GLANCE_PREVIEW_ORDER), {"cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "climate", "probe", "battery"})
 
 
 class ProgressionIsolationTests(unittest.TestCase):

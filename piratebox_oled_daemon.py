@@ -1250,6 +1250,14 @@ def build_glance_metrics(status, stale: bool, prev_cpu_jiffies, clients_recently
             probe_name = None  # never break this glance-phase-entry
             probe_temp_c = None
 
+    # Separate from the probe block: neither may take the other down.
+    climate = {}
+    if esp32_client_module is not None:
+        try:
+            climate = esp32_client_module.current_climate(esp32_client_module.get_diagnostics()) or {}
+        except Exception:  # noqa: BLE001 - same reason as above
+            climate = {}
+
     metrics = {
         "cpu_percent": cpu_percent,
         "cpu_temp_c": read_cpu_temp_c(),
@@ -1264,6 +1272,9 @@ def build_glance_metrics(status, stale: bool, prev_cpu_jiffies, clients_recently
         "temp_unit": piratebox_temp_unit.read_temp_unit(),
         "probe_name": probe_name,
         "probe_temp_c": probe_temp_c,
+        "climate_temp_c": climate.get("temp_c"),
+        "climate_humidity_pct": climate.get("humidity_pct"),
+        "climate_pressure_hpa": climate.get("pressure_hpa"),
     }
     metrics.update(ups_glance_metrics(status, stale))
     return metrics, curr_cpu_jiffies
@@ -1521,6 +1532,12 @@ def compute_hardware_warning_text(esp32_diag: dict, commissioned_roms=()) -> str
     if esp32_state != "AVAILABLE":
         return None  # UNKNOWN/NOT_INSTALLED - nothing to warn about
     bus = piratebox_hardware_health.classify_ds18b20_bus(esp32_diag, commissioned_roms)
+    if bus["state"] == "UNAVAILABLE" and not bus["seen_since_boot"]:
+        # No probe has answered since the ESP32 started: the harness was
+        # already unplugged, normally on purpose. The web pages list every
+        # probe as disconnected; a standing alarm here would only hide
+        # everything else. Losing probes while running still warns.
+        return None
     if bus["state"] in ("DEGRADED", "UNAVAILABLE"):
         return "SENSOR BUS"
     return None
