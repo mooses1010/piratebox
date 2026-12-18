@@ -1122,3 +1122,8 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 .ld-order { display: grid; gap: .2vh; margin: 0 0 1vh; min-width: 0; }
 .ld-order b, .ld-order small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ld-order small { color: var(--text-muted); }
+
+/* Navigation (2026-12-17) */
+.ld-nav-grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 1.2vw; flex: 1; min-height: 0; }
+.ld-nav-state { font-size: 2.2em; font-weight: 700; margin: 0; line-height: 1.15; }
+@media (max-width: 900px) { .ld-nav-grid { grid-template-columns: 1fr; } }

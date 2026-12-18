@@ -487,6 +487,23 @@ if (!function_exists('piratebox_get_capability_state')) {
             ],
         ];
 
+        $gnss = is_array($esp32Decoded['sensors']['gnss'] ?? null) ? $esp32Decoded['sensors']['gnss'] : [];
+        // Receiver health only. Position is never in this export or table.
+        $capabilities['gnss_receiver'] = [
+            'layer' => 'optional',
+            'core_dependency' => false,
+            'label' => 'GNSS receiver (REYAX RYS352A)',
+            'state' => piratebox_classify_simple_sensor($esp32Status, $esp32Decoded, 'gnss'),
+            'detail' => [
+                'fix_state' => $gnss['state'] ?? null,
+                'satellites' => isset($gnss['in_view']) ? ($gnss['used'] ?? 0) . ' used, ' . ($gnss['tracked'] ?? 0) . ' tracked, ' . $gnss['in_view'] . ' in view' : null,
+                'pps' => $gnss['pps']['state'] ?? null,
+                'configuration' => $gnss['link']['config'] ?? null,
+                'bad_sentences' => isset($gnss['link']['bad_checksum']) ? $gnss['link']['bad_checksum'] + (int) ($gnss['link']['malformed'] ?? 0) : null,
+                'see_also' => '/admin/gnss.php',
+            ],
+        ];
+
         $ds18b20Bus = piratebox_classify_ds18b20_bus($esp32Status, $esp32Decoded);
         $capabilities['ds18b20_probes'] = [
             'layer' => 'optional',
@@ -642,6 +659,11 @@ if (!function_exists('piratebox_diagnose_capability')) {
                 'DEGRADED' => 'A chip answers at the BME280 address but its reading is not usable - see the error in the detail column ("wrong_chip" means the module is really a BMP280, which has no humidity sensor).',
                 'UNAVAILABLE' => 'This device has a BME280, but it has not answered since the ESP32 started, or the ESP32 supervisor itself is unavailable. It is looked for again every 30 seconds. Suggested check: its I2C wiring (SDO to GND, CSB to 3.3V) - see docs/ESP32-SUPERVISOR-DESIGN.md.',
                 'UNKNOWN' => 'Sensor reading not present in the current export cycle.',
+            ],
+            'gnss_receiver' => [
+                'DEGRADED' => 'The receiver has stopped talking, or sends data that cannot be read. (Searching without a fix is not a fault and shows as AVAILABLE.) Suggested check: its power and the green wire to GPIO1 - see docs/GNSS-DESIGN.md.',
+                'UNAVAILABLE' => 'This device has a GNSS receiver, but it has not been heard since the ESP32 started, or the ESP32 supervisor itself is unavailable.',
+                'UNKNOWN' => 'Receiver status not present in the current export cycle.',
             ],
             'ds18b20_probes' => [
                 'DEGRADED' => 'One or more commissioned probes are missing or failing this cycle (see the detail column) - this is a sensor-health signal only, no physical role is assigned to any probe yet.',

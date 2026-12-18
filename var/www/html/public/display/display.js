@@ -28,6 +28,7 @@
         news: { title: 'News Briefing', icon: '✎' },
         mesh: { title: 'Mesh Watch', icon: '⌁' },
         environment: { title: 'Environment', icon: '♨' },
+        navigation: { title: 'Navigation', icon: '⌖' },
         system: { title: 'System Health', icon: '⚙' },
         captain: { title: "Captain's Log", icon: '⚓' },
         fieldsync: { title: 'FieldSync', icon: '⇅' },
@@ -36,9 +37,9 @@
     var ORDER = Object.keys(SCREENS);
 
     var PROFILES = {
-        everything: { label: 'Everything', screens: ['clock', 'weather', 'forecast', 'alerts', 'regional', 'world', 'news', 'captain', 'environment', 'system', 'fieldsync', 'mesh', 'atlas'] },
+        everything: { label: 'Everything', screens: ['clock', 'weather', 'forecast', 'alerts', 'regional', 'world', 'news', 'captain', 'environment', 'navigation', 'system', 'fieldsync', 'mesh', 'atlas'] },
         situation: { label: 'Situation Room', screens: ['weather', 'forecast', 'alerts', 'regional', 'world', 'news', 'clock', 'news'] },
-        command: { label: 'Command Center', screens: ['system', 'environment', 'fieldsync', 'mesh', 'regional', 'alerts', 'clock'] },
+        command: { label: 'Command Center', screens: ['system', 'environment', 'navigation', 'fieldsync', 'mesh', 'regional', 'alerts', 'clock'] },
         emergency: { label: 'Emergency Watch', screens: ['alerts', 'regional', 'weather', 'system', 'mesh', 'alerts', 'forecast', 'fieldsync', 'world'] },
         ambient: { label: 'Ambient', screens: ['clock', 'weather', 'atlas', 'captain', 'forecast', 'atlas', 'environment'] },
         atlas: { label: 'Atlas', screens: ['atlas'] },
@@ -1181,6 +1182,40 @@
         return s;
     };
 
+    // Navigation ----------------------------------------------------------
+    // Receiver health from the satellite receiver. Speed, heading and altitude
+    // only if the operator made them public. Coordinates and satellite
+    // directions are never sent to this page, whatever the settings.
+    R.navigation = function () {
+        var g = data.gnss, s = screenShell('navigation');
+        var fixed = g.state === 'fix';
+        var rx = panel('Receiver', 'ld-nav-rx');
+        add(rx, el('p', 'ld-nav-state' + (fixed ? ' ld-tone-ok' : ''), g.state_text), el('p', 'ld-fine', g.hint));
+        add(rx, add(el('div', 'ld-row'), stat('Satellites used', String(g.used)), stat('Heard', String(g.tracked), 'of ' + g.in_view + ' above the horizon'),
+            g.accuracy_m !== null ? stat('Estimated accuracy', '±' + (imperial() ? Math.round(g.accuracy_m * 3.28084) + ' ft' : Math.round(g.accuracy_m) + ' m')) : null));
+        add(rx, add(el('div', 'ld-row'), stat('Satellite time (UTC)', g.utc ? g.utc.slice(11, 16) : '—', g.utc ? g.utc.slice(0, 10) + (g.utc_confirmed ? '' : ' · not confirmed yet') : 'not received yet'),
+            stat('Time pulse', g.pps_text)));
+        var sats = panel('Signals by system', 'ld-nav-sats');
+        if (g.systems.length) {
+            g.systems.forEach(function (x) {
+                add(sats, add(el('div', 'ld-meter'), el('span', null, x.name), el('b', null, x.used + ' used · ' + x.tracked + ' heard of ' + x.in_view + (x.cn0_max ? ' · best ' + x.cn0_max + ' dB-Hz' : '')),
+                    bar(x.cn0_avg / 50, x.cn0_avg >= 30 ? 'ld-bar-ok' : 'ld-bar-warn')));
+            });
+            add(sats, el('p', 'ld-fine', 'Bars show average signal strength; 50 dB-Hz is excellent, under 25 is weak.'));
+        } else add(sats, empty('No satellites heard yet', 'Indoors this is normal. The antenna needs a view of the sky.', 'ld-empty-sm'));
+        var m = g.motion;
+        if (m) {
+            var mv = panel('Motion', 'ld-nav-motion');
+            add(mv, add(el('div', 'ld-row'),
+                stat('Ground speed', m.speed_ms === null ? '—' : imperial() ? (m.speed_ms * 2.23694).toFixed(0) + ' mph' : (m.speed_ms * 3.6).toFixed(0) + ' km/h'),
+                stat('Course over ground', m.course_deg === null ? '—' : Math.round(m.course_deg) + '° ' + m.course_name, m.course_deg === null ? 'only while moving' : 'direction of travel, not a compass'),
+                stat('Altitude', m.alt_m === null ? '—' : imperial() ? Math.round(m.alt_m * 3.28084) + ' ft' : Math.round(m.alt_m) + ' m', 'above mean sea level')));
+            add(s, add(el('div', 'ld-nav-grid'), rx, sats), mv);
+        } else add(s, add(el('div', 'ld-nav-grid'), rx, sats));
+        add(s, el('p', 'ld-note', 'Position is private and never shown on this display.'));
+        return s;
+    };
+
     // System --------------------------------------------------------------
     // One source of truth for the power source: the same cautious view the
     // homepage indicator uses (includes/home_power.php). The status
@@ -1466,6 +1501,7 @@
             case 'news': return data.news.some(function (g) { return g.items.length; });
             case 'mesh': return data.mesh.installed;
             case 'environment': return data.environment.probes.length > 0 || data.environment.light.available;
+            case 'navigation': return !!(data.gnss && data.gnss.talking);
             case 'captain': return data.captain.available;
             case 'fieldsync': return data.fieldsync.installed;
             case 'atlas': return !maps || maps.length > 0;

@@ -69,6 +69,8 @@
   "utility.card.electronics.desc": "Voltage/current/power, AC vs. DC, semiconductors, circuit protection & switches/relays",
   "utility.card.materials.title": "Materials & Chemical Safety",
   "utility.card.materials.desc": "GHS pictograms, Safety Data Sheets, hazard recognition & safe handling basics",
+  "utility.card.navigation.title": "Navigation",
+  "utility.card.navigation.desc": "Satellite receiver: fix, signal strength and satellite time",
   "utility.card.about.title": "About This PirateBox",
   "utility.card.about.desc": "What this device is, what's installed, and its current health",
   "utility.card.library.title": "Document Library",

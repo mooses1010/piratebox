@@ -42,7 +42,11 @@ install -m 0644 -o root -g root "$REPO_DIR/piratebox_esp32_client.py" /usr/local
 # above; must live alongside it (the daemon's own script directory is
 # on sys.path automatically) for that import to resolve at runtime.
 install -m 0644 -o root -g root "$REPO_DIR/piratebox_ds18b20_roles.py" /usr/local/bin/piratebox_ds18b20_roles.py
+# piratebox_gnss.py (2026-12-17) - imported by the daemon; the receiver's
+# public/private split and distance measurement.
+install -m 0644 -o root -g root "$REPO_DIR/piratebox_gnss.py" /usr/local/bin/piratebox_gnss.py
 echo "  installed: /usr/local/bin/piratebox_esp32_supervisor.py"
+echo "  installed: /usr/local/bin/piratebox_gnss.py"
 echo "  installed: /usr/local/bin/piratebox_esp32_client.py"
 echo "  installed: /usr/local/bin/piratebox_ds18b20_roles.py"
 

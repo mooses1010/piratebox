@@ -30,17 +30,19 @@ SERVICE=piratebox-esp32-supervisor.service
 EXPORT=/run/piratebox-esp32/esp32-public.json
 STAMP="$(date +%Y%m%d-%H%M%S)"
 KEEP="$USER_HOME/piratebox-esp32-firmware-backups/pre-update-$STAMP"
-MODULES=(piratebox_esp32_supervisor.py piratebox_esp32_client.py piratebox_ds18b20_roles.py
+UNIT_SRC="$REPO/etc/systemd/system/$SERVICE"
+UNIT=/etc/systemd/system/$SERVICE
+MODULES=(piratebox_esp32_supervisor.py piratebox_esp32_client.py piratebox_gnss.py piratebox_ds18b20_roles.py
          piratebox_hardware_health.py piratebox_history.py piratebox_history_sampler.py piratebox_esp32_bh1750.py)
 WANT="$(sed -n 's/.*PIRATEBOX_FW_VERSION=\\"\([0-9.]*\)\\".*/\1/p' "$REPO/esp32-firmware/platformio.ini")"
 
 # Preflight: everything used below, checked before anything is touched.
 missing=()
-for c in runuser getent systemctl install sha256sum stat od tr df awk sed grep seq tail python3; do
+for c in runuser getent systemctl install cmp sha256sum stat od tr df awk sed grep seq tail python3; do
     command -v "$c" >/dev/null || missing+=("$c")
 done
 for f in "$PY" "$ESPTOOL" "$USER_HOME/.venvs/esp32-toolchain/bin/pio" "$REPO/tools/flash_esp32_supervisor.sh" \
-         "$REPO/tools/update_progression.sh" "${MODULES[@]/#/$REPO/}"; do
+         "$REPO/tools/update_progression.sh" "$REPO/tools/diagnose_esp32_supervisor.py" "$UNIT_SRC" "${MODULES[@]/#/$REPO/}"; do
     [ -e "$f" ] || missing+=("$f")
 done
 [ -n "$WANT" ] || missing+=("firmware version in esp32-firmware/platformio.ini")
@@ -65,6 +67,7 @@ trap 'systemctl start "$SERVICE"' EXIT
 echo "== 3/6 Backing up the running firmware (about 2-3 minutes) and installed modules =="
 as_user mkdir -p "$KEEP"
 for f in "${MODULES[@]}"; do if [ -e "$BIN/$f" ]; then cp -p "$BIN/$f" "$KEEP/"; fi; done
+if [ -e "$UNIT" ]; then cp -p "$UNIT" "$KEEP/"; fi
 cp -p /var/lib/piratebox-esp32/*.json "$KEEP/" 2>/dev/null || true
 # First 4 MB: everything the partition table covers. The file only appears
 # once the read is complete.
@@ -87,6 +90,11 @@ grep -E 'Hash of data verified|SUCCESS' "$FLASH_LOG"
 
 echo "== 5/6 Installing the Pi side =="
 for f in "${MODULES[@]}"; do install -m 0755 -o root -g root "$REPO/$f" "$BIN/$f"; done
+if ! cmp -s "$UNIT_SRC" "$UNIT"; then
+    install -m 0644 -o root -g root "$UNIT_SRC" "$UNIT"
+    systemctl daemon-reload
+    echo "Installed the changed service unit (previous one is in the backup)."
+fi
 trap - EXIT
 systemctl start "$SERVICE"
 bash "$REPO/tools/update_progression.sh"
@@ -102,5 +110,5 @@ if ! grep -q "\"connected\": true.*\"fw_version\": \"$WANT\"" "$EXPORT"; then
 fi
 sleep 6
 systemctl start piratebox-history-sample.service || true
-python3 "$REPO/tools/diagnose_esp32_supervisor.py" | sed -n '1,40p'
+python3 "$REPO/tools/diagnose_esp32_supervisor.py" | sed -n '1,60p'
 echo "DONE: firmware $WANT is running and reporting."

@@ -559,7 +559,25 @@ def _mk(name, xp, hidden, description, check):
     return {"name": name, "xp": xp, "hidden": hidden, "description": description, "check": check}
 
 
+def _tally(s, name):
+    return s["rpg"]["tally"].get(name, 0)
+
+
 ACHIEVEMENTS = {
+    # --- Distance made good (GNSS, 2026-12-17). Counts validated movement
+    # only (piratebox_gnss.Odometer); sharing a position earns nothing. ---
+    "travel_10":    _mk("Under Way at Last", 40, False,
+                        "Travelled 10 kilometres by its own satellite fix.",
+                        lambda s, c: _tally(s, "travel_km") >= 10),
+    "travel_100":   _mk("Hundred Km Made Good", 100, False,
+                        "Travelled 100 kilometres by its own satellite fix.",
+                        lambda s, c: _tally(s, "travel_km") >= 100),
+    "travel_1000":  _mk("A Thousand Astern", 250, False,
+                        "Travelled 1,000 kilometres by its own satellite fix.",
+                        lambda s, c: _tally(s, "travel_km") >= 1000),
+    "climb_1000":   _mk("Crow's Nest", 100, False,
+                        "Climbed 1,000 metres in all while travelling.",
+                        lambda s, c: _tally(s, "climb_m") >= 1000),
     # --- Lifetime uptime ---
     "uptime_1d":    _mk("First Full Day", 40, False,
                         "Clocked a full day of running time since it was first switched on.",

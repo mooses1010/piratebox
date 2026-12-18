@@ -32,10 +32,13 @@
 #include "bh1750.h"
 #include "bme280.h"
 #include "ds18b20.h"
+#include "gnss.h"
 
 // --- Timing ----------------------------------------------------------
 static const unsigned long HEARTBEAT_INTERVAL_MS = 2000;
 static const unsigned long SENSORS_INTERVAL_MS = 5000;
+static const unsigned long GNSS_INTERVAL_MS = 2000;
+static const unsigned long GNSS_SKY_INTERVAL_MS = 10000;
 // Generous relative to both intervals above - a single slow sensor
 // read must not trip the watchdog under normal conditions, only a
 // genuine hang (e.g. an I2C bus lockup in a future sensor).
@@ -45,6 +48,9 @@ static unsigned long lastHeartbeatAt = 0;
 static unsigned long lastSensorsAt = 0;
 static unsigned long heartbeatSeq = 0;
 static unsigned long sensorsSeq = 0;
+static unsigned long lastGnssAt = 0;
+static unsigned long lastGnssSkyAt = 0;
+static unsigned long gnssSeq = 0;
 
 static bool tempInternalAvailable = false;
 static int announcedCapabilities = 0;
@@ -90,14 +96,14 @@ static void sendLine(const String &line) {
 // Number of external sensors seen since boot. Only ever grows.
 static int capabilityCount() {
     return (pb_bh1750_reading().everFound ? 1 : 0) + (pb_bme280_reading().everFound ? 1 : 0) +
-           (pb_ds18b20_ever_found_a_probe() ? 1 : 0);
+           (pb_ds18b20_ever_found_a_probe() ? 1 : 0) + (pb_gnss_ever_found() ? 1 : 0);
 }
 
 static void sendHello() {
     announcedCapabilities = capabilityCount();
     sendLine(pb_build_hello(macAddressString(), resetReasonString(), millis(),
                              pb_bh1750_reading().everFound, pb_bme280_reading().everFound,
-                             pb_ds18b20_ever_found_a_probe()));
+                             pb_ds18b20_ever_found_a_probe(), pb_gnss_ever_found()));
 }
 
 static void handleLine(const String &line) {
@@ -141,6 +147,8 @@ static void pollSerialInput() {
 }
 
 void setup() {
+    // Room for the longest line, so sending never stalls the loop.
+    Serial.setTxBufferSize(4096);
     Serial.begin(115200);
 
     // Older esp_task_wdt API (seconds, panic-on-timeout) - matches the
@@ -162,6 +170,7 @@ void setup() {
     // Expected to find zero probes until the operator physically wires
     // them; the bus itself always "initializes" successfully either way.
     pb_ds18b20_init();
+    pb_gnss_begin();
 
     // Announce identity immediately on boot - the Pi daemon does not
     // need to wait for the first heartbeat/sensors cycle to learn who
@@ -187,6 +196,7 @@ void loop() {
     pb_ds18b20_tick(now);
     pb_bh1750_tick(now);
     pb_bme280_tick(now);
+    pb_gnss_tick(now);
 
     // A sensor connected after boot: tell the Pi without waiting for it to
     // ask. uptime keeps rising, so the Pi does not read this as a reboot.
@@ -197,6 +207,16 @@ void loop() {
     if (now - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
         lastHeartbeatAt = now;
         sendLine(pb_build_heartbeat(heartbeatSeq++, now));
+    }
+
+    // Sent even with nothing connected: "disconnected" is an answer too.
+    if (now - lastGnssAt >= GNSS_INTERVAL_MS) {
+        lastGnssAt = now;
+        Serial.println(pb_build_gnss(gnssSeq++, now));
+    }
+    if (pb_gnss_ever_found() && now - lastGnssSkyAt >= GNSS_SKY_INTERVAL_MS) {
+        lastGnssSkyAt = now;
+        Serial.println(pb_build_gnss_sky(now));
     }
 
     if (now - lastSensorsAt >= SENSORS_INTERVAL_MS) {

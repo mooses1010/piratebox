@@ -67,6 +67,8 @@ if (!function_exists('piratebox_parse_ship')) {
             foreach (['n', 'sea', 'wh', 'crew', 'visitors', 'packets', 'stations', 'resupplied'] as $k) {
                 $row[$k] = $num($v[$k] ?? null) ?? 0;
             }
+            // null = no satellite fix on that voyage
+            foreach (['m', 'climb'] as $k) $row[$k] = $num($v[$k] ?? null);
             $pct = is_array($v['pct'] ?? null) ? array_map($num, array_values($v['pct'])) : [];
             $row['pct'] = count($pct) === 2 && !in_array(null, $pct, true) ? $pct : null;
             foreach (is_array($v['marks'] ?? null) ? $v['marks'] : [] as $m) {
@@ -89,6 +91,7 @@ if (!function_exists('piratebox_parse_ship')) {
             'voyage' => $now === null ? null : ['n' => (int) ($num($now['n'] ?? null) ?? 0),
                 'sea' => $num($now['sea'] ?? null) ?? 0, 'in_port' => ($now['in_port'] ?? false) === true],
             'voyages' => $voyages, 'voyage_count' => (int) ($num($s['voyage_count'] ?? null) ?? 0),
+            'travel_km' => $num($s['travel_km'] ?? null) ?? 0,
             'sea_hours' => $num($s['sea_hours'] ?? null) ?? 0,
             'orders' => $orders, 'orders_done' => (int) ($num($s['orders_done'] ?? null) ?? 0), 'records' => $records,
         ];

@@ -34,6 +34,7 @@ require_once __DIR__ . '/home_clock.php';
 require_once __DIR__ . '/fieldsync.php';
 require_once __DIR__ . '/sensors.php';
 require_once __DIR__ . '/esp32_supervisor.php';
+require_once __DIR__ . '/gnss.php';
 require_once __DIR__ . '/history.php';
 require_once __DIR__ . '/climate.php';
 require_once __DIR__ . '/temp_unit.php';
@@ -877,6 +878,7 @@ if (!function_exists('piratebox_display_str')) {
             'news' => piratebox_display_news($fs),
             'fieldsync' => piratebox_display_fieldsync($fs),
             'environment' => piratebox_display_environment($unit),
+            'gnss' => piratebox_gnss_display(),
             'system' => piratebox_display_system($helper, $now),
             'captain' => piratebox_display_captain(),
             'mesh' => piratebox_display_mesh(),

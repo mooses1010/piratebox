@@ -84,6 +84,9 @@
 #                          build_glance_metrics()'s own comment).
 #   probe_temp_c           float, or None (paired with probe_name -
 #                          both are None or both are set, together).
+#   gnss_state, gnss_dim, gnss_used, gnss_in_view, gnss_lost_s, gnss_speed_ms,
+#   gnss_course_deg, gnss_alt_m   (2026-12-17) None without a receiver.
+#                          Deliberately no latitude/longitude.
 #   climate_temp_c         float or None, with climate_humidity_pct and
 #   climate_humidity_pct   climate_pressure_hpa (2026-12-17, BME280): air
 #   climate_pressure_hpa   INSIDE the enclosure. None unless the reading
@@ -359,6 +362,38 @@ def _render_ambient(draw, label_fonts, font_cpu_label, font_medium, font_big, me
     _draw_centered(draw, "--" if lux is None else _classify_ambient_light_label(lux), font_medium, 41)
 
 
+def _compass8(deg) -> str:
+    return ("N", "NE", "E", "SE", "S", "SW", "W", "NW")[int((deg + 22.5) // 45) % 8]
+
+
+def _render_gnss(draw, label_fonts, font_cpu_label, font_medium, font_big, metrics: dict) -> None:
+    # Receiver state when parked, speed/heading/altitude when moving. Never
+    # coordinates: the display is readable by whoever walks past or takes a
+    # photograph. mph and feet go with the Fahrenheit setting.
+    _draw_top_aligned(draw, "GPS", font_cpu_label, 0)
+    state, us = metrics.get("gnss_state"), metrics.get("temp_unit") == "F"
+    speed, course, alt = (metrics.get(k) for k in ("gnss_speed_ms", "gnss_course_deg", "gnss_alt_m"))
+    if state == "fix":
+        if speed is not None and speed >= 1.0:
+            top = f"{round(speed * (2.23694 if us else 3.6))}{'mph' if us else 'km/h'}"
+            height = "" if alt is None else f"{round(alt * 3.28084) if us else round(alt)}{'ft' if us else 'm'}"
+            low = " ".join(x for x in (_compass8(course) if course is not None else "", height) if x) or "MOVING"
+            if len(low) > 9:          # widest that fits
+                low = height
+        else:
+            top = "3D FIX" if metrics.get("gnss_dim") == 3 else "2D FIX"
+            low = f"{metrics.get('gnss_used') or 0} SATS"
+    elif state == "stale":
+        lost = metrics.get("gnss_lost_s") or 0
+        top, low = "FIX LOST", f"{lost}s AGO" if lost < 60 else f"{lost // 60}m AGO"
+    elif state == "acquiring":
+        top, low = "SEARCHING", f"{metrics.get('gnss_in_view') or 0} SEEN"
+    else:
+        top, low = "--", "NO DATA"
+    _draw_centered(draw, top, font_medium, 19)
+    _draw_centered(draw, low, font_medium, 41)
+
+
 def _render_climate(draw, label_fonts, font_cpu_label, font_medium, font_big, metrics: dict) -> None:
     # Same three-line layout as _render_ambient. "IN CASE": this is the air
     # inside the box, never to be taken for outdoor weather. Dew point and
@@ -420,6 +455,7 @@ _RENDERERS = {
     "power_warning": _render_power_warning,
     "ambient": _render_ambient,
     "climate": _render_climate,
+    "gnss": _render_gnss,
     "probe": _render_probe,
     "battery": _render_battery,
     "battery_runtime": _render_battery_runtime,
@@ -517,6 +553,13 @@ GLANCE_PAGES = {
         "eligible": lambda m: m.get("climate_temp_c") is not None,
         "weight": lambda m: 8.0,  # routine, same as "ambient"
     },
+    "gnss": {
+        # Only while a receiver is talking. Background while searching
+        # (indoors that can be for ever), more airtime while travelling.
+        "eligible": lambda m: m.get("gnss_state") in ("fix", "stale", "acquiring"),
+        "weight": lambda m: (3.0 if m.get("gnss_state") != "fix"
+                             else (16.0 if (m.get("gnss_speed_ms") or 0) >= 1.0 else 7.0)),
+    },
     "probe": {
         # Only eligible once at least one probe has both a real,
         # currently-ok reading AND an operator-assigned name - same
@@ -613,4 +656,4 @@ def select_glance_page(metrics: dict, rng: random.Random, last_page_id, cooldown
 # (2026-09-07, DS18B20 phase) is included for the same reason - on a
 # Pi with no named probe yet it renders its own honest "PROBE / --"
 # placeholder (see _render_probe), never a fabricated reading.
-GLANCE_PREVIEW_ORDER = ["cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "climate", "probe", "battery"]
+GLANCE_PREVIEW_ORDER = ["cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "climate", "gnss", "probe", "battery"]

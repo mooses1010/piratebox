@@ -94,6 +94,31 @@ def current_climate(diag: dict):
     return reading
 
 
+GNSS_PRIVATE_FILE = "/run/piratebox-esp32/gnss-private.json"
+
+
+def read_gnss_private(now=None):
+    """The GNSS file holding position, speed and the odometer (0640), or {}.
+    Readable by the service account only. Callers show or keep no coordinates:
+    the OLED shows speed/course/altitude, Progression takes the two totals."""
+    try:
+        with open(GNSS_PRIVATE_FILE) as f:
+            data = json.load(f)
+        age = (now or time.time()) - data["generated_at"]
+        return data if isinstance(data, dict) and age <= STALE_AFTER_S else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def current_gnss(diag: dict):
+    """The position-free receiver block, or None if there is no receiver
+    (or the link to it is down)."""
+    if not diag.get("connected") or diag.get("stale"):
+        return None
+    block = (diag.get("sensors") or {}).get("gnss")
+    return block if isinstance(block, dict) else None
+
+
 def _ds18b20_block():
     """Shared by both DS18B20 HARDWARE_SIGNALS readers below - a single
     diagnostics fetch, not two."""

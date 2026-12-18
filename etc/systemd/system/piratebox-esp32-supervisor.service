@@ -22,7 +22,11 @@ Group=gpio
 # one addition this service needs beyond what that account already has,
 # for the /dev/ttyACM0-style serial device node (group-owned `dialout`,
 # confirmed 2026-09-07 commissioning).
-SupplementaryGroups=dialout
+# www-data (2026-12-17) exists for one thing: the daemon can then give its
+# private GNSS file (exact position) to that group at mode 0640, so the
+# operator's web page can read it and other accounts cannot. The daemon
+# reads nothing of www-data's. See docs/GNSS-DESIGN.md.
+SupplementaryGroups=dialout www-data
 ExecStart=/usr/local/bin/piratebox_esp32_supervisor.py
 Restart=on-failure
 RestartSec=5

@@ -112,7 +112,9 @@ $logIcons = ['achievement' => '&#127942;', 'level_up' => '&#11088;', 'title_chan
 $ship = $data['ship'];
 $slotNames = ['watch' => 'This watch', 'passage' => 'This passage', 'charter' => 'Long charter', 'sealed' => 'Sealed'];
 $recordNames = ['voyage' => ['Longest Voyage', true], 'run' => ['Longest Unbroken Run', true],
-                'offline' => ['Longest Without the Internet', true], 'stations' => ['Most Mesh Stations in a Day', false]];
+                'offline' => ['Longest Without the Internet', true], 'stations' => ['Most Mesh Stations in a Day', false], 'distance' => ['Farthest Travelled in One Voyage', null]];
+// Distances come from the satellite receiver as plain totals; no place is ever recorded.
+$distance = static fn($m): string => number_format($m / 1000, 1) . ' km (' . number_format($m / 1609.344, 1) . ' mi)';
 
 $stats = $data['stats'];
 $discoveredCount = count($data['achievements']);
@@ -224,6 +226,7 @@ $discoveredCount = count($data['achievements']);
                         <?php
                         $bits = [$v['ending']];
                         if ($v['pct']) $bits[] = 'battery ' . round($v['pct'][0]) . '% to ' . round($v['pct'][1]) . '%';
+                        if ($v['m'] !== null) $bits[] = 'travelled ' . $distance($v['m']) . ($v['climb'] > 0 ? ', climbed ' . number_format($v['climb']) . ' m' : '');
                         if ($v['wh'] > 0) $bits[] = $v['wh'] . ' Wh used';
                         if ($v['visitors'] > 0) $bits[] = 'visitors welcomed: ' . $v['visitors'];
                         if ($v['packets'] > 0) $bits[] = number_format($v['packets']) . ' mesh packets heard';
@@ -249,7 +252,7 @@ $discoveredCount = count($data['achievements']);
                         <?php if (!isset($ship['records'][$key])) continue; ?>
                         <div class="stat-card">
                             <span class="stat-label"><?= $label ?></span>
-                            <span class="stat-value"><?= htmlspecialchars($isTime ? piratebox_fmt_duration((int) $ship['records'][$key]['v']) : number_format($ship['records'][$key]['v'])) ?></span>
+                            <span class="stat-value"><?= htmlspecialchars($isTime === null ? $distance($ship['records'][$key]['v']) : ($isTime ? piratebox_fmt_duration((int) $ship['records'][$key]['v']) : number_format($ship['records'][$key]['v']))) ?></span>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -269,6 +272,10 @@ $discoveredCount = count($data['achievements']);
                 <div class="stat-card">
                     <span class="stat-label">Voyages Completed</span>
                     <span class="stat-value"><?= $ship['voyage_count'] ?></span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-label">Distance Travelled</span>
+                    <span class="stat-value"><?= htmlspecialchars($distance($ship['travel_km'] * 1000)) ?></span>
                 </div>
                 <div class="stat-card">
                     <span class="stat-label">Visitors Welcomed</span>

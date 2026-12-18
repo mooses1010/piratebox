@@ -61,6 +61,11 @@ try:
 except Exception:  # noqa: BLE001 - a broken roles module must never take down the whole supervisor
     ds18b20_roles_module = None
 
+try:
+    import piratebox_gnss as gnss_module
+except Exception:  # noqa: BLE001 - same reason
+    gnss_module = None
+
 DEVICE_BY_ID_GLOB = "/dev/serial/by-id/*"
 KNOWN_BRIDGE_SERIAL = "5CBB028993"  # WCH CH9102 bridge, commissioned 2026-09-07 - see docs/OPERATIONAL-DECISIONS.md
 BAUD = 115200
@@ -88,7 +93,7 @@ SENSORS_TIMEOUT_S = 20.0
 # richer record (piratebox_ds18b20_roles.py). To retire a sensor for good,
 # remove it from this file and restart the service.
 KNOWN_SENSORS_FILE = "/var/lib/piratebox-esp32/known-sensors.json"
-REMEMBERED_CAPABILITIES = ("bh1750", "bme280")
+REMEMBERED_CAPABILITIES = ("bh1750", "bme280", "gnss")
 
 RECONNECT_POLL_S = 2.0
 RECONNECT_MAX_BACKOFF_S = 10.0
@@ -182,6 +187,7 @@ def fresh_state() -> dict:
         "caps": [],
         "i2c": None,
         "sensors": {},
+        "gnss_inbox": [],  # GNSS messages not yet handed to the tracker
         "reboot_count": 0,
         "malformed_lines": 0,
         "last_remote_error": None,
@@ -278,6 +284,10 @@ def handle_line(state: dict, raw: bytes, now: float) -> None:
         if isinstance(readings, dict):
             state["sensors"] = readings
             state["last_sensors_monotonic"] = now
+    elif t in ("gnss", "gnss_sky"):
+        # May hold a position: goes to the GNSS tracker only, never into
+        # "sensors", the public export or a log line.
+        state["gnss_inbox"] = (state["gnss_inbox"] + [msg])[-10:]
     elif t == "pong":
         pass  # reserved for a future latency/liveness check - not consumed yet
     elif t == "err":
@@ -427,7 +437,14 @@ def _enrich_ds18b20_with_names(sensors: dict, ds18b20_roles: dict) -> dict:
     return new_sensors
 
 
-def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None, known_sensors: dict = None) -> dict:
+def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None, known_sensors: dict = None,
+                 gnss: dict = None) -> dict:
+    sensors = _enrich_ds18b20_with_names(_enrich_bme280(state.get("sensors", {})), ds18b20_roles)
+    # `gnss` is the position-free block (piratebox_gnss.public_block). Shown
+    # once a receiver has ever been seen, or while something unreadable
+    # arrives on its port.
+    if gnss is not None and ("gnss" in state.get("caps", []) or "gnss" in (known_sensors or {}) or gnss["state"] != "disconnected"):
+        sensors = {**sensors, "gnss": gnss}
     return {
         "generated_at": int(now_wall),
         "connected": bool(state["connected"]),
@@ -442,13 +459,13 @@ def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None, known
         "capabilities": state.get("caps", []),
         "known_capabilities": sorted(known_sensors or {}),
         "i2c_devices": state.get("i2c"),
-        "sensors": _enrich_ds18b20_with_names(_enrich_bme280(state.get("sensors", {})), ds18b20_roles),
+        "sensors": sensors,
         "malformed_lines": state.get("malformed_lines", 0),
     }
 
 
 def publish_export(state: dict, last_publish: float, now: float, now_wall: float = None,
-                    ds18b20_roles: dict = None, known_sensors: dict = None) -> float:
+                    ds18b20_roles: dict = None, known_sensors: dict = None, tracker=None) -> float:
     """Coalesced write, same throttle pattern as piratebox_oled_daemon.
     publish_sensors_export(). `now` is monotonic (throttle bookkeeping),
     `now_wall` is wall-clock for the generated_at field (defaults to
@@ -458,7 +475,9 @@ def publish_export(state: dict, last_publish: float, now: float, now_wall: float
     if now_wall is None:
         now_wall = time.time()
 
-    export = build_export(state, now_wall, ds18b20_roles, known_sensors)
+    link_ok = state["connected"] and not state["stale"]
+    export = build_export(state, now_wall, ds18b20_roles, known_sensors,
+                          tracker.public(now, link_ok) if tracker is not None else None)
     try:
         os.makedirs(EXPORT_DIR, exist_ok=True)
         tmp_path = f"{EXPORT_FILE}.tmp.{os.getpid()}"
@@ -466,6 +485,8 @@ def publish_export(state: dict, last_publish: float, now: float, now_wall: float
             json.dump(export, f)
         os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, EXPORT_FILE)
+        if tracker is not None:
+            gnss_module.write_private(EXPORT_DIR, tracker.private(now, now_wall, link_ok))
     except OSError:
         pass  # optional export - never worth crashing the daemon over
 
@@ -508,6 +529,7 @@ def run() -> None:
     ds18b20_roles = ds18b20_roles_module.load_roles() if ds18b20_roles_module is not None else {}
     ds18b20_role_markers = {}
     known_sensors = load_known_sensors()
+    tracker = gnss_module.Tracker(int(time.time())) if gnss_module is not None else None
 
     log.info("ESP32 supervisor daemon starting.")
 
@@ -581,11 +603,17 @@ def run() -> None:
             info_sent_count += 1
 
         check_staleness(state, now)
+        inbox, state["gnss_inbox"] = state["gnss_inbox"], []
+        for msg in inbox if tracker is not None else ():
+            if msg["t"] == "gnss":
+                tracker.message(msg, now, time.time())
+            else:
+                tracker.sky_message(msg, now)
         if ds18b20_roles_module is not None:
             ds18b20_roles = ds18b20_roles_module.check_name_request(ds18b20_roles, ds18b20_role_markers, log)
         known_sensors = remember_sensors(known_sensors, state["caps"], time.time())
         last_export_publish = publish_export(state, last_export_publish, now, ds18b20_roles=ds18b20_roles,
-                                             known_sensors=known_sensors)
+                                             known_sensors=known_sensors, tracker=tracker)
 
         if ser is None:
             time.sleep(disconnected_idle_s(time.monotonic(), next_reconnect_attempt))
