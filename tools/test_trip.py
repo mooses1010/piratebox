@@ -322,6 +322,27 @@ class Voyages(unittest.TestCase):
         self.near(b.s["voyage"]["dist"], b.odo.metres, 0.02)
 
 
+class VoyageNote(unittest.TestCase):
+    def test_matches_progression(self):
+        import itertools
+        import piratebox_oled_daemon as oled
+        import piratebox_progression as prog
+        with tempfile.TemporaryDirectory() as d:
+            oled.VOYAGE_FILE = os.path.join(d, "voyage.json")
+            state = prog._default_state()
+            for voyage in [None] + [{"at": 1234.5, "n": 2, "port": a, "moored": b, "dark": c} for a, b, c in itertools.product((0, 9), repeat=3)]:
+                state["rpg"]["voyage"] = voyage
+                oled.publish_voyage(state)
+                with open(oled.VOYAGE_FILE) as f:
+                    note = json.load(f)
+                self.assertEqual(note["sailing"], bool(rpg.under_way(state)), voyage)
+                self.assertEqual((note["at"], note["n"]), (None, None) if voyage is None else (1234, 2))
+            self.assertEqual(os.stat(oled.VOYAGE_FILE).st_mode & 0o777, 0o640)
+            written = os.stat(oled.VOYAGE_FILE).st_mtime_ns
+            oled.publish_voyage(state)
+            self.assertEqual(os.stat(oled.VOYAGE_FILE).st_mtime_ns, written)      # only on change
+
+
 class Accuracy(unittest.TestCase):
     """The filter against journeys whose truth is known."""
     def drive(self, *legs, **k):
