@@ -47,6 +47,14 @@ below ±25 ms, even if the scatter is smaller: a constant delay would not show
 as scatter. Wiring PPS to a Pi GPIO would be the way to microseconds; it needs
 hardware changes and nothing here needs it.
 
+**Measured (2026-12-18, first minutes, against network time):** satellite time
+read 5.6-8.4 ms behind the clock over one minute, always on the same side. That
+fits uncounted USB and serial delay. It is not corrected for, because it is well
+inside the stated ±25 ms and the network's own uncertainty here is about as large.
+
+**Cost:** chronyd 3.4 MB and no measurable CPU; supervisor unchanged at 1.6 %
+of one core; status helper about 0.1 s more CPU per 30 s run.
+
 ## What is never passed to chronyd
 
 `piratebox_clock.SatelliteTime` holds a measurement back, and says why:
@@ -75,7 +83,8 @@ does not apply: satellites may then correct a wrong RTC by any amount.
   each other it follows neither and coasts.
 - **Takeover** after a silent network loss takes up to about 20 minutes: eight
   unanswered polls of 128 s. Until then the state is holdover. If the network
-  interface itself goes down, NetworkManager tells chronyd at once.
+  interface itself goes down, NetworkManager tells chronyd at once, and takeover
+  should need at most about 9 minutes (not yet timed on the real network).
 - **Steps:** only by one of the first three corrections after chronyd starts,
   and only beyond 0.5 s. Later it speeds the clock up or slows it down by at
   most 0.1 % (0.5 s takes about 8 minutes). Anything over 5 s off is then ignored and logged.

@@ -2369,3 +2369,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Tests:** all 81 test files pass. New: `test_clock.py`, `test_chrony_policy.py` (real chronyd without clock control; run once from an unpacked package, since chrony is not installed), `test_clock_web.php`, `test_clock_js.py`. Layout checked in a temporary Chromium, removed afterwards.
 - **Rollback:** web `~/piratebox-backups/timekeeping-pre-pre-20261218-035040/`.
 - **Not validated yet:** the real satellite offset, the installer, network loss, a cold boot without network, the OLED line.
+
+## 2026-12-18 - Timekeeping services installed
+- **Live:** chrony keeps the clock; systemd-timesyncd removed. Supervisor, status helper and OLED files match the repo. Web `409bd29`. Installed by the operator with `tools/update_timekeeping.sh`.
+- **Verified live:** network time in use, two servers, satellites standing by and passed on, about 7 ms apart; RTC 5 ms apart; socket `0600 piratebox-gpio`; no time service offered to the network; no failed units; pages answer; admin page needs login and HTTPS; public status files hold no position; progression kept (21 achievements, level 12). `test_chrony_policy.py` passes with the installed package.
+- **Rollback:** `sudo bash tools/update_timekeeping.sh --undo /var/lib/piratebox-clock/update-20261218-035532`.
+- **Not validated yet:** real network loss and return, cold boot without network (RTC error at power-on), coin cell voltage, OLED line by eye.
