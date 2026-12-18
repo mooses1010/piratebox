@@ -43,13 +43,14 @@ if (!function_exists('piratebox_clock_view')) {
         $netUp = $source === 'network' || array_filter($net, static fn($s) => $s['reachable'] && $s['use'] !== 'rejected') !== [];
 
         $cards = [];
+        $kept = $source ?? ['synced' => 'network', 'rtc' => 'rtc'][$conf['level']] ?? null;      // older status helper
         $cards['source'] = ['Clock kept by', ['network' => 'Network time', 'satellite' => $g['visible'] ? 'Satellite time' : 'Its own reference', 'holdover' => 'Itself, for now (holdover)',
-            'rtc' => 'Hardware clock (RTC)', 'unsynchronized' => 'Nothing confirmed'][$source] ?? 'Unknown', $conf['short'],
-            ['network' => 'ok', 'satellite' => 'ok', 'holdover' => $conf['level'] === 'holdover' ? 'ok' : 'warn', 'rtc' => 'warn', 'unsynchronized' => 'bad'][$source] ?? 'warn'];
+            'rtc' => 'Hardware clock (RTC)', 'unsynchronized' => 'Nothing confirmed'][$kept] ?? 'Unknown', $conf['short'],
+            ['network' => 'ok', 'satellite' => 'ok', 'holdover' => $conf['level'] === 'holdover' ? 'ok' : 'warn', 'rtc' => 'warn', 'unsynchronized' => 'bad'][$kept] ?? 'warn'];
 
         // --- network
         $at = is_array($c) ? $ago($c['last_sync']['network'] ?? null) : null;
-        $lastNet = $at === null ? 'no synchronization recorded' : 'last synchronized ' . $at;
+        $lastNet = $c === null ? 'last time not known' : ($at === null ? 'no synchronization recorded' : 'last synchronized ' . $at);
         if ($src['ntp_synchronized'] === null) {
             $cards['network'] = ['Network time (NTP)', 'Unknown', 'the status report is missing or old', 'warn'];
         } elseif ($source === 'network' || ($source === null && $src['ntp_synchronized'])) {

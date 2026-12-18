@@ -73,7 +73,7 @@ $v = $view($src('network'), ['stale' => true] + $esp($good));
 t('silent supervisor: no old satellite figures', $v['cards']['satellite'][1] === 'Not available' && $v['sat_offset_ms'] === null);
 $plain = ['available' => true, 'stale' => false, 'rtc_detected' => true, 'ntp_synchronized' => true, 'fake_hwclock_installed' => false, 'clock' => null];
 $v = $view($plain, $esp($good));
-t('older status helper still works', $v['cards']['network'][1] === 'Synchronized' && $v['cards']['rtc'][1] === 'Detected' && $v['level'] === 'synced');
+t('older status helper still works', $v['cards']['source'][1] === 'Network time' && $v['cards']['network'][1] === 'Synchronized' && $v['cards']['rtc'][1] === 'Detected' && $v['level'] === 'synced');
 $v = $view(['available' => false, 'stale' => true, 'rtc_detected' => null, 'ntp_synchronized' => null, 'fake_hwclock_installed' => null, 'clock' => null], $esp($good));
 t('no report: unknown, not guessed', $v['cards']['network'][1] === 'Unknown' && $v['cards']['source'][1] === 'Unknown' && $v['level'] === 'unknown');
 

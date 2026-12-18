@@ -2363,3 +2363,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Verified live:** files match, pages answer, no failed services, radio name still private, no node IDs or coordinates in the display feed.
 - **Rollback:** `~/piratebox-backups/ld-refine-pre-pre-20261218-031426/`.
 - **Not validated:** the operator's own monitor and TV; dragging the scrollbar with a mouse (the test browser has none); Firefox and Safari.
+
+## 2026-12-18 - Timekeeping (website; services still to be installed)
+- **Live:** web only. Until the operator runs `sudo bash tools/update_timekeeping.sh`, systemd-timesyncd still keeps the clock, and the pages say so. Account: `docs/TIMEKEEPING.md`.
+- **Tests:** all 81 test files pass. New: `test_clock.py`, `test_chrony_policy.py` (real chronyd without clock control; run once from an unpacked package, since chrony is not installed), `test_clock_web.php`, `test_clock_js.py`. Layout checked in a temporary Chromium, removed afterwards.
+- **Rollback:** web `~/piratebox-backups/timekeeping-pre-pre-20261218-035040/`.
+- **Not validated yet:** the real satellite offset, the installer, network loss, a cold boot without network, the OLED line.
