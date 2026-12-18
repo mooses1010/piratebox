@@ -73,6 +73,10 @@ the existing offline layers (`pb-geo.js`). Course over ground is labelled as tra
 
 ## 5. Distance and climb
 
+**Superseded in part 2026-12-18:** the filter now also adds the distance of setting off, checks movement against the position
+and takes climb from air pressure and satellites together. Current rules: `VOYAGE-COMPUTER.md`. It also adds a fourth
+visibility switch, "Voyage Computer".
+
 `Odometer` in `piratebox_gnss.py` counts only with a good 3D fix (HDOP 2.5 or better, 5 or more satellites) and measured speed of
 at least 1 m/s in 4 of the last 5 readings. It drops jumps and gaps over 30 s; climb needs 15 m of change. A simulated
 parked day with drifting fixes counts zero. Progression receives two totals, never a place. See `VOYAGES-AND-ORDERS.md`.

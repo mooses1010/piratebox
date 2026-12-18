@@ -437,3 +437,12 @@ Display is feature-complete for this phase.
 **A new screen** needs no size work if its boxes are listed in `FIT_BOXES` whenever they clip their own content.
 
 **Validation:** real Chromium (temporary, removed afterwards), all 14 screens, live data with 7 severe alerts and made-up long ones, at 1920x1080, 1920x950, 2560x1440, 2560x1300, 3840x2160, 1366x768 and 1080x1920, plus the Wired, Neo-Tokyo and Christmas themes. Nothing cut off at those sizes. Phones are much better than before, but with several alerts or in landscape the densest screens (System, World, Mesh, Captain) still do not fit.
+
+## 16. Voyage Computer screen (2026-12-18)
+
+`R.voyage`: speed, distance, elapsed time, course dial and altitude across the top; elevation over distance and the
+remaining figures below. Offered only when the operator made trips public and one is in progress (or PirateBox is
+moving). Without the motion permission only distance, times and the neutral figures are drawn. Navigation leaves its
+Motion panel out while this screen has those figures. It uses the shared fit step (§15) and may grow up to 1.5 times.
+Checked in a temporary Chromium at 1080p, 1440p and 4K, each with and without two official alert banners, with ordinary
+and very large figures: nothing cut or overlapping. The other screens except Atlas (unchanged) were checked again at the same sizes.

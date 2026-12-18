@@ -6,6 +6,16 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Voyage Computer (2026-12-18)
+
+- Full account: `docs/VOYAGE-COMPUTER.md`.
+- **It runs inside the hardware supervisor**, which already owns the receiver. No new daemon, no firmware change.
+- **One movement filter for everything.** Trips, voyages, lifetime totals and Progression add up the same steps. Progression cannot see trips, so they cannot earn XP.
+- **Progression's distance and climb changed slightly:** setting off is no longer lost, and climb uses air pressure with satellite altitude (6 m threshold instead of 15 m). Existing totals are untouched.
+- **Trip figures are private by default** behind their own switch; speeds and heights need the motion switch as well.
+- **New travel achievements and orders reward distance, days out and climbing, never speed.**
+- **Commands go through a small request file** that expires after two minutes, so a command cannot take effect much later.
+
 ## Live Display fitting (2026-12-18)
 
 - Full account: `docs/LIVE-DISPLAY-DESIGN.md` §15.

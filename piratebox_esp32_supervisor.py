@@ -546,7 +546,7 @@ def run() -> None:
     known_sensors = load_known_sensors()
     tracker = gnss_module.Tracker(int(time.time())) if gnss_module is not None else None
 
-    trips = None
+    trips, trips_error = None, None
     if tracker is not None and trip_module is not None:
         try:
             trips = trip_module.Computer(read_boot_id(), time.monotonic(), time.time())
@@ -645,8 +645,9 @@ def run() -> None:
                 if trips.tick(now, time.time(), steps, state["sensors"].get("bme280") if live else None):
                     last_export_publish = 0.0      # the operator is waiting for the answer
             except Exception as exc:  # noqa: BLE001 - never worth the sensors
-                log.warning("Voyage Computer stopped: %s", exc)
-                trips = None
+                if repr(exc) != trips_error:
+                    trips_error = repr(exc)
+                    log.warning("Voyage Computer: %s", trips_error)
         last_export_publish = publish_export(state, last_export_publish, now, ds18b20_roles=ds18b20_roles,
                                              known_sensors=known_sensors, tracker=tracker, trips=trips)
 
