@@ -126,6 +126,8 @@ def public_block(msg, fresh):
         "pps": clean_pps(msg.get("pps")) if talking else {"state": "none", "count": 0, "interval_us": None},
         "searching": search,
         "link": {"baud": _int(msg.get("baud"), 1, 10**7), "config": msg.get("cfg") if msg.get("cfg") in ("ok", "partial", "pending", "no_reply") else None,
+                 # first command of the last setup pass that failed: "752:3" (reply code) or "752:-" (no answer)
+                 "config_failed": msg["cfg_bad"] if isinstance(msg.get("cfg_bad"), str) and re.fullmatch(r"[0-9]{3}:[0-9-]", msg["cfg_bad"]) else None,
                  "bytes": _int(msg.get("bytes"), 0, 2**32), "sentences": _int(msg.get("ok"), 0, 2**32),
                  "bad_checksum": _int(msg.get("bad_sum"), 0, 2**32), "malformed": _int(msg.get("bad_fmt"), 0, 2**32)},
         "lost_fix_s": _int(msg.get("lost_s"), 0, 2**32) if talking and state != "fix" else None,

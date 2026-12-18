@@ -498,7 +498,7 @@ if (!function_exists('piratebox_get_capability_state')) {
                 'fix_state' => $gnss['state'] ?? null,
                 'satellites' => isset($gnss['in_view']) ? ($gnss['used'] ?? 0) . ' used, ' . ($gnss['tracked'] ?? 0) . ' tracked, ' . $gnss['in_view'] . ' in view' : null,
                 'pps' => $gnss['pps']['state'] ?? null,
-                'configuration' => $gnss['link']['config'] ?? null,
+                'configuration' => isset($gnss['link']['config_failed']) ? $gnss['link']['config'] . ' (' . $gnss['link']['config_failed'] . ')' : ($gnss['link']['config'] ?? null),
                 'bad_sentences' => isset($gnss['link']['bad_checksum']) ? $gnss['link']['bad_checksum'] + (int) ($gnss['link']['malformed'] ?? 0) : null,
                 'see_also' => '/admin/gnss.php',
             ],

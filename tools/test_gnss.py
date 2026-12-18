@@ -76,7 +76,7 @@ HARNESS = r"""
 unsigned long fakeNow = 0; void (*isr)() = nullptr; FakeSerial Serial1;
 int64_t esp_timer_get_time() { return (int64_t)fakeNow * 1000; }
 static std::string frame(const std::string &b) { unsigned s = 0; for (char c : b) s ^= (unsigned char)c; char e[8]; snprintf(e, 8, "*%02X\r\n", s); return "$" + b + e; }
-static bool answers = true, powered = true, pps = true; static int fix = 0; static int acks = 0, sec = 0;
+static bool answers = true, powered = true, pps = true; static int fix = 0; static int acks = 0, sec = 0, busy = 0, drop = 0, refuse = 0;
 static void receiver() {                      // one second of a receiver's life
     if (!powered) { Serial1.tx.clear(); return; }
     if (answers) {
@@ -85,6 +85,9 @@ static void receiver() {                      // one second of a receiver's life
             std::string l = Serial1.tx.substr(0, p - 1); Serial1.tx.erase(0, p + 1);
             unsigned s = 0; for (size_t i = 1; i < l.size() - 3; i++) s ^= (unsigned char)l[i];
             if ((unsigned)strtol(l.c_str() + l.size() - 2, 0, 16) != s) { puts("BAD COMMAND"); exit(1); }
+            if (drop > 0) { drop--; continue; }
+            if (busy > 0) { busy--; Serial1.arrive(frame("PAIR001," + l.substr(5, 3) + ",5")); continue; }
+            if (refuse && l.substr(5, 3) == "752") { Serial1.arrive(frame("PAIR001,752,3")); continue; }
             Serial1.arrive(frame("PAIR001," + l.substr(5, 3) + ",0")); acks++;
             if (l.substr(5, 3) == "067") Serial1.arrive(frame("PAIR067,1,1,1,1,1,0"));
         }
@@ -120,6 +123,9 @@ int main(int argc, char **argv) {
     if (m == "slow") Serial1.real = 9600;
     if (m == "deaf") answers = false;
     if (m == "noise") Serial1.real = 1;
+    if (m == "busy") busy = 3;
+    if (m == "drop") drop = 14;
+    if (m == "refuse") refuse = 1;
     pb_gnss_begin();
     printf("pins\t{\"rx\":%d,\"tx\":%d}\n", Serial1.rxPin, Serial1.txPin);
     run(30); show("start");
@@ -133,6 +139,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 100 && isr; i++) isr();
         pb_gnss_tick(fakeNow); printf("storm\t%d\n", isr == nullptr); show("noisy"); pps = false; run(40); printf("rearmed\t%d\n", isr != nullptr);
     }
+    if (m == "drop" || m == "refuse" || m == "deaf") { run(200); show("later"); }
     if (m == "absent") { powered = true; fix = 1; run(5); show("plugged_in"); }
 }
 """
@@ -214,6 +221,21 @@ class Firmware(unittest.TestCase):
     def test_receiver_that_never_answers_still_works(self):
         s = self.sim("deaf")["start"]
         self.assertEqual((s["state"], s["cfg"]), ("acquiring", "no_reply"))
+
+    def test_busy_receiver_is_asked_again(self):
+        s = self.sim("busy")["start"]                            # seen live 2026-12-17: "partial" just after power-up
+        self.assertEqual(s["cfg"], "ok")
+        self.assertNotIn("cfg_bad", s)
+
+    def test_lost_commands_are_retried_and_named(self):
+        s = self.sim("drop")
+        self.assertEqual((s["start"]["cfg"], s["start"]["cfg_bad"]), ("partial", "062:-"))
+        self.assertEqual(s["later"]["cfg"], "ok")
+        self.assertNotIn("cfg_bad", s["later"])
+
+    def test_a_real_refusal_stays_visible(self):
+        s = self.sim("refuse")["later"]
+        self.assertEqual((s["cfg"], s["cfg_bad"], s["state"]), ("partial", "752:3", "acquiring"))
 
     def test_noise_is_invalid_not_data(self):
         s = self.sim("noise")["start"]
@@ -338,6 +360,8 @@ class PiSide(unittest.TestCase):
         self.assertIsNone(gnss.clean_fix({**MSG["fix"], "kn": 0.5})["course_deg"])   # parked: no heading
         b = gnss.public_block({**MSG, "sys": {"x": [1], "1": [1, 2], "2": "a", "3": [5, 4, 3, 30, 400]}, "utc": "now", "search": "9", "cfg": {}}, True)
         self.assertEqual((b["systems"], b["utc"], b["searching"], b["link"]["config"]), ({}, None, None, None))
+        for raw, want in (("752:3", "752:3"), ("062:-", "062:-"), ("48.1234", None), (48.1, None), (None, None)):
+            self.assertEqual(gnss.public_block({**MSG, "cfg_bad": raw}, True)["link"]["config_failed"], want)
         gnss.public_block(None, True), gnss.Tracker(1).private(1, 1, True)
 
     def test_pps(self):

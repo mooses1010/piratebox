@@ -35,9 +35,11 @@ static const char *const CONFIG[] = {
     "PAIR062,5,0", "PAIR062,6,0", "PAIR062,7,0", "PAIR062,9,0", "PAIR752,3,100", "PAIR067",
 };
 static const int CONFIG_N = sizeof(CONFIG) / sizeof(CONFIG[0]);
-static int cfgStep = -1, cfgTry = 0, cfgOk = 0, cfgRefused = 0, cfgSilent = 0;   // -1 = idle
+static int cfgStep = -1, cfgTry = 0, cfgOk = 0, cfgRefused = 0, cfgSilent = 0, cfgBusy = 0;   // -1 = idle
 static bool cfgDone = false;
 static unsigned long cfgSentAt = 0, cfgStartedAt = 0;
+static int cfgRun = 0;               // passes since the receiver appeared
+static char cfgBad[8] = "";          // first failure of this pass: "752:3", "752:-" = no answer
 static char search[16] = "";   // which systems it searches for, e.g. "11111"
 
 static void sendCommand(const char *body) {
@@ -49,21 +51,31 @@ static void sendCommand(const char *body) {
 }
 
 static void startConfig(unsigned long now) {
-    cfgStep = 0; cfgTry = 0; cfgOk = cfgRefused = cfgSilent = 0;
+    cfgStep = 0; cfgTry = cfgBusy = 0; cfgOk = cfgRefused = cfgSilent = 0;
     cfgDone = false;
+    cfgBad[0] = 0;
     cfgStartedAt = now;
     cfgSentAt = 0;
 }
 
+static void noteBad(char why) {
+    if (!cfgBad[0]) snprintf(cfgBad, sizeof(cfgBad), "%.3s:%c", CONFIG[cfgStep] + 4, why);
+}
+
 static void nextConfig() {
-    cfgTry = 0; cfgSentAt = 0;
+    cfgTry = cfgBusy = 0; cfgSentAt = 0;
     if (++cfgStep >= CONFIG_N) { cfgStep = -1; cfgDone = true; }
 }
 
 static void configTick(unsigned long now) {
-    if (cfgStep < 0) return;
+    if (cfgStep < 0) {
+        // A receiver that has only just started can be busy or miss commands:
+        // try the whole list again, a limited number of times.
+        if (cfgDone && (cfgRefused || cfgSilent) && cfgRun < 4 && now - cfgStartedAt > 30000UL) { cfgRun++; startConfig(now); }
+        return;
+    }
     if (cfgSentAt != 0 && now - cfgSentAt < 700) return;
-    if (cfgTry >= 2) { cfgSilent++; nextConfig(); return; }
+    if (cfgTry >= 3) { noteBad('-'); cfgSilent++; nextConfig(); return; }
     sendCommand(CONFIG[cfgStep]);
     cfgTry++;
     cfgSentAt = now ? now : 1;
@@ -72,9 +84,13 @@ static void configTick(unsigned long now) {
 static void onPair(unsigned long now) {
     const char *p = parser.pair;
     if (!strncmp(p, "PAIR001,", 8) && cfgStep >= 0) {
-        // $PAIR001,<command>,<result>: 0 done, 1 still processing, else refused
-        if (strncmp(p + 8, CONFIG[cfgStep] + 4, 3) == 0 && p[11] == ',' && p[12] != '1') {
-            if (p[12] == '0') cfgOk++; else cfgRefused++;
+        // $PAIR001,<command>,<result>: 0 done, 1 still processing, 5 busy (sent
+        // again by configTick), else refused
+        bool mine = strncmp(p + 8, CONFIG[cfgStep] + 4, 3) == 0 && p[11] == ',';
+        if (mine && p[12] == '5') {
+            if (cfgBusy < 10) { cfgBusy++; cfgTry = 0; }   // not a failed attempt
+        } else if (mine && p[12] != '1') {
+            if (p[12] == '0') cfgOk++; else { noteBad(p[12]); cfgRefused++; }
             nextConfig();
         }
     } else if (!strncmp(p, "PAIR067,", 8)) {
@@ -153,6 +169,7 @@ void pb_gnss_tick(unsigned long now) {
         if (got == 0) continue;
         if (!found || now - before > PB_GNSS_SILENT_MS) {   // new, or back after an absence
             found = true;
+            cfgRun = 1;
             startConfig(now);
         }
         if (got == 2) onPair(now);
@@ -199,6 +216,7 @@ const char *pb_build_gnss(unsigned long seq, unsigned long now) {
     put("{\"v\":%d,\"t\":\"gnss\",\"seq\":%lu,\"state\":\"%s\",\"baud\":%lu,\"bytes\":%lu,\"ok\":%lu,\"bad_sum\":%lu,\"bad_fmt\":%lu,\"cfg\":\"%s\"",
         PIRATEBOX_PROTOCOL_VERSION, seq, state, (unsigned long)BAUDS[baudIndex], (unsigned long)bytesTotal,
         (unsigned long)d.sentences, (unsigned long)d.badChecksum, (unsigned long)d.malformed, configState());
+    if (cfgBad[0]) put(",\"cfg_bad\":\"%s\"", cfgBad);
     if (search[0]) put(",\"search\":\"%s\"", search);
     if (talking) {
         // Counted over satellites in view, per system: [in view, tracked, used, mean C/N0, best C/N0]
