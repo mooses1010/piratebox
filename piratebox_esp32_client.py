@@ -110,6 +110,14 @@ def read_gnss_private(now=None):
         return {}
 
 
+def read_trips(now=None):
+    """The Voyage Computer's current figures (piratebox_trip.py): {"now", "trip",
+    "voyage", "life"}, or {}. No place in it. For the OLED, and for a future
+    20x4 display together with piratebox_trip.lcd_lines()."""
+    trips = read_gnss_private(now).get("trips")
+    return trips if isinstance(trips, dict) else {}
+
+
 def current_gnss(diag: dict):
     """The position-free receiver block, or None if there is no receiver
     (or the link to it is down)."""

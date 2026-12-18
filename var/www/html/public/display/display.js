@@ -29,6 +29,7 @@
         mesh: { title: 'Mesh Watch', icon: '⌁' },
         environment: { title: 'Environment', icon: '♨' },
         navigation: { title: 'Navigation', icon: '⌖' },
+        voyage: { title: 'Voyage Computer', icon: '➤' },
         system: { title: 'System Health', icon: '⚙' },
         captain: { title: "Captain's Log", icon: '⚓' },
         fieldsync: { title: 'FieldSync', icon: '⇅' },
@@ -37,9 +38,9 @@
     var ORDER = Object.keys(SCREENS);
 
     var PROFILES = {
-        everything: { label: 'Everything', screens: ['clock', 'weather', 'forecast', 'alerts', 'regional', 'world', 'news', 'captain', 'environment', 'navigation', 'system', 'fieldsync', 'mesh', 'atlas'] },
+        everything: { label: 'Everything', screens: ['clock', 'weather', 'forecast', 'alerts', 'regional', 'world', 'news', 'captain', 'environment', 'voyage', 'navigation', 'system', 'fieldsync', 'mesh', 'atlas'] },
         situation: { label: 'Situation Room', screens: ['weather', 'forecast', 'alerts', 'regional', 'world', 'news', 'clock', 'news'] },
-        command: { label: 'Command Center', screens: ['system', 'environment', 'navigation', 'fieldsync', 'mesh', 'regional', 'alerts', 'clock'] },
+        command: { label: 'Command Center', screens: ['system', 'environment', 'voyage', 'navigation', 'fieldsync', 'mesh', 'regional', 'alerts', 'clock'] },
         emergency: { label: 'Emergency Watch', screens: ['alerts', 'regional', 'weather', 'system', 'mesh', 'alerts', 'forecast', 'fieldsync', 'world'] },
         ambient: { label: 'Ambient', screens: ['clock', 'weather', 'atlas', 'captain', 'forecast', 'atlas', 'environment'] },
         atlas: { label: 'Atlas', screens: ['atlas'] },
@@ -277,10 +278,12 @@
         flush();
         if (fill) add(svg, svgEl('path', { d: fill, class: 'ld-chart-fill' }));
         add(svg, svgEl('path', { d: d, class: 'ld-chart-line', 'vector-effect': 'non-scaling-stroke' }));
+        var xs = el('div', 'ld-chart-x');
         var hours = Math.round(((series && series.range_s) || (t1 - t0)) / 3600);
+        (o.x || [hours + ' h ago', Math.round(hours / 2) + ' h', 'now']).forEach(function (x) { add(xs, el('span', null, x)); });
         add(wrap, add(el('div', 'ld-chart-plot'), svg,
             el('span', 'ld-chart-y ld-chart-hi', fmt(hi)), el('span', 'ld-chart-y ld-chart-lo', fmt(lo))),
-            add(el('div', 'ld-chart-x'), el('span', null, hours + ' h ago'), el('span', null, Math.round(hours / 2) + ' h'), el('span', null, 'now')));
+            xs);
         return wrap;
     }
     function trendTxt(perH, fmtDelta) {
@@ -687,7 +690,7 @@
     //  4. only then smaller text, down to FIT_MIN.
     var FIT_LOW = 0.8, FIT_MIN = 0.6, FIT_STEP = 0.04;
     var FIT_BOXES = '.ld-panel,.ld-list,.ld-w-grid,.ld-rg-grid,.ld-rg-side,.ld-fc-row,.ld-fc-col,.ld-fc-part,.ld-al-list,.ld-alert,' +
-        '.ld-cap-grid,.ld-sys-grid,.ld-env-grid,.ld-mesh-grid,.ld-nav-grid,.ld-wx-top';
+        '.ld-cap-grid,.ld-sys-grid,.ld-env-grid,.ld-mesh-grid,.ld-nav-grid,.ld-trip-main,.ld-trip-inst,.ld-wx-top';
     var FIT_SOFT = '.ld-nodes,.ld-li-main b,.ld-li-main small,.ld-env-id,.ld-env-id b,.ld-order b,.ld-order small';
     var fitted = {};   // screen name -> last result, so a data refresh does not change the text size
     function fit(node, name, refresh) {
@@ -702,7 +705,7 @@
         Array.prototype.forEach.call(node.querySelectorAll('[data-ld-note]'), function (x) { x.textContent = x.getAttribute('data-ld-note'); });
         if (name === 'atlas') return;                    // the map image already scales itself
         var base = parseFloat(getComputedStyle(node).fontSize) || 16;
-        var max = small ? 1 : name === 'navigation' ? 1.5 : win >= 1800 ? 1 : name === 'environment' ? 1.08 : 1.2;
+        var max = small ? 1 : name === 'navigation' || name === 'voyage' ? 1.5 : win >= 1800 ? 1 : name === 'environment' ? 1.08 : 1.2;
         var min = Math.min(1, Math.max(FIT_MIN, 10.5 / base)), low = Math.max(FIT_LOW, min);
         var boxes = [node].concat(Array.prototype.slice.call(node.querySelectorAll(FIT_BOXES)));
         var soft = Array.prototype.slice.call(node.querySelectorAll(FIT_SOFT));
@@ -1320,7 +1323,7 @@
             });
             add(sats, el('p', 'ld-fine', 'Bars show average signal strength; 50 dB-Hz is excellent, under 25 is weak.'));
         } else add(sats, empty('No satellites heard yet', 'Indoors this is normal. The antenna needs a view of the sky.', 'ld-empty-sm'));
-        var m = g.motion;
+        var m = data.trip && data.trip.now ? null : g.motion;      // the Voyage Computer screen has them
         if (m) {
             var mv = panel('Motion', 'ld-nav-motion');
             add(mv, add(el('div', 'ld-row'),
@@ -1330,6 +1333,69 @@
             add(s, add(el('div', 'ld-nav-grid'), rx, sats), mv);
         } else add(s, add(el('div', 'ld-nav-grid'), rx, sats));
         add(s, el('p', 'ld-note', 'Position is private and never shown on this display.'));
+        return s;
+    };
+
+    // Voyage Computer -----------------------------------------------------
+    // An instrument panel for the trip or voyage in progress. The server sends
+    // it only if the operator made it public; speeds and heights need a second
+    // permission, and without it their instruments are not drawn at all.
+    // No position, start time or finished trip ever reaches this page.
+    var TRAVEL = {
+        metric: ['km', 1000, 'km/h', 3.6, 'm', 1], imperial: ['mi', 1609.344, 'mph', 2.236936, 'ft', 3.28084], nautical: ['nmi', 1852, 'kn', 1.943844, 'ft', 3.28084]
+    };
+    function courseDial(c) {
+        var svg = svgEl('svg', { viewBox: '-110 -110 220 220', class: 'ld-dialc', 'aria-hidden': 'true' });
+        add(svg, svgEl('circle', { r: 100, class: 'ld-dialc-rim' }));
+        for (var d = 0; d < 360; d += 15) add(svg, svgEl('path', { d: 'M0-100V' + (d % 45 ? -92 : -84), transform: 'rotate(' + d + ')', class: 'ld-dialc-tick' }));
+        [['N', 0, -60], ['E', 70, 8], ['S', 0, 78], ['W', -70, 8]].forEach(function (p) { var t = svgEl('text', { x: p[1], y: p[2], class: 'ld-dialc-dir' }); t.textContent = p[0]; add(svg, t); });
+        if (c !== null) add(svg, svgEl('path', { d: 'M0-84L18 36L0 23L-18 36Z', transform: 'rotate(' + c + ')', class: 'ld-dialc-needle' }));
+        return svg;
+    }
+    function instrument(label, value, unitName, sub, cls) {
+        return add(el('div', 'ld-panel ld-inst ' + (cls || '')), el('span', 'ld-stat-label', label),
+            add(el('b', 'ld-inst-v', value), unitName ? el('small', null, ' ' + unitName) : null), el('span', 'ld-stat-sub', sub || ' '));
+    }
+    R.voyage = function () {
+        var t = data.trip, s = screenShell('voyage'), n = t.now, m = t.meters[0] || null;
+        var u = TRAVEL[S.units === 'site' ? t.unit : S.units] || TRAVEL.metric;
+        var far = function (v) { var x = v / u[1]; return x.toFixed(x < 10 ? 2 : x < 1000 ? 1 : 0); };
+        var fast = function (v) { return v === null || v === undefined ? '—' : (v * u[3]).toFixed(v * u[3] < 10 ? 1 : 0); };
+        var high = function (v) { return v === null || v === undefined ? '—' : String(Math.round(v * u[5])); };
+        var clock = function (x) { var h = Math.floor(x / 3600), k = Math.floor(x % 3600 / 60); return h + ':' + (k < 10 ? '0' : '') + k; };
+        var name = !m ? 'No trip running' : m.kind === 'trip' ? 'Trip' : m.n === null ? 'Setting out' : 'Voyage ' + m.n;
+        add(s, add(el('div', 'ld-trip-head'), el('h1', 'ld-nav-state', name),
+            el('span', 'ld-trip-state', !t.fix ? 'No satellite fix: nothing is measured right now' : m && m.paused ? (m.kind === 'trip' ? 'Paused' : 'In port') : n && n.course_deg === null ? 'Standing still' : n ? 'Under way' : 'Measuring')));
+        var inst = el('div', 'ld-trip-inst');
+        if (n) add(inst, instrument('Ground speed', fast(n.speed_ms), u[2], m && m.avg_moving !== null ? 'average ' + fast(m.avg_moving) + ' moving' : '', 'ld-inst-lead'));
+        if (m) add(inst, instrument('Distance', far(m.dist), u[0], m.coverage !== null && m.coverage < 0.9 ? 'measured ' + Math.floor(m.coverage * 100) + '% of the time' : 'measured by satellite', n ? '' : 'ld-inst-lead'),
+            instrument('Elapsed time', clock(m.elapsed), 'h', 'moving ' + clock(m.moving) + ' · stopped ' + clock(m.stopped)));
+        if (n) {
+            var c = panel('', 'ld-inst ld-inst-course');
+            add(c, courseDial(n.course_deg), add(el('div', 'ld-inst-col'), el('span', 'ld-stat-label', 'Course over ground'),
+                el('b', 'ld-inst-v', n.course_deg === null ? '—' : ('00' + Math.round(n.course_deg)).slice(-3) + '°'), el('span', 'ld-stat-sub', n.course_deg === null ? 'only while moving' : 'direction of travel')));
+            add(inst, c, instrument('Altitude', high(n.alt_m), n.alt_m === null ? '' : u[4], n.alt_m === null ? 'not available' : 'estimated'));
+        }
+        add(s, inst);
+        if (!m) { add(s, el('p', 'ld-note', 'Position is private and never shown on this display.')); return s; }
+        var main = el('div', 'ld-trip-main' + (m.profile ? '' : ' ld-trip-one'));
+        if (m.profile) {
+            var e = panel('Elevation over distance', 'ld-trip-elev'), pts = m.profile.map(function (p) { return [p[0], p[1] * u[5]]; });
+            var last = pts.length ? pts[pts.length - 1][0] : 0, first = pts.length ? pts[0][0] : 0;
+            if (pts.length > 1) add(e, chart({ points: pts }, { fmt: function (v) { return Math.round(v) + ' ' + u[4]; }, minSpan: 20 * u[5], x: [far(first), far((first + last) / 2), far(last) + ' ' + u[0]] }));
+            else add(e, empty('No distance yet', 'The profile draws itself as the journey goes on.', 'ld-empty-sm'));
+            add(main, e);
+        }
+        var more = panel('This ' + (m.kind === 'trip' ? 'trip' : 'voyage'), 'ld-trip-more'), g = el('div', 'ld-trip-stats');
+        if (m.profile) add(g, stat('Climbed', '≈' + high(m.up) + ' ' + u[4]), stat('Descended', '≈' + high(m.down) + ' ' + u[4]),
+            stat('Highest', m.hi === null ? '—' : high(m.hi) + ' ' + u[4]), stat('Lowest', m.lo === null ? '—' : high(m.lo) + ' ' + u[4]),
+            stat('Top speed', m.top === null ? '—' : fast(m.top) + ' ' + u[2]), stat('With stops', m.avg === null ? '—' : fast(m.avg) + ' ' + u[2], 'average speed'));
+        add(g, stat('Good fix', m.coverage === null ? '—' : Math.floor(m.coverage * 100) + '%', 'of the time'),
+            stat('Battery used', m.wh === null ? 'None' : '≈' + m.wh.toFixed(1) + ' Wh', m.wh_per_km === null ? 'estimate' : '≈' + (m.wh_per_km * u[1] / 1000).toFixed(2) + ' Wh per ' + u[0]),
+            stat('Mesh stations', m.mesh === null ? '—' : String(m.mesh), 'heard on the way'),
+            m.temp ? stat('In the case', Math.round(tconv(m.temp[0], 'C')) + ' to ' + Math.round(tconv(m.temp[1], 'C')) + deg()) : null);
+        add(main, add(more, g));
+        add(s, main, el('p', 'ld-note', 'Position is private and never shown on this display.'));
         return s;
     };
 
@@ -1619,6 +1685,7 @@
             case 'mesh': return data.mesh.installed;
             case 'environment': return data.environment.probes.length > 0 || data.environment.light.available;
             case 'navigation': return !!(data.gnss && data.gnss.talking);
+            case 'voyage': return !!data.trip && (data.trip.meters.length > 0 || !!(data.trip.now && data.trip.now.course_deg !== null));
             case 'captain': return data.captain.available;
             case 'fieldsync': return data.fieldsync.installed;
             case 'atlas': return !maps || maps.length > 0;

@@ -87,6 +87,8 @@
 #   gnss_state, gnss_dim, gnss_used, gnss_in_view, gnss_lost_s, gnss_speed_ms,
 #   gnss_course_deg, gnss_alt_m   (2026-12-17) None without a receiver.
 #                          Deliberately no latitude/longitude.
+#   trip                   dict or None: voyage, paused, dist (m), distance and
+#                          time (ready text). The trip or voyage in progress.
 #   climate_temp_c         float or None, with climate_humidity_pct and
 #   climate_humidity_pct   climate_pressure_hpa (2026-12-17, BME280): air
 #   climate_pressure_hpa   INSIDE the enclosure. None unless the reading
@@ -366,6 +368,17 @@ def _compass8(deg) -> str:
     return ("N", "NE", "E", "SE", "S", "SW", "W", "NW")[int((deg + 22.5) // 45) % 8]
 
 
+def _render_trip(draw, label_fonts, font_cpu_label, font_medium, font_big, metrics: dict) -> None:
+    # Distance and time of the trip or voyage in progress. No place.
+    trip = metrics.get("trip")
+    _draw_top_aligned(draw, "VOYAGE" if trip and trip["voyage"] else "TRIP", font_cpu_label, 0)
+    if trip is None:
+        _draw_centered(draw, "NONE", font_medium, 30)
+        return
+    _draw_centered(draw, trip["distance"], font_medium, 19)
+    _draw_centered(draw, "PAUSED" if trip["paused"] else f"{trip['time']} h", font_medium, 41)
+
+
 def _render_gnss(draw, label_fonts, font_cpu_label, font_medium, font_big, metrics: dict) -> None:
     # Receiver state when parked, speed/heading/altitude when moving. Never
     # coordinates: the display is readable by whoever walks past or takes a
@@ -456,6 +469,7 @@ _RENDERERS = {
     "ambient": _render_ambient,
     "climate": _render_climate,
     "gnss": _render_gnss,
+    "trip": _render_trip,
     "probe": _render_probe,
     "battery": _render_battery,
     "battery_runtime": _render_battery_runtime,
@@ -560,6 +574,11 @@ GLANCE_PAGES = {
         "weight": lambda m: (3.0 if m.get("gnss_state") != "fix"
                              else (16.0 if (m.get("gnss_speed_ms") or 0) >= 1.0 else 7.0)),
     },
+    "trip": {
+        # Only during a trip or voyage, and once there is something to tell.
+        "eligible": lambda m: bool(m.get("trip")) and m["trip"]["dist"] >= 100,
+        "weight": lambda m: 3.0 if m["trip"]["paused"] else (14.0 if (m.get("gnss_speed_ms") or 0) >= 1.0 else 5.0),
+    },
     "probe": {
         # Only eligible once at least one probe has both a real,
         # currently-ok reading AND an operator-assigned name - same
@@ -656,4 +675,4 @@ def select_glance_page(metrics: dict, rng: random.Random, last_page_id, cooldown
 # (2026-09-07, DS18B20 phase) is included for the same reason - on a
 # Pi with no named probe yet it renders its own honest "PROBE / --"
 # placeholder (see _render_probe), never a fabricated reading.
-GLANCE_PREVIEW_ORDER = ["cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "climate", "gnss", "probe", "battery"]
+GLANCE_PREVIEW_ORDER = ["cpu", "ram", "disk", "clients", "uptime", "time", "ambient", "climate", "gnss", "trip", "probe", "battery"]

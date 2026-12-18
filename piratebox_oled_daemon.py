@@ -396,6 +396,10 @@ from piratebox_expressions import (
 # scheduling integration; piratebox_glance.py owns eligibility/
 # weighting selection and pixel-level rendering, and touches no I/O of
 # its own - see that module's own header for the full rationale.
+try:
+    import piratebox_trip as trip_module
+except Exception:  # noqa: BLE001 - optional, like the sensor modules
+    trip_module = None
 from piratebox_glance import (
     GLANCE_PAGES, GLANCE_PREVIEW_ORDER, LABEL_FONT_SIZES, render_glance_page, select_glance_page,
 )
@@ -817,6 +821,24 @@ def read_odometer(esp32_client_module):
         return esp32_client_module.read_gnss_private()
     except Exception:  # noqa: BLE001 - e.g. an older client module
         return {}
+
+
+VOYAGE_FILE = "/run/piratebox-sensors/voyage.json"
+_voyage_written = [None]
+
+
+def publish_voyage(state) -> None:
+    """Tells the Voyage Computer (piratebox_trip.py) which voyage is in
+    progress, if any. Written only when something changes; 0640."""
+    v = state["rpg"]["voyage"]
+    note = {"at": v and int(v["at"]), "n": v and v["n"], "sailing": bool(v and v["port"] == v["moored"] == v["dark"] == 0)}
+    if note == _voyage_written[0]:
+        return
+    tmp = f"{VOYAGE_FILE}.tmp"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640), "w") as f:
+        json.dump(note, f)
+    os.replace(tmp, VOYAGE_FILE)
+    _voyage_written[0] = note
 
 
 def read_ssh_established() -> bool:
@@ -1277,7 +1299,18 @@ def build_glance_metrics(status, stale: bool, prev_cpu_jiffies, clients_recently
         except Exception:  # noqa: BLE001 - same reason as above
             gnss, nav = {}, {}
 
+    trip, units = None, "metric"
+    if esp32_client_module is not None and trip_module is not None:
+        try:
+            trip = trip_module.current(esp32_client_module.read_trips())
+            units = trip_module.units(piratebox_temp_unit.read_temp_unit())
+        except Exception:  # noqa: BLE001 - same reason as above
+            trip = None
+
     metrics = {
+        "trip": None if trip is None else {
+            "voyage": trip["kind"] == "voyage", "paused": trip["paused"], "dist": trip["dist"],
+            "distance": trip_module.distance_text(trip["dist"], units), "time": trip_module.clock_text(trip["elapsed"])},
         "gnss_state": gnss.get("state"), "gnss_dim": gnss.get("dim"), "gnss_used": gnss.get("used"),
         "gnss_in_view": gnss.get("in_view"), "gnss_lost_s": gnss.get("lost_fix_s"),
         "gnss_speed_ms": nav.get("speed_ms"), "gnss_course_deg": nav.get("course_deg"), "gnss_alt_m": nav.get("alt_m"),
@@ -2610,6 +2643,10 @@ def main() -> int:
                 del pending_reveals[:-8]     # they wait while asleep; keep the latest
                 if not progression_lost:
                     progression_saver.tick(mono)
+                    try:
+                        publish_voyage(progression_state)
+                    except OSError:
+                        pass                      # the Voyage Computer waits
             except Exception as exc:  # noqa: BLE001 - Progression must never break the display
                 log.warning("Progression tick failed (%s) - continuing without it this tick.", exc)
 

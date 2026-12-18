@@ -7,9 +7,10 @@ declare(strict_types=1);
 // PRIVACY. Where this PirateBox is stays private unless the operator says
 // otherwise on /admin/gnss.php. Every page and feed gets its data from
 // piratebox_gnss_view(), which takes an explicit list of what may be shown
-// and leaves the rest out (absent, not blanked). Three separate permissions:
+// and leaves the rest out (absent, not blanked). Four separate permissions:
 //   status    fix state, satellite counts, signal, time, PPS - no location
 //   motion    ground speed, course, altitude
+//   trip      distance and time of the trip in progress (includes/trip.php)
 //   position  coordinates, last fix, map, and satellite directions (with the
 //             time, those alone give the position to tens of kilometres)
 // Coordinates exist only in the supervisor's RAM file (0640, www-data).
@@ -23,8 +24,8 @@ if (!defined('PIRATEBOX_GNSS_PRIVATE_FILE')) {
 if (!defined('PIRATEBOX_GNSS_POLICY_FILE')) {
     define('PIRATEBOX_GNSS_POLICY_FILE', __DIR__ . '/../data/gnss-policy.json');
 }
-const PIRATEBOX_GNSS_DEFAULT_POLICY = ['status' => true, 'motion' => false, 'position' => false];
-const PIRATEBOX_GNSS_OPERATOR = ['status' => true, 'motion' => true, 'position' => true];
+const PIRATEBOX_GNSS_DEFAULT_POLICY = ['status' => true, 'motion' => false, 'trip' => false, 'position' => false];
+const PIRATEBOX_GNSS_OPERATOR = ['status' => true, 'motion' => true, 'trip' => true, 'position' => true];
 
 if (!function_exists('piratebox_gnss_policy')) {
     /** What visitors may see. Missing or damaged file, or any value but a real true: the default. */
@@ -69,7 +70,8 @@ if (!function_exists('piratebox_gnss_policy')) {
                 || abs($f['lat']) > 90 || abs($f['lon']) > 180) return null;
             return $f;
         };
-        return ['readable' => true, 'fix' => $fresh ? $fix($d['fix'] ?? null) : null, 'last_fix' => $fix($d['last_fix'] ?? null),
+        return ['readable' => true, 'trips' => $fresh && is_array($d['trips'] ?? null) ? $d['trips'] : null,
+                'trip_log' => is_array($d['trip_log'] ?? null) ? $d['trip_log'] : [], 'fix' => $fresh ? $fix($d['fix'] ?? null) : null, 'last_fix' => $fix($d['last_fix'] ?? null),
                 'sky' => $fresh && is_array($d['sky'] ?? null) ? $d['sky'] : []];
     }
 
@@ -148,9 +150,11 @@ if (!function_exists('piratebox_gnss_policy')) {
         $p = $private ?? piratebox_gnss_private($now);
         $fix = $state === 'fix' ? $p['fix'] : null;
         if ($access['motion'] === true && $fix !== null) {
-            $course = $num($fix['course_deg'] ?? null, 0);
-            $out['motion'] = ['speed_ms' => $num($fix['speed_ms'] ?? null, 2), 'course_deg' => $course,
-                              'course_name' => $course === null ? null : piratebox_gnss_compass($course), 'alt_m' => $num($fix['alt_m'] ?? null, 0)];
+            // The Voyage Computer's steadied figures, so that every page shows the same ones.
+            $n = is_array($p['trips']['now'] ?? null) ? $p['trips']['now'] : $fix;
+            $course = $num($n['course_deg'] ?? null, 0);
+            $out['motion'] = ['speed_ms' => $num($n['speed_ms'] ?? null, 2), 'course_deg' => $course,
+                              'course_name' => $course === null ? null : piratebox_gnss_compass($course), 'alt_m' => $num($n['alt_m'] ?? null, 0)];
         }
         if ($access['position'] !== true) return $out;
         $place = static fn(?array $f): ?array => $f === null ? null : [
@@ -207,7 +211,7 @@ if (!function_exists('piratebox_gnss_policy')) {
     }
 
     /** Shared by /utility/navigation/ and /admin/gnss.php: draws only what is in $v. */
-    function piratebox_gnss_render(array $v, string $feed): void
+    function piratebox_gnss_render(array $v, string $feed, bool $motion = true): void
     {
         $h = static fn($s): string => htmlspecialchars((string) $s, ENT_QUOTES);
         $t = piratebox_gnss_text($v);
@@ -241,6 +245,7 @@ if (!function_exists('piratebox_gnss_policy')) {
         <p class="muted sit-small" id="gnss-map-note"></p>
         <?php endif; ?>
 
+        <?php if ($motion): ?>
         <h2 id="gnss-motion-h"<?= $v['motion'] === null ? ' hidden' : '' ?>>Motion</h2>
         <div id="gnss-motion"<?= $v['motion'] === null ? ' hidden' : '' ?>>
         <div class="stat-grid">
@@ -248,6 +253,7 @@ if (!function_exists('piratebox_gnss_policy')) {
         </div>
         <p class="muted">Course over ground is the direction PirateBox is travelling, worked out from its movement. It is not a compass: it says nothing about which way the box is facing, and there is none while standing still. Satellite altitude is less exact than position and can be off by tens of metres.</p>
         </div>
+        <?php endif; ?>
 
         <h2>Satellites</h2>
         <div class="gnss-sats">

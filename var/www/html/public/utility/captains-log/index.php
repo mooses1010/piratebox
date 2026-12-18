@@ -5,6 +5,7 @@ require_once __DIR__ . '/../../../includes/helpers.php';
 require_once __DIR__ . '/../../../includes/mode.php';
 require_once __DIR__ . '/../../../includes/metrics.php';
 require_once __DIR__ . '/../../../includes/progression.php';
+require_once __DIR__ . '/../../../includes/trip.php';
 
 // Captain's Log - the site-facing presentation layer over PirateBox
 // Progression (piratebox_progression.py / docs/OPERATIONAL-DECISIONS.md
@@ -115,6 +116,14 @@ $recordNames = ['voyage' => ['Longest Voyage', true], 'run' => ['Longest Unbroke
                 'offline' => ['Longest Without the Internet', true], 'stations' => ['Most Mesh Stations in a Day', false], 'distance' => ['Farthest Travelled in One Voyage', null]];
 // Distances come from the satellite receiver as plain totals; no place is ever recorded.
 $distance = static fn($m): string => number_format($m / 1000, 1) . ' km (' . number_format($m / 1609.344, 1) . ' mi)';
+
+// The Voyage Computer adds its figures only where the operator made them public.
+$travelPolicy = piratebox_gnss_policy();
+$travel = $travelPolicy['status'] && $travelPolicy['trip'] ? piratebox_trip_log($travelPolicy['motion']) : null;
+$travelled = [];
+foreach ($travel['voyages'] ?? [] as $t) {
+    if ($t['n'] !== null) $travelled += [$t['n'] => $t];
+}
 
 $stats = $data['stats'];
 $discoveredCount = count($data['achievements']);
@@ -227,6 +236,12 @@ $discoveredCount = count($data['achievements']);
                         $bits = [$v['ending']];
                         if ($v['pct']) $bits[] = 'battery ' . round($v['pct'][0]) . '% to ' . round($v['pct'][1]) . '%';
                         if ($v['m'] !== null) $bits[] = 'travelled ' . $distance($v['m']) . ($v['climb'] > 0 ? ', climbed ' . number_format($v['climb']) . ' m' : '');
+                        $t = $travelled[(int) $v['n']] ?? null;
+                        if ($t !== null && $t['dist'] > 0) {
+                            $bits[] = 'moving for ' . piratebox_trip_duration($t['moving']);
+                            if (($t['avg_moving'] ?? null) !== null) $bits[] = 'averaging ' . piratebox_trip_value('speed', $t['avg_moving']) . ', top ' . piratebox_trip_value('speed', $t['top']);
+                            if (($t['hi'] ?? null) !== null) $bits[] = 'highest point ' . piratebox_trip_value('alt', $t['hi']);
+                        }
                         if ($v['wh'] > 0) $bits[] = $v['wh'] . ' Wh used';
                         if ($v['visitors'] > 0) $bits[] = 'visitors welcomed: ' . $v['visitors'];
                         if ($v['packets'] > 0) $bits[] = number_format($v['packets']) . ' mesh packets heard';
@@ -253,6 +268,20 @@ $discoveredCount = count($data['achievements']);
                         <div class="stat-card">
                             <span class="stat-label"><?= $label ?></span>
                             <span class="stat-value"><?= htmlspecialchars($isTime === null ? $distance($ship['records'][$key]['v']) : ($isTime ? piratebox_fmt_duration((int) $ship['records'][$key]['v']) : number_format($ship['records'][$key]['v']))) ?></span>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+
+            <?php $totals = $travel === null ? [] : piratebox_trip_totals($travel); ?>
+            <?php if ($totals && ($travel['life']['dist'] ?? 0) > 0): ?>
+                <h2>Travels</h2>
+                <div class="stat-grid">
+                    <?php foreach ($totals as [$label, $value, $note]): ?>
+                        <div class="stat-card">
+                            <span class="stat-label"><?= htmlspecialchars($label) ?></span>
+                            <span class="stat-value"><?= htmlspecialchars($value) ?></span>
+                            <span class="stat-sub"><?= htmlspecialchars($note) ?></span>
                         </div>
                     <?php endforeach; ?>
                 </div>

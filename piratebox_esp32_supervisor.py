@@ -48,6 +48,7 @@ import json
 import logging
 import math
 import os
+import signal
 import sys
 import time
 
@@ -65,6 +66,11 @@ try:
     import piratebox_gnss as gnss_module
 except Exception:  # noqa: BLE001 - same reason
     gnss_module = None
+
+try:
+    import piratebox_trip as trip_module
+except Exception:  # noqa: BLE001 - same reason
+    trip_module = None
 
 DEVICE_BY_ID_GLOB = "/dev/serial/by-id/*"
 KNOWN_BRIDGE_SERIAL = "5CBB028993"  # WCH CH9102 bridge, commissioned 2026-09-07 - see docs/OPERATIONAL-DECISIONS.md
@@ -465,7 +471,7 @@ def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None, known
 
 
 def publish_export(state: dict, last_publish: float, now: float, now_wall: float = None,
-                    ds18b20_roles: dict = None, known_sensors: dict = None, tracker=None) -> float:
+                    ds18b20_roles: dict = None, known_sensors: dict = None, tracker=None, trips=None) -> float:
     """Coalesced write, same throttle pattern as piratebox_oled_daemon.
     publish_sensors_export(). `now` is monotonic (throttle bookkeeping),
     `now_wall` is wall-clock for the generated_at field (defaults to
@@ -486,7 +492,8 @@ def publish_export(state: dict, last_publish: float, now: float, now_wall: float
         os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, EXPORT_FILE)
         if tracker is not None:
-            gnss_module.write_private(EXPORT_DIR, tracker.private(now, now_wall, link_ok))
+            gnss_module.write_private(EXPORT_DIR, tracker.private(now, now_wall, link_ok, trips.view() if trips is not None else None),
+                                      trips.log_json() if trips is not None else None)
     except OSError:
         pass  # optional export - never worth crashing the daemon over
 
@@ -504,6 +511,14 @@ def disconnected_idle_s(now: float, next_reconnect_attempt: float) -> float:
     than one read timeout, so export publishing and DS18B20 name requests
     keep the same cadence as when connected."""
     return max(0.0, min(next_reconnect_attempt - now, SERIAL_READ_TIMEOUT_S))
+
+
+def read_boot_id():
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except OSError:
+        return None
 
 
 def run() -> None:
@@ -531,9 +546,18 @@ def run() -> None:
     known_sensors = load_known_sensors()
     tracker = gnss_module.Tracker(int(time.time())) if gnss_module is not None else None
 
-    log.info("ESP32 supervisor daemon starting.")
+    trips = None
+    if tracker is not None and trip_module is not None:
+        try:
+            trips = trip_module.Computer(read_boot_id(), time.monotonic(), time.time())
+        except Exception as exc:  # noqa: BLE001 - never worth the sensors
+            log.warning("Voyage Computer not available: %s", exc)
 
-    while True:
+    log.info("ESP32 supervisor daemon starting.")
+    stopping = []
+    signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
+
+    while not stopping:
         now = time.monotonic()
 
         if ser is None:
@@ -604,19 +628,36 @@ def run() -> None:
 
         check_staleness(state, now)
         inbox, state["gnss_inbox"] = state["gnss_inbox"], []
+        steps = []
+        if inbox and tracker is not None and not state["stale"]:
+            tracker.climate(state["sensors"].get("bme280"), state["last_sensors_monotonic"])
         for msg in inbox if tracker is not None else ():
             if msg["t"] == "gnss":
-                tracker.message(msg, now, time.time())
+                steps.append(tracker.message(msg, now, time.time()))
             else:
                 tracker.sky_message(msg, now)
         if ds18b20_roles_module is not None:
             ds18b20_roles = ds18b20_roles_module.check_name_request(ds18b20_roles, ds18b20_role_markers, log)
         known_sensors = remember_sensors(known_sensors, state["caps"], time.time())
+        if trips is not None:
+            live = state["connected"] and not state["stale"]
+            try:
+                if trips.tick(now, time.time(), steps, state["sensors"].get("bme280") if live else None):
+                    last_export_publish = 0.0      # the operator is waiting for the answer
+            except Exception as exc:  # noqa: BLE001 - never worth the sensors
+                log.warning("Voyage Computer stopped: %s", exc)
+                trips = None
         last_export_publish = publish_export(state, last_export_publish, now, ds18b20_roles=ds18b20_roles,
-                                             known_sensors=known_sensors, tracker=tracker)
+                                             known_sensors=known_sensors, tracker=tracker, trips=trips)
 
         if ser is None:
             time.sleep(disconnected_idle_s(time.monotonic(), next_reconnect_attempt))
+
+    if trips is not None:
+        trips.save(time.monotonic(), time.time())
+    if ser is not None:
+        ser.close()
+    log.info("ESP32 supervisor daemon stopped.")
 
 
 if __name__ == "__main__":

@@ -190,7 +190,8 @@ class OrderTests(unittest.TestCase):
     def test_nothing_asks_for_transmission_battery_drain_or_emergencies(self):
         measured = {d[2].strip("~") for slot in rpg.ORDERS.values() for d in slot.values()}
         self.assertLessEqual(measured, {"healthy_h", "night_h", "packets", "heard_24h", "heard_1h", "visitors",
-                                        "supply_runs", "voyages", "sea_h", "dawns", "strangers", "travel_km"})
+                                        "supply_runs", "voyages", "sea_h", "dawns", "strangers", "travel_km",
+                                        "travel_days", "climb_m"})
 
     def test_names_fit_and_a_sealed_order_stays_sealed(self):
         for slot in rpg.ORDERS.values():

@@ -57,6 +57,7 @@ def default() -> dict:
         "mesh_seen": 0.0,
         "odo": [0, 0, 0],        # GNSS odometer last seen: [run, metres, climb]
         "gnss_seen": 0.0,        # last time there was a fix
+        "travel_day": [0, 0],    # [yyyymmdd, metres travelled that day]
         "years": 0,              # anniversaries already marked
         "boot": None,
         "clean": None,           # did the last run end in good order?
@@ -90,6 +91,7 @@ def valid(r) -> bool:
     mh = r.get("mesh_hour", [0, 0])
     return isinstance(mh, list) and len(mh) == 2 and all(num(x) for x in mh) and all(
         num(r.get(k, 0)) for k in ("voyage_count", "offline_s", "mesh_seen", "gnss_seen", "years")) and (
+        isinstance(r.get("travel_day", [0, 0]), list) and len(r.get("travel_day", [0, 0])) == 2 and all(num(x) for x in r.get("travel_day", [0, 0]))) and (
         isinstance(r.get("odo", []), list) and len(r.get("odo", [0, 0, 0])) == 3 and all(num(x) for x in r.get("odo", [])))
 
 
@@ -148,6 +150,12 @@ def mesh_counts(public) -> dict:
     if rows:
         out["hours"] = rows[-48:]
     return out
+
+
+def nodes_since(nodes, trips) -> dict:
+    """{trip id: different stations heard by radio since it started}."""
+    heard = [n.get("heard_live") for n in nodes if isinstance(n, dict)]
+    return {str(t["id"]): sum(1 for h in heard if isinstance(h, (int, float)) and h >= t["started"]) for t in trips}
 
 
 # --- Small helpers -------------------------------------------------------
@@ -336,12 +344,15 @@ ORDERS = {
         "company":  ("Good Company", "Welcome visitors on 5 occasions.", "visitors", 5, "", None),
         "stores":   ("Well Stocked", "Take on 3 fresh loads of news.", "supply_runs", 3, "", "shore"),
         "nights":   ("Seven Lanterns", "Stay running through 50 hours of night.", "night_h", 50, "h", "time"),
+        "outings":  ("Out and About", "Travel at least a kilometre on 3 different days.", "travel_days", 3, " days", "gnss"),
+        "hills":    ("Up Hill and Down", "Climb 250 metres in all while travelling.", "climb_m", 250, " m", "gnss"),
         "courses":  ("New Waters", "Travel 25 kilometres, in as many stages as you like.", "travel_km", 25, " km", "gnss"),
     },
     "charter": {
         "thousand": ("Thousand-Hour Charter", "Put in 1,000 healthy hours.", "healthy_h", 1000, "h", None),
         "passages": ("Ten Passages", "Complete 10 voyages.", "voyages", 10, "", "ups"),
         "post":     ("The Listening Charter", "Hear 50,000 packets on the mesh.", "packets", 50000, "", "mesh"),
+        "chart":    ("The Long Passage", "Travel 500 kilometres, in as many stages as you like.", "travel_km", 500, " km", "gnss"),
         "harbour":  ("Harbour Master", "Welcome visitors on 50 occasions.", "visitors", 50, "", None),
     },
     # Sealed orders: the public text never says what is in them.
@@ -470,6 +481,13 @@ def _gnss_step(r, w, now) -> None:
     w["moved"] = (max(0, odo[1] - base[0]), max(0, odo[2] - base[1]))
     if w["moved"][0]:
         _add(r, "travel_km", w["moved"][0] / 1000.0)
+        # A day out: at least a kilometre in it, by the local calendar.
+        today = int(time.strftime("%Y%m%d", time.localtime(now)))
+        day, metres = r["travel_day"]
+        metres = w["moved"][0] + (metres if day == today else 0)
+        if w.get("time_ok") and metres >= 1000 and (day != today or metres - w["moved"][0] < 1000):
+            _add(r, "travel_days", 1)
+        r["travel_day"] = [today, metres]
     if w["moved"][1]:
         _add(r, "climb_m", w["moved"][1])
 

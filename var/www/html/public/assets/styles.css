@@ -5752,3 +5752,34 @@ span.li-dot { background: var(--c, var(--accent)); }
 .gnss-table th, .gnss-table td { padding: .4rem .6rem; text-align: right; border-bottom: 1px solid var(--border-subtle); color: var(--text-primary); }
 .gnss-table th:first-child { text-align: left; }
 .gnss-policy { max-width: none; display: grid; gap: .7rem; text-align: left; }
+
+/* Voyage Computer: /utility/navigation/ and /admin/gnss.php (2026-12-18) */
+.trip-now { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; }
+.trip-now > .stat-grid { flex: 3 1 18rem; min-width: 0; }
+.trip-dial { flex: 1 1 10rem; max-width: 13rem; }
+.trip-dial svg { display: block; width: 100%; height: auto; }
+.trip-dial-rim { fill: var(--bg-panel); stroke: var(--border-subtle); stroke-width: 2; }
+.trip-dial-tick { stroke: var(--text-muted); stroke-width: 2; }
+.trip-dial-dir, .trip-dial-none { fill: var(--text-primary); text-anchor: middle; font-size: 18px; }
+.trip-dial-none { fill: var(--text-muted); font-size: 15px; }
+.trip-dial-needle { fill: var(--accent); }
+.trip-main .stat-value { font-size: 1.7rem; font-variant-numeric: tabular-nums; }
+.trip-more { margin-top: 1rem; }
+.trip-more .stat-value { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.trip-profile { margin: 1.2rem 0 0; }
+.trip-plot { position: relative; height: 10rem; margin-top: .4rem; border-bottom: 1px solid var(--border-subtle); touch-action: pan-y; }
+.trip-plot svg { display: block; width: 100%; height: 100%; }
+.trip-grid { stroke: var(--border-subtle); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .5; }
+.trip-fill { fill: var(--accent); opacity: .12; }
+.trip-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.trip-y, .trip-tip { position: absolute; font-size: .8rem; color: var(--text-muted); pointer-events: none; }
+.trip-y { left: .3rem; }
+.trip-y-hi { top: 0; }
+.trip-y-lo { bottom: .1rem; }
+.trip-hair { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--text-muted); pointer-events: none; }
+.trip-tip { top: .2rem; padding: .1rem .5rem; color: var(--text-primary); background: var(--bg-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); white-space: nowrap; }
+.trip-hair[hidden], .trip-tip[hidden] { display: none; }
+.trip-x { display: flex; justify-content: space-between; font-size: .8rem; color: var(--text-muted); }
+.trip-controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: 0 0 1rem; }
+.trip-controls form { display: contents; }
+.trip-log summary { cursor: pointer; }

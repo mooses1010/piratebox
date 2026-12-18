@@ -5,7 +5,7 @@ Used only by piratebox_esp32_supervisor.py. Pure logic plus one file writer:
 validates the firmware's "gnss"/"gnss_sky" messages, splits them into a
 PUBLIC part (receiver health, satellite counts, signal, time, PPS - nothing
 that says where the box is) and a PRIVATE part (position, altitude, speed,
-course, sky positions), and measures distance travelled.
+course, sky positions), and measures movement (distance, time, speed, climb).
 
 PRIVACY
   - The public part goes into esp32-public.json (world-readable). It is built
@@ -15,7 +15,8 @@ PRIVACY
   - Satellite directions are private too: with the time they give the
     position to within tens of kilometres.
   - Only the CURRENT fix and the last valid one exist. There is no track.
-  - The odometer leaves this process as two totals, metres and climb.
+  - The odometer leaves this process as two totals, metres and climb. Trips
+    (piratebox_trip.py) are sums of its steps and contain no place either.
 """
 import collections
 import grp
@@ -147,30 +148,156 @@ def distance_m(a, b):
     return 2 * 6371000 * math.asin(min(1.0, math.sqrt(h)))
 
 
+class Step:
+    """What one receiver message added. Everything that counts travel (the
+    odometer, the trip, the voyage, the lifetime totals) adds up these."""
+    __slots__ = ("dist", "up", "down", "moving_s", "stopped_s", "top_ms", "alt_m")
+
+    def __init__(self):
+        self.dist = self.up = self.down = self.moving_s = self.stopped_s = 0.0
+        self.top_ms = self.alt_m = None
+
+
+def pressure_height_m(hpa):
+    """Height in the standard atmosphere. Only its short-term CHANGES are used."""
+    return 44330.8 * (1 - (hpa / 1013.25) ** 0.190263)
+
+
+class Altimeter:
+    """Satellite altitude steadied by air pressure.
+
+    Satellite altitude is right on average but wanders by 5-15 m over minutes.
+    Pressure follows a hill to within a metre, but the weather moves it too
+    (14 m in 2.7 h was measured on this box while it stood still), and so do
+    doors and fans. So pressure supplies the quick changes and the satellites
+    slowly (TAU_S) pull the result back. Without pressure: a median of the
+    satellite altitude and a coarser threshold.
+
+    Climb and descent count from turning points, only while moving, and only
+    once a change exceeds the threshold."""
+    TAU_S = 600.0
+    SETTLE = 6                   # samples before anything is counted
+    FUSED_M, GNSS_M = 6.0, 20.0
+    JUMP_M = 25.0                # between two pressure samples: a door, not a hill
+    PRESSURE_OLD_S = 30.0
+
+    def __init__(self):
+        self.fused = False
+        self.alt = None
+        self._heights = collections.deque(maxlen=12)      # (t, satellite altitude)
+        self._clear()
+        self._still_since = None
+
+    def _clear(self):
+        self._n, self._offset, self._baro, self._off_since = 0, None, None, None
+        self.unreference()
+
+    def unreference(self):
+        self._low = self._high = None
+        self._rising = None
+
+    def gap(self):
+        """No good fix for a while: nothing is known about what happened."""
+        self._heights.clear()
+        self.unreference()
+
+    def update(self, gnss_alt, pressure, t, moving, step):
+        if gnss_alt is not None:
+            self._heights.append((t, gnss_alt))
+        if not moving:
+            self._still_since = t if self._still_since is None else self._still_since
+            if t - self._still_since > 60:                # parked: whatever moves now is not a hill
+                self.unreference()
+        else:
+            self._still_since = None
+        fresh = pressure is not None and t - pressure[1] <= self.PRESSURE_OLD_S
+        if fresh != self.fused:
+            self.fused = fresh
+            self._clear()
+        alt = self._fuse(pressure, t) if fresh else self._median()
+        if alt is None:
+            return
+        self.alt = alt
+        if self._n < self.SETTLE:
+            return
+        step.alt_m = alt
+        if moving:
+            self._count(alt, self.FUSED_M if fresh else self.GNSS_M, step)
+
+    def _median(self):
+        if len(self._heights) < 5:
+            return None
+        self._n += 1
+        return statistics.median(h for _, h in list(self._heights)[-5:])
+
+    def _fuse(self, pressure, t):
+        hpa, at = pressure
+        if self._baro is not None and at - self._baro[0] < 1:
+            return None                                   # same sample as last time
+        height = pressure_height_m(hpa)
+        last, self._baro = self._baro, (at, height)
+        if last is not None and self._offset is not None and abs(height - last[1]) > self.JUMP_M:
+            self._offset -= height - last[1]
+        near = min(self._heights, key=lambda x: abs(x[0] - at), default=None)
+        if near is not None and abs(near[0] - at) <= 4:
+            error = near[1] - height - (self._offset or 0)
+            if self._offset is None:
+                self._offset = error
+            elif self._n >= self.SETTLE and abs(error) > 60:
+                # The two disagree badly for a minute: start again, count nothing.
+                self._off_since = self._off_since if self._off_since is not None else at
+                if at - self._off_since > 60:
+                    self._clear()
+                    return None
+            else:
+                self._off_since = None
+                dt = min(60.0, at - last[0]) if last is not None else 0.0
+                self._offset += error * max(1 / (self._n + 1), dt / self.TAU_S)
+            self._n += 1
+        return None if self._offset is None else height + self._offset
+
+    def _count(self, alt, threshold, step):
+        if self._low is None:
+            self._low = self._high = alt
+            return
+        if self._rising is True and alt > self._high:
+            step.up += alt - self._high
+        elif self._rising is False and alt < self._low:
+            step.down += self._low - alt
+        self._low, self._high = min(self._low, alt), max(self._high, alt)
+        if self._rising is not True and alt - self._low >= threshold:
+            step.up += alt - self._low
+            self._rising, self._high = True, alt
+        elif self._rising is not False and self._high - alt >= threshold:
+            step.down += self._high - alt
+            self._rising, self._low = False, alt
+        if self._rising is True:
+            self._low = self._high                        # the next descent starts at the top
+        elif self._rising is False:
+            self._high = self._low
+
+
 class Odometer:
-    """Distance really travelled, from good fixes only.
+    """Distance, moving time, speed and climb, from good fixes only.
 
     A stationary receiver's position wanders by tens of metres and would add
-    kilometres a day. So distance counts only when the receiver's Doppler
-    speed (which does not come from the position) says it has been moving for
-    about ten seconds AND the position has left the last counted point by
-    STEP_M. Jumps the speed cannot explain, and gaps without a good fix, are
-    not counted: it errs short, never long."""
+    kilometres a day. So distance counts only once the receiver's Doppler
+    speed (which does not come from the position) has said "moving" for about
+    ten seconds AND the position really has shifted to match. What was covered
+    during those ten seconds is then added. Jumps the speed cannot explain,
+    and gaps without a good fix, are not counted: it errs short, never long."""
     STEP_M = 25.0
     MOVING_MS = 1.0
+    STOPPED_MS = 0.7
     GAP_S = 30.0
-    CLIMB_M = 15.0
+    TOP_MS = 340.0
 
     def __init__(self, run):
         self.run, self.metres, self.climb, self.jumps = run, 0.0, 0.0, 0
         self.moving = False
-        self._anchor = None                    # (lat, lon, t)
-        self._vmax = 0.0
+        self.altimeter = Altimeter()
         self._last = None
-        self._speeds = collections.deque(maxlen=5)
-        self._alts = collections.deque(maxlen=5)
-        self._low = None
-        self._still_since = None
+        self._restart()
 
     @staticmethod
     def good(fix, used):
@@ -179,58 +306,80 @@ class Odometer:
                     and (fix["err_h_m"] is None or fix["err_h_m"] <= 15))
 
     def _restart(self):
-        self._anchor, self._vmax, self._low = None, 0.0, None
-        self._speeds.clear()
-        self._alts.clear()
+        self._anchor, self._path, self._pending = None, 0.0, 0.0
+        self._recent = collections.deque(maxlen=5)        # (t, position, speed)
         self.moving = False
 
-    def update(self, fix, used, t):
-        if not self.good(fix, used):
-            if self._last is not None and t - self._last > self.GAP_S:
-                self._restart()
-            return
+    def _shift_matches(self, first):
+        """Has the position shifted as far as the speed claims (a bend allowed)?"""
+        r = list(self._recent)[first:]
+        path = sum((b[0] - a[0]) * (a[2] + b[2]) / 2 for a, b in zip(r, r[1:]))
+        return distance_m(r[0][1], r[-1][1]) >= 0.4 * path
+
+    def update(self, fix, used, t, pressure=None):
+        step = Step()
         if self._last is not None and t - self._last > self.GAP_S:
+            self._last = None
             self._restart()
+            self.altimeter.gap()
+        if not self.good(fix, used):
+            return step
+        here, speed, err = (fix["lat"], fix["lon"]), fix["speed_ms"], fix["err_h_m"] or 0.0
+        dt = 0.0 if self._last is None else t - self._last
+        self._path += dt * max(speed, self._recent[-1][2] if self._recent else speed)
         self._last = t
-        here = (fix["lat"], fix["lon"])
-        self._speeds.append(fix["speed_ms"])
-        self._vmax = max(self._vmax, fix["speed_ms"])
-        self.moving = len(self._speeds) == 5 and sum(v >= self.MOVING_MS for v in self._speeds) >= 4
         if self._anchor is None:
-            self._anchor = (*here, t)
-            return
+            self._anchor = here
         d = distance_m(self._anchor, here)
-        if d > 50 + 1.5 * self._vmax * (t - self._anchor[2]):
+        if d > 50 + 1.5 * self._path:
             self.jumps += 1
             self._restart()
-            self._anchor = (*here, t)
-            return
-        if d >= self.STEP_M:
-            if self.moving:
-                self.metres += d
-            self._anchor, self._vmax = (*here, t), fix["speed_ms"]
-        self._climb(fix, t)
+            self._anchor = here
+            self._recent.append((t, here, speed))
+            return step
+        self._recent.append((t, here, speed))
+        was, speeds = self.moving, [r[2] for r in self._recent]
+        if not was:
+            self.moving = len(speeds) == 5 and sum(v >= self.MOVING_MS for v in speeds) >= 4 and self._shift_matches(0)
+        elif all(v < self.STOPPED_MS for v in speeds[-3:]) or (max(speeds) < 3 and not self._shift_matches(0)):
+            self.moving = False
+        if self.moving:
+            step.moving_s = dt
+        else:
+            step.stopped_s = dt
+        # The decision comes a few readings late; put that time where it belongs.
+        if self.moving and not was:
+            late = t - dt - next(r[0] for r in self._recent if r[2] >= self.MOVING_MS)
+            step.moving_s, step.stopped_s = step.moving_s + max(0, late), step.stopped_s - max(0, late)
+        elif was and not self.moving and len(self._recent) >= 3:
+            late = t - dt - self._recent[-3][0]
+            step.stopped_s, step.moving_s = step.stopped_s + late, step.moving_s - late
 
-    def _climb(self, fix, t):
-        if not self.moving:
-            if self._still_since is None:
-                self._still_since = t
-            if t - self._still_since > 60:     # altitude wanders while parked: start afresh
-                self._low = None
-                self._alts.clear()
-            return
-        self._still_since = None
-        if fix["alt_m"] is None or fix["vdop"] is None or fix["vdop"] > 4:
-            return
-        self._alts.append(fix["alt_m"])
-        if len(self._alts) < 5:
-            return
-        alt = statistics.median(self._alts)
-        if self._low is None or alt < self._low:
-            self._low = alt
-        elif alt - self._low >= self.CLIMB_M:
-            self.climb += alt - self._low
-            self._low = alt
+        if d >= max(self.STEP_M, 2 * err):
+            if (self.moving or was) and d < 0.5 * self._path:
+                self.moving = False                       # wandered here, did not travel
+                self._recent.clear()
+            elif self.moving or was:
+                step.dist += d
+            elif speed >= self.MOVING_MS:
+                self._pending += d                        # perhaps setting off: kept until that is sure
+            self._anchor, self._path = here, 0.0
+        elif was and not self.moving and d >= max(5.0, err):
+            step.dist += d                                # the last stretch before stopping
+            self._anchor, self._path = here, 0.0
+        if self.moving:
+            step.dist, self._pending = step.dist + self._pending, 0.0
+        elif speed < self.MOVING_MS:
+            self._pending = 0.0
+
+        # A top speed must hold for three readings and show in the position.
+        if self.moving and was and max(speeds[-3:]) <= self.TOP_MS and self._shift_matches(-3):
+            step.top_ms = min(speeds[-3:])
+        vdop = fix["vdop"]
+        self.altimeter.update(fix["alt_m"] if vdop is not None and vdop <= 4 else None, pressure, t, self.moving, step)
+        self.metres += step.dist
+        self.climb += step.up
+        return step
 
 
 class Tracker:
@@ -240,14 +389,22 @@ class Tracker:
     def __init__(self, run):
         self.msg, self.at, self.sky, self.sky_at = None, None, [], None
         self.last_fix = None
+        self.pressure = None                              # (hPa, monotonic time measured)
         self.odometer = Odometer(run)
 
+    def climate(self, reading, received):
+        """The newest BME280 reading; `received` is when its message came."""
+        ok = isinstance(reading, dict) and reading.get("ok") is True
+        hpa, age = (_num(reading.get("pressure_hpa"), 300, 1100), _num(reading.get("age_s"), 0, 60)) if ok else (None, None)
+        self.pressure = None if hpa is None or received is None else (hpa, received - (age or 0))
+
     def message(self, msg, mono, wall):
+        """Returns the Step this message added."""
         self.msg, self.at = msg, mono
         fix = clean_fix(msg.get("fix")) if msg.get("state") == "fix" else None
         if fix:
             self.last_fix = {**fix, "at": int(wall), "used": _int(msg.get("used"), 0, 99) or 0}
-        self.odometer.update(fix, _int(msg.get("used"), 0, 99) or 0, mono)
+        return self.odometer.update(fix, _int(msg.get("used"), 0, 99) or 0, mono, self.pressure)
 
     def sky_message(self, msg, mono):
         self.sky, self.sky_at = clean_sky(msg.get("sats")), mono
@@ -258,10 +415,25 @@ class Tracker:
     def public(self, mono, link_ok):
         return public_block(self.msg, self.fresh(mono, link_ok))
 
-    def private(self, mono, wall, link_ok):
+    def instruments(self, state):
+        """Speed, course and altitude as a traveller wants them: standing still
+        reads 0 without a course, and the altitude is the steadied one."""
+        fix, o = self.last_fix if state == "fix" else None, self.odometer
+        if not fix:
+            return None
+        speed, moving = fix["speed_ms"], o.moving
+        steady = o.altimeter.alt if fix["alt_m"] is not None else None
+        return {"moving": moving, "speed_ms": 0.0 if speed is not None and speed < Odometer.MOVING_MS and not moving else speed,
+                "course_deg": fix["course_deg"] if moving else None,
+                "alt_m": steady if steady is not None else fix["alt_m"],
+                "alt_by": None if fix["alt_m"] is None else "satellites and pressure" if steady is not None and o.altimeter.fused else "satellites"}
+
+    def private(self, mono, wall, link_ok, trips=None):
         state = self.public(mono, link_ok)["state"]
         o = self.odometer
         return {
+            **({"trips": {**trips, "now": self.instruments(state), "filter": {
+                "moving": o.moving, "jumps": o.jumps, "pressure": o.altimeter.fused, "altitude_ready": o.altimeter.alt is not None}}} if trips is not None else {}),
             "generated_at": int(wall), "state": state,
             "fix": self.last_fix if state == "fix" else None,
             "last_fix": self.last_fix,
@@ -270,14 +442,16 @@ class Tracker:
         }
 
 
-def write_private(directory, data):
-    """0640 for the web server's group if the service belongs to it, else
+def write_private(directory, data, log_json=None):
+    """`log_json`: the finished trips, already text (they rarely change).
+    0640 for the web server's group if the service belongs to it, else
     readable by the service's own account only. Never wider, not even briefly."""
     path = os.path.join(directory, PRIVATE_FILE_NAME)
     tmp = f"{path}.tmp.{os.getpid()}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        json.dump(data, f)
+        text = json.dumps(data)
+        f.write(text if log_json is None else f'{text[:-1]}, "trip_log": {log_json}}}')
         try:
             os.fchown(f.fileno(), -1, grp.getgrnam(PRIVATE_GROUP).gr_gid)
             os.fchmod(f.fileno(), 0o640)

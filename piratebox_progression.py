@@ -578,6 +578,18 @@ ACHIEVEMENTS = {
     "climb_1000":   _mk("Crow's Nest", 100, False,
                         "Climbed 1,000 metres in all while travelling.",
                         lambda s, c: _tally(s, "climb_m") >= 1000),
+    "travel_5000":  _mk("Five Thousand Astern", 400, False,
+                        "Travelled 5,000 kilometres by its own satellite fix.",
+                        lambda s, c: _tally(s, "travel_km") >= 5000),
+    "voyage_50km":  _mk("A Good Day's Run", 80, False,
+                        "Covered 50 kilometres in a single voyage.",
+                        lambda s, c: s["rpg"]["records"].get("distance", {}).get("v", 0) >= 50000),
+    "travel_30d":   _mk("Wayfarer", 120, False,
+                        "Was out and about on 30 different days.",
+                        lambda s, c: _tally(s, "travel_days") >= 30),
+    "climb_8849":   _mk("Higher Than Everest", 250, False,
+                        "Climbed 8,849 metres in all, the height of Mount Everest, a hill at a time.",
+                        lambda s, c: _tally(s, "climb_m") >= 8849),
     # --- Lifetime uptime ---
     "uptime_1d":    _mk("First Full Day", 40, False,
                         "Clocked a full day of running time since it was first switched on.",
@@ -1476,5 +1488,17 @@ if __name__ == "__main__":
             _summary["mesh_counts"] = rpg.mesh_counts(json.loads(_f.read(4 * 1024 * 1024)))
         _summary["mesh_counts_at"] = os.path.getmtime("/run/piratebox-mesh/public.json")
     except Exception:  # noqa: BLE001 - no mesh service, or not running
+        pass
+    # How many different stations were heard since each running trip or voyage
+    # began: a number per trip id, for the Voyage Computer. Nothing about who.
+    try:
+        with open("/run/piratebox-esp32/gnss-private.json", "rb") as _f:
+            _trips = json.loads(_f.read(1024 * 1024)).get("trips") or {}
+        _running = [_trips[k] for k in ("trip", "voyage") if _trips.get(k)]
+        if _running:
+            with open("/run/piratebox-mesh/private.json", "rb") as _f:
+                _nodes = json.loads(_f.read(8 * 1024 * 1024)).get("nodes") or []
+            _summary["trip_nodes"] = rpg.nodes_since(_nodes, _running)
+    except Exception:  # noqa: BLE001 - no receiver or no mesh service
         pass
     print(json.dumps(_summary))

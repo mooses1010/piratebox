@@ -122,7 +122,7 @@
             $('gnss-state').textContent = v.state_text;
             $('gnss-state').className = v.state === 'fix' ? 'status-ok' : v.state === 'acquiring' || v.state === 'stale' ? '' : 'status-bad';
             $('gnss-hint').textContent = v.hint;
-            $('gnss-motion').hidden = $('gnss-motion-h').hidden = !v.motion;
+            if ($('gnss-motion')) $('gnss-motion').hidden = $('gnss-motion-h').hidden = !v.motion;
             drawSystems(v);
         }
         drawSky(v);

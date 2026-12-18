@@ -39,7 +39,7 @@ $put = static function (array $sensorOver = [], array $privOver = [], array $exp
 $put();
 
 // --- filter ----------------------------------------------------------------
-ok('default policy is status only', piratebox_gnss_policy() === ['status' => true, 'motion' => false, 'position' => false]);
+ok('default policy is status only', piratebox_gnss_policy() === ['status' => true, 'motion' => false, 'trip' => false, 'position' => false]);
 foreach (['', '{', '[]', '{"position":1,"motion":"true"}', '{"position":"yes"}'] as $bad) {
     file_put_contents(PIRATEBOX_GNSS_POLICY_FILE, $bad);
     ok("damaged policy '$bad' stays private", piratebox_gnss_policy() === PIRATEBOX_GNSS_DEFAULT_POLICY);
@@ -48,7 +48,7 @@ unlink(PIRATEBOX_GNSS_POLICY_FILE);
 $v = piratebox_gnss_view(piratebox_gnss_policy());
 ok('status view has no position keys at all', !array_intersect(['position', 'last_fix', 'sky', 'private_readable'], array_keys($v)) && $v['motion'] === null);
 ok('status view is useful', $v['state_text'] === '3D satellite fix' && $v['used'] === 7 && $v['systems'][0]['cn0_max'] === 44 && $v['pps'] === 'ok');
-$v = piratebox_gnss_view(['status' => true, 'motion' => true, 'position' => false]);
+$v = piratebox_gnss_view(['status' => true, 'motion' => true, 'trip' => false, 'position' => false]);
 ok('motion without position', $v['motion']['course_name'] === 'east' && $v['motion']['alt_m'] === 1545.0 && !isset($v['sky']));
 $op = piratebox_gnss_view(PIRATEBOX_GNSS_OPERATOR);
 ok('operator sees everything', $op['position']['text'] === '48.11735, -11.51668' && count($op['sky']) === 2 && $op['last_fix'] === null);
@@ -151,7 +151,7 @@ $get('/admin/gnss.php', ['csrf_token' => $tok, 'position' => 1, 'confirm' => 1])
 ok('position needs status', !is_file(PIRATEBOX_GNSS_POLICY_FILE));
 
 $get('/admin/gnss.php', ['csrf_token' => $tok, 'status' => 1, 'motion' => 1]);
-ok('motion alone', piratebox_gnss_policy() === ['status' => true, 'motion' => true, 'position' => false]);
+ok('motion alone', piratebox_gnss_policy() === ['status' => true, 'motion' => true, 'trip' => false, 'position' => false]);
 [$b] = $get('/utility/navigation/?fetch=1');
 ok('motion shown, position not', str_contains($b, '"course_name":"east"') && !array_intersect($leaks($b), ['48.11', '11.51', '"sky"', '"az"']));
 [$b] = $get('/display/?fetch=data');
@@ -169,7 +169,7 @@ $get('/admin/gnss.php', ['csrf_token' => $tok]);
 ok('everything off', str_contains($b, 'private on this PirateBox') && !str_contains($j, 'state') && $leaks($b . $j . $l) === [] && !isset(json_decode($l, true)['gnss']['state']));
 $cached = implode('', array_map(static fn($f) => str_starts_with(basename($f), 'sess_') ? '' : file_get_contents($f), glob("$tmp/t/*") ?: []));
 ok('no cached file holds it', $leaks($cached) === []);
-ok('policy file holds only switches', json_decode(file_get_contents(PIRATEBOX_GNSS_POLICY_FILE), true) === ['status' => false, 'motion' => false, 'position' => false]);
+ok('policy file holds only switches', json_decode(file_get_contents(PIRATEBOX_GNSS_POLICY_FILE), true) === ['status' => false, 'motion' => false, 'trip' => false, 'position' => false]);
 
 // --- admin table ---------------------------------------------------------------
 foreach ([[[], 'AVAILABLE'], [['state' => 'acquiring'], 'AVAILABLE'], [['ok' => false, 'state' => 'disconnected', 'err' => 'disconnected'], 'DEGRADED']] as [$s, $want]) {

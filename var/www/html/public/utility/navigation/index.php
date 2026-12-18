@@ -7,13 +7,20 @@ declare(strict_types=1);
 // where this PirateBox is.
 
 require_once __DIR__ . '/../../../includes/gnss.php';
+require_once __DIR__ . '/../../../includes/trip.php';
 
-$view = piratebox_gnss_view(piratebox_gnss_policy());
+$policy = piratebox_gnss_policy();
+if (($_GET['fetch'] ?? '') === 'trip') {
+    piratebox_trip_send_json(piratebox_trip_view($policy));
+    exit;
+}
+$view = piratebox_gnss_view($policy);
 if (($_GET['fetch'] ?? '') === '1') {
     piratebox_gnss_send_json($view);
     exit;
 }
 header('Cache-Control: no-store');
+$trip = $view['installed'] ? piratebox_trip_view($policy) : null;
 ?>
 <!doctype html>
 <html lang="en"<?php require_once __DIR__ . '/../../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
@@ -42,7 +49,8 @@ header('Cache-Control: no-store');
             <?php if (!isset($view['sky'])): ?>
             <p class="muted"><strong>Where this PirateBox is stays private.</strong> This page shows how well the receiver is working, not its position.</p>
             <?php endif; ?>
-            <?php piratebox_gnss_render($view, '/utility/navigation/?fetch=1'); ?>
+            <?php if ($trip !== null) piratebox_trip_render($trip, '/utility/navigation/?fetch=trip'); ?>
+            <?php piratebox_gnss_render($view, '/utility/navigation/?fetch=1', $trip === null); ?>
         <?php endif; ?>
         <p class="muted">To convert or look up coordinates, use <a href="/utility/fieldtools/">Field Tools</a> and <a href="/utility/maps/">Maps</a>.</p>
     </div>

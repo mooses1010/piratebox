@@ -1174,3 +1174,27 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 .ld-tight .ld-clock-time { font-size: min(calc(10 * var(--ld-vh, 1vh)), 15vw); }
 .ld-tight .ld-alert-area { -webkit-line-clamp: 1; }
 .ld-tight .ld-alert-body { min-height: 0; }
+
+/* Voyage Computer: instruments above, profile and details below (2026-12-18) */
+.ld-trip-head { display: flex; align-items: baseline; gap: 1.2em; }
+.ld-trip-state { font-size: 1.1em; color: var(--text-muted); }
+.ld-trip-inst { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1vw; flex: 0 0 auto; }
+.ld-inst { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.ld-inst-v { font-size: 3em; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ld-inst-v small { font-size: .36em; font-weight: 400; color: var(--text-muted); }
+.ld-inst-lead .ld-inst-v { color: var(--accent); }
+.ld-inst-course { flex-direction: row; align-items: center; justify-content: flex-start; gap: .8em; }
+.ld-inst-col { display: flex; flex-direction: column; min-width: 0; }
+.ld-dialc { width: 5em; height: 5em; flex: 0 0 auto; }
+.ld-dialc-rim { fill: none; stroke: var(--border-subtle); stroke-width: 3; }
+.ld-dialc-tick { stroke: var(--text-muted); stroke-width: 3; }
+.ld-dialc-dir { fill: var(--text-primary); font-size: 26px; text-anchor: middle; }
+.ld-dialc-needle { fill: var(--accent); }
+.ld-trip-main { display: grid; grid-template-columns: 1.5fr 1fr; gap: 1vw; flex: 1; min-height: 0; }
+.ld-trip-one { grid-template-columns: 1fr; }
+.ld-trip-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: calc(1 * var(--ld-vh, 1vh)) 1vw; flex: 1; align-content: space-evenly; }
+.ld-trip-one .ld-trip-stats { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 900px), (orientation: portrait) {
+    .ld-trip-inst { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+    .ld-trip-main { grid-template-columns: 1fr; }
+}
