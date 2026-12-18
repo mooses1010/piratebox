@@ -186,6 +186,21 @@ The website and the OLED understand both states.
 
 There is no control on the web: the web server has no right to the clock.
 
+## Checks left for later
+
+Deferred by the operator on 2026-12-18. Nothing needs to be started for them;
+the normal diagnostics show the results.
+
+| When this happens | Expect | Where to look |
+|---|---|---|
+| Ethernet is out for 15-20 minutes, satellites in view | holdover, then satellite time within about 10 minutes, no jump | `journalctl -u chrony -b` ("Selected source GNSS"), Time & Date |
+| Ethernet comes back | network time again within a few minutes | same |
+| Power-on without network, after 10 minutes or more off | RTC, then satellite time once there is a fix | same, and "Error at this power-on" on `/admin/clock.php` |
+| Case is open anyway | coin cell about 3 V, firmly seated | multimeter |
+
+chronyd's messages last as long as the journal does. The RTC's record of the
+last 12 power-ons and the last synchronizations are kept on the SD card.
+
 ## Tests
 
 `tools/test_clock.py` (measurement, gate, RTC, stores), `test_chrony_policy.py`
