@@ -6,6 +6,13 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Live Display fitting (2026-12-18)
+
+- Full account: `docs/LIVE-DISPLAY-DESIGN.md` §15.
+- **One shared fit step instead of fixes per screen.** It measures on change only, never on a timer.
+- **4K keeps its look**: there, text can shrink to fit but only Navigation may grow.
+- **Official alerts:** titles always whole, long area lists shortened on the banner, and the number of alerts without a banner is now stated.
+
 ## GNSS receiver (2026-12-18)
 
 - Full account: `docs/GNSS-DESIGN.md`.

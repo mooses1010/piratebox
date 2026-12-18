@@ -613,6 +613,7 @@
     function alertCard(x) {
         var sev = (x.severity || 'Unknown').toLowerCase();
         var c = el('article', 'ld-alert ld-sev-' + sev + (x.status === 'unknown' ? ' ld-alert-unknown' : ''));
+        if (x.scope === 'local') c.setAttribute('data-ld-keep', '1');   // never dropped to save space
         add(c, add(el('div', 'ld-alert-top'), el('span', 'ld-alert-sev', x.severity || 'Alert'), x.urgency ? el('span', 'ld-alert-urg', x.urgency) : null,
             // 'state' = from the state-wide feed but not this county's zones -
             // it does NOT mean the whole state is affected; the area line says where.
@@ -664,14 +665,130 @@
         for (var i = 0; i < list.length; i++) {
             var b = list[i], inner = b.firstElementChild;
             var over = inner.scrollHeight - b.clientHeight;
-            if (over <= 8) continue;
-            b.classList.add('ld-overflow');
+            b.classList.toggle('ld-overflow', over > 8);
+            if (over <= 8) { inner.classList.remove('ld-scrolling'); continue; }
             if (reducedMotion()) continue;
             inner.style.setProperty('--ld-scroll', -over + 'px');
+            if (inner.classList.contains('ld-scrolling')) continue;   // resized while scrolling: only the distance changes
             inner.style.animationDuration = Math.max(8, (ms / 1000) * 0.85) + 's';
             inner.classList.add('ld-scrolling');
         }
     }
+
+    // ------------------------------------------------------------- fitting
+    // Every screen is sized to the space it really has, not to the window:
+    // browser chrome, alert banners and theme scenery all take some of it.
+    // Runs when a screen is drawn, when the stage changes size (window,
+    // fullscreen, banners) and when fonts arrive - never on a timer.
+    //  1. the largest text size at which nothing is cut off (sparse screens
+    //     grow, except on 4K-class displays, which keep their size);
+    //  2. still too much at FIT_LOW: drop secondary lines (.ld-tight);
+    //  3. then whole rows from the longest list, counted as "+N more";
+    //  4. only then smaller text, down to FIT_MIN.
+    var FIT_LOW = 0.8, FIT_MIN = 0.6, FIT_STEP = 0.04;
+    var FIT_BOXES = '.ld-panel,.ld-list,.ld-w-grid,.ld-rg-grid,.ld-rg-side,.ld-fc-row,.ld-fc-col,.ld-fc-part,.ld-al-list,.ld-alert,' +
+        '.ld-cap-grid,.ld-sys-grid,.ld-env-grid,.ld-mesh-grid,.ld-nav-grid,.ld-wx-top';
+    var FIT_SOFT = '.ld-nodes,.ld-li-main b,.ld-li-main small,.ld-env-id,.ld-env-id b,.ld-order b,.ld-order small';
+    var fitted = {};   // screen name -> last result, so a data refresh does not change the text size
+    function fit(node, name, refresh) {
+        if (!node || !node.clientHeight) return;
+        var h = node.clientHeight, win = window.innerHeight, small = window.matchMedia('(orientation: portrait), (max-width: 900px)').matches;
+        // Header and footer normally leave 92 % of the window; with less, vertical sizes shrink along.
+        node.style.setProperty('--ld-vh', Math.min(win, h / 0.92) / 100 + 'px');
+        node.style.fontSize = '';
+        node.classList.remove('ld-tight');
+        Array.prototype.forEach.call(node.querySelectorAll('[data-ld-hidden]'), function (x) { x.style.display = ''; x.removeAttribute('data-ld-hidden'); });
+        Array.prototype.forEach.call(node.querySelectorAll('.ld-more'), function (x) { x.parentNode.removeChild(x); });
+        Array.prototype.forEach.call(node.querySelectorAll('[data-ld-note]'), function (x) { x.textContent = x.getAttribute('data-ld-note'); });
+        if (name === 'atlas') return;                    // the map image already scales itself
+        var base = parseFloat(getComputedStyle(node).fontSize) || 16;
+        var max = small ? 1 : name === 'navigation' ? 1.5 : win >= 1800 ? 1 : name === 'environment' ? 1.08 : 1.2;
+        var min = Math.min(1, Math.max(FIT_MIN, 10.5 / base)), low = Math.max(FIT_LOW, min);
+        var boxes = [node].concat(Array.prototype.slice.call(node.querySelectorAll(FIT_BOXES)));
+        var soft = Array.prototype.slice.call(node.querySelectorAll(FIT_SOFT));
+        var size = 1;
+        function set(v) { size = v; node.style.fontSize = (base * v).toFixed(2) + 'px'; }
+        function over(b) {
+            if (b.scrollHeight - b.clientHeight > 2) return true;
+            return b === node && !!b.firstElementChild && b.firstElementChild.offsetTop < -2;   // centred content spills upwards too
+        }
+        function hard() { return boxes.some(over); }
+        function cut() { return soft.filter(function (b) { return b.scrollWidth - b.clientWidth > 2; }).length; }
+        // Largest size in [a, b] that fits; a if none does.
+        function best(a, b, ok) {
+            var lo = 0, hi = Math.round((b - a) / FIT_STEP);
+            while (lo < hi) { var m = Math.ceil((lo + hi) / 2); set(a + m * FIT_STEP); if (ok()) lo = m; else hi = m - 1; }
+            set(a + lo * FIT_STEP);
+        }
+        var fits = function () { return !hard(); };
+        var key = [window.innerWidth, win, h].join('x'), last = fitted[name];
+        if (refresh && last && last.key === key) {
+            node.classList.toggle('ld-tight', last.tight);
+            set(last.size);
+            if (fits()) return;
+            node.classList.remove('ld-tight');
+        }
+        set(1);
+        if (fits()) {
+            // Grow only while no name loses letters and no row drops out.
+            var was = cut();
+            if (max > 1) best(1, max, function () { return fits() && cut() <= was; });
+        } else {
+            best(low, 1, fits);
+            if (!fits()) { node.classList.add('ld-tight'); best(low, 1, fits); }
+            if (!fits()) { for (var i = 0; i < 30 && !fits() && dropRow(node, boxes.filter(over)); i++) { /* one row at a time */ } }
+            if (!fits()) best(min, low, fits);
+        }
+        fitted[name] = { key: key, size: size, tight: node.classList.contains('ld-tight') };
+    }
+    // Hide the last row of the longest list in an overflowing box and count it.
+    // Official alerts for this area are never dropped.
+    function dropRow(node, boxes) {
+        function pick(root) {
+            var lists = [], found = null;
+            Array.prototype.forEach.call(root.querySelectorAll('li,.ld-rg-alert,.ld-alert'), function (r) {
+                if (r.offsetParent === null || r.closest('.ld-nodes,.ld-svc,.ld-ap-checks,.ld-mesh-radios,.ld-rg-local,[data-ld-keep]')) return;
+                var e = lists.filter(function (l) { return l.p === r.parentNode; })[0];
+                if (!e) lists.push(e = { p: r.parentNode, rows: [] });
+                e.rows.push(r);
+            });
+            lists.forEach(function (l) { if (l.rows.length > 1 && (!found || l.rows.length > found.rows.length)) found = l; });
+            return found;
+        }
+        var list = null;
+        for (var i = boxes.length - 1; i >= 0 && !list; i--) list = pick(boxes[i]);
+        if (!list) list = pick(node);
+        if (!list) return false;
+        var row = list.rows[list.rows.length - 1];
+        row.style.display = 'none';
+        row.setAttribute('data-ld-hidden', '1');
+        var holder = list.p.closest('.ld-panel') || node;
+        var n = holder.querySelectorAll('[data-ld-hidden]').length;
+        var note = Array.prototype.filter.call(holder.querySelectorAll('.ld-note'), function (x) { return !x.classList.contains('ld-more') && /^\+ ?\d+ more/.test(x.textContent); })[0];
+        if (note) {
+            if (!note.getAttribute('data-ld-note')) note.setAttribute('data-ld-note', note.textContent);
+            note.textContent = note.getAttribute('data-ld-note').replace(/\d+/, function (d) { return +d + n; });
+        } else {
+            var more = holder.querySelector('.ld-more'), head = holder.querySelector('.ld-panel-title, .ld-news-level');
+            if (!more && head) head.appendChild(more = el('span', 'ld-more'));
+            if (!more) holder.insertBefore(more = el('p', 'ld-note ld-more'), list.p.parentNode === holder ? list.p.nextSibling : null);
+            more.textContent = (more.tagName === 'P' ? '+' : ' · +') + n + ' more';
+        }
+        return true;
+    }
+    var fitTimer = null;
+    function refit() {
+        clearTimeout(fitTimer);
+        fitTimer = setTimeout(function () {
+            var node = $('ld-stage').querySelector('.ld-screen:not(.ld-leave):not(.ld-boot)');
+            if (!node || !current) return;
+            fit(node, current);
+            armScrollers(node, Math.max(4000, curDur - (Date.now() - startedAt)));
+        }, 120);
+    }
+    if (window.ResizeObserver) new ResizeObserver(refit).observe($('ld-stage'));
+    else window.addEventListener('resize', refit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
 
     // World Watch ---------------------------------------------------------
     R.world = function () {
@@ -1556,6 +1673,7 @@
             stage.textContent = '';
             stage.appendChild(node);
         }
+        fit(node, name, opts.refresh);
         requestAnimationFrame(function () {
             node.classList.remove('ld-enter');
             setTimeout(function () { armScrollers(node, opts.refresh ? Math.max(4000, curDur - (Date.now() - startedAt)) : durationFor(name) * (opts.hold ? 2 : 1)); }, 650);
@@ -1635,6 +1753,10 @@
             var label = { hardware: 'PIRATEBOX', mode: 'MODE', alert: 'OFFICIAL ALERT', display: 'DISPLAY' }[p.kind] || '';
             add(rib, add(el('div', 'ld-rib ld-rib-' + p.level + ' ld-rib-' + p.kind), el('span', 'ld-rib-kind', label), el('b', null, p.title), p.detail ? el('span', 'ld-rib-detail', p.detail) : null));
         });
+        if (shown.length > 3) {
+            var rest = shown.slice(3), off = rest.every(function (p) { return p.kind === 'alert'; });
+            add(rib, el('p', 'ld-rib-more', '+' + rest.length + ' more ' + (off ? 'official alert' : 'notice') + (rest.length === 1 ? '' : 's') + ' in effect'));
+        }
         rib.hidden = !shown.length;
         document.body.classList.toggle('ld-has-ribbon', !!shown.length);
         document.body.classList.toggle('ld-emergency', !!(data && data.meta.emergency));

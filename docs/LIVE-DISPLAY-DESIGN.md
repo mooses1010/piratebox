@@ -420,3 +420,20 @@ Display is feature-complete for this phase.
   harmlessly); it auto-hides otherwise and never covers footers for long.
 - Tests: `tools/test_live_display.php` 96 checks. Visual result not seen by
   Claude; the operator's next screenshots are the check.
+
+## 15. Fitting (2026-12-18)
+
+**Problem.** Text size came from the window but stopped growing at 34 px, so only a 4K screen had room to spare; at 1080p and 1440p the same content was about 27 % larger relative to the screen. Heights were percentages of the whole window, so alert banners, browser bars and theme scenery were never subtracted. Some grids (World Watch) could grow past the stage, which hid their lower panels.
+
+**Rule.** `fit()` in `display.js` sizes every screen to the space it has:
+1. `--ld-vh` is 1 % of the height left for the screen. It equals 1vh when nothing takes extra space. Screen styles use `calc(N * var(--ld-vh, 1vh))`, never plain `vh`.
+2. The largest text size at which nothing is cut off. Sparse screens grow up to 1.2x (Navigation 1.5x, Environment 1.08x), but on 4K-class windows (1800 px and taller) only Navigation grows.
+3. Below 0.8x, secondary lines are dropped first (`.ld-tight`), then whole list rows, counted as "+N more", and only then does text shrink further (not under 10.5 px). Alerts for this area are never dropped.
+
+**When it runs:** when a screen is drawn, when the stage changes size (window, fullscreen, banners) and once when fonts load. No timer. A data refresh keeps the text size if it still fits.
+
+**Alert banners:** titles are always whole; the area list is one line (two for a single banner). Still three banners at most, now with "+N more official alerts in effect". Emergency Watch carries the details.
+
+**A new screen** needs no size work if its boxes are listed in `FIT_BOXES` whenever they clip their own content.
+
+**Validation:** real Chromium (temporary, removed afterwards), all 14 screens, live data with 7 severe alerts and made-up long ones, at 1920x1080, 1920x950, 2560x1440, 2560x1300, 3840x2160, 1366x768 and 1080x1920, plus the Wired, Neo-Tokyo and Christmas themes. Nothing cut off at those sizes. Phones are much better than before, but with several alerts or in landscape the densest screens (System, World, Mesh, Captain) still do not fit.
