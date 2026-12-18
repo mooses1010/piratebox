@@ -2343,3 +2343,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Fixed:** the operator page could not read the private position file because PHP's `open_basedir` did not list it. The operator ran `tools/allow_gnss_position_file.sh`; file mode stays 0640. Operator page confirmed by eye: position, offline map, motion, altitude and sky plot.
 - **Rollback:** firmware `0.4.0` and modules: the newest `~/piratebox-esp32-firmware-backups/pre-update-*`; php.ini: the `.pre-gnss.*` copy beside it.
 - **Not validated:** fix loss, unplugging and real movement on hardware, the physical OLED page.
+
+## 2026-12-18 - Live Display fitting
+- **Live:** web `00908e9` (only `display/display.css` and `display/display.js` changed). Account: `docs/LIVE-DISPLAY-DESIGN.md` §15.
+- **Tests:** all 73 test files pass (`test_geo.php` failed once on a shadowed name, fixed and passed). New: `test_display_fit.py`. Layout checked in a temporary Chromium, removed afterwards.
+- **Rollback:** `~/piratebox-backups/ld-fit-pre-pre-20261218-005532/`.
+- **Not validated:** the operator's own monitor and TV; phones in landscape or with several alerts still lose content on the densest screens.
