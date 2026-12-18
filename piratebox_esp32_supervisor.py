@@ -72,6 +72,11 @@ try:
 except Exception:  # noqa: BLE001 - same reason
     trip_module = None
 
+try:
+    import piratebox_clock as clock_module
+except Exception:  # noqa: BLE001 - same reason
+    clock_module = None
+
 DEVICE_BY_ID_GLOB = "/dev/serial/by-id/*"
 KNOWN_BRIDGE_SERIAL = "5CBB028993"  # WCH CH9102 bridge, commissioned 2026-09-07 - see docs/OPERATIONAL-DECISIONS.md
 BAUD = 115200
@@ -444,13 +449,13 @@ def _enrich_ds18b20_with_names(sensors: dict, ds18b20_roles: dict) -> dict:
 
 
 def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None, known_sensors: dict = None,
-                 gnss: dict = None) -> dict:
+                 gnss: dict = None, clock: dict = None) -> dict:
     sensors = _enrich_ds18b20_with_names(_enrich_bme280(state.get("sensors", {})), ds18b20_roles)
     # `gnss` is the position-free block (piratebox_gnss.public_block). Shown
     # once a receiver has ever been seen, or while something unreadable
     # arrives on its port.
     if gnss is not None and ("gnss" in state.get("caps", []) or "gnss" in (known_sensors or {}) or gnss["state"] != "disconnected"):
-        sensors = {**sensors, "gnss": gnss}
+        sensors = {**sensors, "gnss": gnss if clock is None else {**gnss, "clock": clock}}
     return {
         "generated_at": int(now_wall),
         "connected": bool(state["connected"]),
@@ -471,7 +476,7 @@ def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None, known
 
 
 def publish_export(state: dict, last_publish: float, now: float, now_wall: float = None,
-                    ds18b20_roles: dict = None, known_sensors: dict = None, tracker=None, trips=None) -> float:
+                    ds18b20_roles: dict = None, known_sensors: dict = None, tracker=None, trips=None, satellite_time=None) -> float:
     """Coalesced write, same throttle pattern as piratebox_oled_daemon.
     publish_sensors_export(). `now` is monotonic (throttle bookkeeping),
     `now_wall` is wall-clock for the generated_at field (defaults to
@@ -483,7 +488,8 @@ def publish_export(state: dict, last_publish: float, now: float, now_wall: float
 
     link_ok = state["connected"] and not state["stale"]
     export = build_export(state, now_wall, ds18b20_roles, known_sensors,
-                          tracker.public(now, link_ok) if tracker is not None else None)
+                          tracker.public(now, link_ok) if tracker is not None else None,
+                          satellite_time.public(now, link_ok) if satellite_time is not None else None)
     try:
         os.makedirs(EXPORT_DIR, exist_ok=True)
         tmp_path = f"{EXPORT_FILE}.tmp.{os.getpid()}"
@@ -546,6 +552,12 @@ def run() -> None:
     known_sensors = load_known_sensors()
     tracker = gnss_module.Tracker(int(time.time())) if gnss_module is not None else None
 
+    # Timekeeping (docs/TIMEKEEPING.md): measures satellite time against the
+    # system clock and offers it to chronyd. Never sets the clock itself.
+    satellite_time, line_timer = None, None
+    if clock_module is not None:
+        satellite_time = clock_module.SatelliteTime(verified=clock_module.last_verified())
+
     trips, trips_error = None, None
     if tracker is not None and trip_module is not None:
         try:
@@ -570,6 +582,7 @@ def run() -> None:
                         ser = serial.Serial(path, BAUD, timeout=SERIAL_READ_TIMEOUT_S, exclusive=True)
                         current_path = path
                         state = fresh_state()
+                        line_timer = clock_module.LineTimer(BAUD) if clock_module is not None else None
                         log.info("Connected to ESP32 supervisor at %s.", path)
                         # A fresh connection knows nothing yet - ask
                         # right away (below, via get_info_due) rather
@@ -613,7 +626,12 @@ def run() -> None:
                     next_reconnect_attempt = now
                 else:
                     if raw:
+                        arrived, wall = time.monotonic(), time.time()
+                        built = line_timer.built(len(raw), arrived) if line_timer is not None else None
+                        queued = len(state["gnss_inbox"])
                         handle_line(state, raw, now)
+                        if satellite_time is not None and len(state["gnss_inbox"]) > queued and state["gnss_inbox"][-1]["t"] == "gnss":
+                            satellite_time.message(state["gnss_inbox"][-1], built, wall, arrived)
 
         if ser is not None and get_info_due(state, now, info_last_sent, info_sent_count):
             try:
@@ -649,7 +667,7 @@ def run() -> None:
                     trips_error = repr(exc)
                     log.warning("Voyage Computer: %s", trips_error)
         last_export_publish = publish_export(state, last_export_publish, now, ds18b20_roles=ds18b20_roles,
-                                             known_sensors=known_sensors, tracker=tracker, trips=trips)
+                                             known_sensors=known_sensors, tracker=tracker, trips=trips, satellite_time=satellite_time)
 
         if ser is None:
             time.sleep(disconnected_idle_s(time.monotonic(), next_reconnect_attempt))

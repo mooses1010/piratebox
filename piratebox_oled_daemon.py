@@ -1227,7 +1227,8 @@ def build_glance_metrics(status, stale: bool, prev_cpu_jiffies, clients_recently
         # instruction "if time confidence permits." A device that has
         # neither still shows every other glance page; it just never
         # shows a large clock it can't vouch for.
-        time_confident = bool(ts.get("ntp_synchronized")) or bool(ts.get("rtc_detected"))
+        time_confident = (ts["clock"].get("source") not in (None, "unsynchronized") if isinstance(ts.get("clock"), dict)
+                          else bool(ts.get("ntp_synchronized")) or bool(ts.get("rtc_detected")))
 
     # Same "None means don't claim it" discipline as time_confident
     # above - see read_current_ambient_lux()'s own docstring (shared
@@ -1437,6 +1438,21 @@ def render_status(draw, font, font_small, mode: str, status, stale: bool, alive_
         draw.text((16, 40), label, font=font, fill="white")
 
 
+def time_source_text(ts) -> str:
+    """What keeps the clock, in at most 21 characters (docs/TIMEKEEPING.md)."""
+    clock = ts.get("clock")
+    if not isinstance(clock, dict):                    # older status helper
+        return f"{'RTC' if ts.get('rtc_detected') else 'no-RTC'}, {'NTP-synced' if ts.get('ntp_synchronized') else 'not synced'}"
+    source, since = clock.get("source"), clock.get("since_verified_s")
+    rtc = clock.get("rtc") if isinstance(clock.get("rtc"), dict) else {}
+    tail = " RTC bad" if rtc.get("health") in ("wrong", "poor") else ""
+    if source == "holdover" and isinstance(since, (int, float)):
+        m = int(since // 60)
+        return "Holdover " + (f"{m}m" if m < 90 else f"{m // 60}h" if m < 2880 else f"{m // 1440}d") + (tail or ", no source")
+    return {"network": "Net time", "satellite": "GNSS time", "holdover": "Holdover", "rtc": "RTC, unconfirmed"}.get(source, "TIME UNCONFIRMED") + (
+        tail if source in ("network", "satellite", "rtc") and tail else ", synced" if source in ("network", "satellite") else "")
+
+
 def render_time(draw, font, font_small, status, stale: bool, alive_on: bool) -> None:
     header_bar(draw, "TIME", font_small, icon_clock, alive_on)
     now = time.localtime()
@@ -1448,9 +1464,7 @@ def render_time(draw, font, font_small, status, stale: bool, alive_on: bool) -> 
     if ts is None:
         draw.text((0, 51), "Source: unknown", font=font_small, fill="white")
     else:
-        rtc = "RTC" if ts.get("rtc_detected") else "no-RTC"
-        ntp = "NTP-synced" if ts.get("ntp_synchronized") else "not synced"
-        draw.text((0, 51), f"{rtc}, {ntp}", font=font_small, fill="white")
+        draw.text((0, 51), time_source_text(ts), font=font_small, fill="white")
 
 
 def render_network(draw, font, font_small, status, stale: bool, alive_on: bool) -> None:

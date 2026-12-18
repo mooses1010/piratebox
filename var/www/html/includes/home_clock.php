@@ -11,9 +11,10 @@ declare(strict_types=1);
 // clock can never change the time shown.
 
 require_once __DIR__ . '/fieldtools_time.php';
+require_once __DIR__ . '/clock.php';
 
 if (!function_exists('piratebox_get_home_clock_view')) {
-    function piratebox_get_home_clock_view(?int $ts = null, ?array $timeSource = null, ?array $tz = null): array
+    function piratebox_get_home_clock_view(?int $ts = null, ?array $timeSource = null, ?array $tz = null, ?array $export = null): array
     {
         $ts = $ts ?? time();
         $tz = $tz ?? piratebox_get_device_timezone();
@@ -44,7 +45,9 @@ if (!function_exists('piratebox_get_home_clock_view')) {
             'utc_time'   => $utc->format('H:i:s'),
             'utc_date'   => $utc->format('D j M Y'),
             'source'     => $timeSource,
-            'confidence' => piratebox_time_confidence($timeSource),
+            'confidence' => piratebox_time_confidence($timeSource, piratebox_gnss_policy()['status']),
+            // Sources in words; absent while the helper does not report them.
+            'clock'      => is_array($timeSource['clock'] ?? null) ? piratebox_clock_view(false, $timeSource, $export, $ts) : null,
         ];
     }
 }
@@ -81,11 +84,26 @@ if (!function_exists('piratebox_render_home_clock')) {
         if (!$v['is_utc']) {
             $o .= '<dt>UTC</dt><dd><span data-clock="utc_time">' . $h($v['utc_time']) . '</span> <span class="muted" data-clock="utc_date">' . $h($v['utc_date']) . '</span></dd>';
         }
+        $off = $v['clock']['sat_offset_ms'] ?? null;
+        if ($off !== null) {
+            $satDate = gmdate('D j M Y', (int) floor($v['unix'] + $off / 1000));
+            $o .= '<dt>Satellite</dt><dd><span data-clock="sat_time" data-offset-ms="' . round($off) . '">' . $h(gmdate('H:i:s', (int) floor($v['unix'] + $off / 1000))) . '</span> UTC'
+                . ($satDate === $v['utc_date'] ? '' : ' <span class="muted">' . $h($satDate) . '</span>') . '</dd>';
+        }
         $o .= '<dt>Date</dt><dd data-clock="date_long">' . $h($v['date_long']) . '</dd>';
         $o .= '<dt>Timezone</dt><dd>' . $h($v['tz_name']) . ' <span class="muted">(' . $h($v['offset_str']) . ')</span>' . $tzNote . '</dd>';
         $o .= '<dt>Clock</dt><dd class="home-clock-conf">' . $h($v['confidence']['label']) . '</dd>';
-        $o .= '<dt>Hardware RTC</dt><dd>' . $h($yesNo($src['rtc_detected'] ?? null)) . '</dd>';
-        $o .= '<dt>Network sync</dt><dd>' . $h($yesNo($src['ntp_synchronized'] ?? null)) . '</dd>';
+        if (is_array($v['clock'] ?? null)) {
+            foreach (['network' => 'Network', 'satellite' => 'Satellites', 'pulse' => 'Time pulse', 'rtc' => 'RTC'] as $k => $label) {
+                if (!isset($v['clock']['cards'][$k])) continue;
+                [, $value, $sub, $tone] = $v['clock']['cards'][$k];
+                $sub = $k === 'pulse' ? '' : str_replace(['normal without Internet; ', 'not steering the clock; '], '', $sub);       // keep it compact
+                $o .= '<dt>' . $label . '</dt><dd' . ($tone !== '' ? ' class="home-clock-' . $tone . '"' : '') . '>' . $h($value) . ($sub !== '' ? ' <span class="muted">' . $h($sub) . '</span>' : '') . '</dd>';
+            }
+        } else {
+            $o .= '<dt>Hardware RTC</dt><dd>' . $h($yesNo($src['rtc_detected'] ?? null)) . '</dd>';
+            $o .= '<dt>Network sync</dt><dd>' . $h($yesNo($src['ntp_synchronized'] ?? null)) . '</dd>';
+        }
         $o .= '</dl>';
         $o .= '<p class="muted home-clock-note">' . $h($v['confidence']['detail']) . ' Shown as this PirateBox reads it, not your device\'s clock.</p>';
         $o .= '<p class="home-clock-more"><a href="/utility/fieldtools/time/">Time &amp; date tools &rarr;</a></p>';

@@ -6,6 +6,17 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Timekeeping with network, satellites and RTC (2026-12-18)
+
+- Full account: `docs/TIMEKEEPING.md`.
+- **chronyd replaces systemd-timesyncd** and is the only program that sets the clock. Keeping timesyncd and adding a satellite program of our own would have meant two programs steering one clock.
+- **Network time is preferred, satellites take over without it.** Through the serial link satellite time is good to tens of milliseconds; the PPS pulse ends at the ESP32, and no page claims more.
+- **The same network server as before** (Cloudflare), now by two addresses, not Debian's public pool.
+- **The clock may be stepped only just after start-up.** timesyncd could step it at any time.
+- **A clock that was known good is not given up for a receiver that contradicts it** (guard in the supervisor, vote in chronyd).
+- **No clock control on the web.** The web server has no right to it, and none is needed.
+- **"Local" on Time & Date is the PirateBox's zone everywhere**; PHP's own default (UTC) is no longer used there.
+
 ## Live Display refinements (2026-12-18)
 
 - Full account: `docs/LIVE-DISPLAY-DESIGN.md` §17.

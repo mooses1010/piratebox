@@ -63,7 +63,7 @@ Visitors see what `/admin/gnss.php` allows (`data/gnss-policy.json`, switches on
 - The operator page shows the position over HTTPS admin or the management network, not over plain HTTP on visitor Wi-Fi.
 - A changed switch also deletes Live Display's cached answer.
 - No track is recorded and nothing goes to Meshtastic, FieldSync or any service. The last position is lost at power-off.
-- Satellite time is displayed only. It never sets the clock (`RTC-TIME-READINESS-DESIGN.md`).
+- Satellite time is compared with the system clock and offered to chronyd, which decides (`TIMEKEEPING.md`, 2026-12-18). The firmware and the supervisor never set a clock.
 
 ## 4. Pages
 

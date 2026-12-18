@@ -338,9 +338,9 @@ if (!function_exists('piratebox_get_capability_state')) {
             'core_dependency' => false,
             'label' => 'Time confidence',
             'state' => !$timeSource['available'] ? 'UNKNOWN'
-                : ($timeSource['rtc_detected'] ? 'AVAILABLE' : 'DEGRADED'),
+                : ((is_array($timeSource['clock']) ? $timeSource['clock']['source'] !== 'unsynchronized' : $timeSource['rtc_detected']) ? 'AVAILABLE' : 'DEGRADED'),
             'stale' => $timeSource['stale'],
-            'detail' => $timeSource,
+            'detail' => ['kept_by' => $timeSource['clock']['source'] ?? null] + array_diff_key($timeSource, ['clock' => 1]),
         ];
 
         $capabilities['rtc'] = [
@@ -351,7 +351,8 @@ if (!function_exists('piratebox_get_capability_state')) {
             // answers "is the hardware there," not "how much should I
             // trust the clock right now" - see docs/ARCHITECTURE.md §11
             // (observed fact vs. derived confidence are different facts).
-            'state' => piratebox_classify_rtc($timeSource['available'], $timeSource['rtc_detected']),
+            'state' => in_array($timeSource['clock']['rtc']['health'] ?? null, ['wrong', 'poor'], true) ? 'DEGRADED'
+                : piratebox_classify_rtc($timeSource['available'], $timeSource['rtc_detected']),
             'stale' => $timeSource['stale'],
         ];
 

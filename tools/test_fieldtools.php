@@ -177,7 +177,7 @@ ft_assert_eq('Out-of-range longitude rejected', piratebox_coordinate_is_valid(0.
 // timezone.
 $prevTz = date_default_timezone_get();
 date_default_timezone_set('UTC');
-$snap = piratebox_fieldtools_now_snapshot(1704067200);
+$snap = piratebox_fieldtools_now_snapshot(1704067200, 'UTC');
 ft_assert_eq('Known instant: weekday', $snap['weekday'], 'Monday');
 ft_assert_eq('Known instant: day of year', $snap['day_of_year'], 1);
 ft_assert_eq('Known instant: ISO-8601 UTC', $snap['iso8601_utc'], '2024-01-01T00:00:00Z');
@@ -185,7 +185,7 @@ ft_assert_eq('Known instant: unix passthrough', $snap['unix'], 1704067200);
 ft_assert_eq('2024 is a leap year (366 days)', $snap['days_in_year'], 366);
 
 // Last day of a non-leap year
-$snap = piratebox_fieldtools_now_snapshot(1703980800); // 2023-12-31 00:00:00 UTC
+$snap = piratebox_fieldtools_now_snapshot(1703980800, 'UTC'); // 2023-12-31 00:00:00 UTC
 ft_assert_eq('Last day of 2023: day of year', $snap['day_of_year'], 365);
 ft_assert_eq('2023 is not a leap year (365 days)', $snap['days_in_year'], 365);
 date_default_timezone_set($prevTz);

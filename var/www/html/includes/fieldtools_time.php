@@ -5,43 +5,40 @@ declare(strict_types=1);
 // Field Tools (Post-Stage-32) - time/date helpers.
 //
 // Two jobs: (1) a plain snapshot of "what time does this device think it
-// is, in every format someone in the field might need," and (2) an
-// honest report of WHY it thinks that - this Pi has no hardware RTC as
-// of this writing (see docs/RTC-TIME-READINESS-DESIGN.md, Stage 28), so
-// (2) matters as much as (1). Nothing here claims accuracy the device
-// doesn't actually have.
-//
-// piratebox_get_time_source_status() is written to need zero code
-// changes when a DS3231 (or any /sys/class/rtc-visible RTC) is later
-// installed - it already reports whatever it finds there. See that
-// function's own comment.
+// is, in every format someone in the field might need," always in the
+// PirateBox's configured zone, and (2) an honest report of WHY it thinks
+// that (docs/TIMEKEEPING.md; includes/clock.php puts it into words).
+// Nothing here claims accuracy the device doesn't actually have.
 
 require_once __DIR__ . '/helpers.php'; // piratebox_fmt_duration()
 
 if (!function_exists('piratebox_fieldtools_now_snapshot')) {
     /**
-     * A full snapshot of the current time in every format Field Tools'
-     * Time page shows. Takes an optional timestamp (for testing / for
-     * rendering a non-"now" moment) - defaults to the real current time.
+     * A full snapshot of one moment in every format Field Tools' Time page
+     * shows. "Local" is the PirateBox's configured zone
+     * (piratebox_get_device_timezone()), never PHP's own default: that is UTC
+     * here and gave an ISO timestamp with the wrong offset until 2026-12-18.
      */
-    function piratebox_fieldtools_now_snapshot(?int $ts = null): array
+    function piratebox_fieldtools_now_snapshot(?int $ts = null, ?string $tz = null): array
     {
         $ts = $ts ?? time();
-        $tz = date_default_timezone_get();
-
+        $tz = $tz ?? piratebox_get_device_timezone()['name'];
+        $local = (new DateTimeImmutable('@' . $ts))->setTimezone(new DateTimeZone($tz));
         return [
             'unix'          => $ts,
             'tz_name'       => $tz,
-            'local_24h'     => date('Y-m-d H:i:s', $ts),
-            'local_12h'     => date('Y-m-d g:i:s A', $ts),
+            'tz_abbr'       => $local->format('T'),
+            'offset_str'    => 'UTC' . $local->format('P'),
+            'local_24h'     => $local->format('Y-m-d H:i:s'),
+            'local_12h'     => $local->format('Y-m-d g:i:s A'),
             'utc_24h'       => gmdate('Y-m-d H:i:s', $ts) . ' UTC',
-            'iso8601_local' => date(DATE_ATOM, $ts),
+            'iso8601_local' => $local->format(DATE_ATOM),
             'iso8601_utc'   => gmdate('Y-m-d\TH:i:s\Z', $ts),
-            'weekday'       => date('l', $ts),
-            'date_long'     => date('F j, Y', $ts),
-            'day_of_year'   => (int) date('z', $ts) + 1, // date('z') is 0-indexed
-            'days_in_year'  => ((int) date('L', $ts) === 1) ? 366 : 365,
-            'week_of_year'  => (int) date('W', $ts),
+            'weekday'       => $local->format('l'),
+            'date_long'     => $local->format('F j, Y'),
+            'day_of_year'   => (int) $local->format('z') + 1, // 'z' is 0-indexed
+            'days_in_year'  => $local->format('L') === '1' ? 366 : 365,
+            'week_of_year'  => (int) $local->format('W'),
         ];
     }
 }
@@ -90,9 +87,8 @@ if (!function_exists('piratebox_get_time_source_status')) {
      *   exists - exactly what a DS3231 (or any I2C RTC wired per
      *   docs/HARDWARE-INTEGRATION-DESIGN.md) makes appear, no driver-
      *   specific code needed anywhere in this chain.
-     * - ntp_synchronized: systemd-timesyncd's own live verdict. Normally
-     *   false on this device by design (isolated AP, no confirmed
-     *   uplink), not a fault.
+     * - ntp_synchronized: synchronized with a network time server now.
+     *   False without an uplink, which is not a fault.
      * - fake_hwclock_installed: whether Stage 28's other candidate
      *   mitigation has since been installed.
      *
@@ -104,10 +100,9 @@ if (!function_exists('piratebox_get_time_source_status')) {
      *   are then null, never a fabricated guess. `stale` mirrors
      *   piratebox_get_helper_status()'s own >300s staleness window.
      *
-     * Deliberately does NOT report a "last successful NTP sync" instant -
-     * no code anywhere on this device currently persists that moment (see
-     * docs/OPERATIONAL-DECISIONS.md for why that's future work, not
-     * fabricated here).
+     * `clock` (2026-12-18) is piratebox_clock.py's fuller report - what
+     * keeps the clock, its sources, the RTC's health and the last recorded
+     * synchronizations - or null while the helper does not provide it.
      */
     function piratebox_get_time_source_status(): array
     {
@@ -121,7 +116,33 @@ if (!function_exists('piratebox_get_time_source_status')) {
             'rtc_detected'           => $available ? (bool) ($timeSource['rtc_detected'] ?? false) : null,
             'ntp_synchronized'       => $available ? (bool) ($timeSource['ntp_synchronized'] ?? false) : null,
             'fake_hwclock_installed' => $available ? (bool) ($timeSource['fake_hwclock_installed'] ?? false) : null,
+            'clock'                  => $available ? piratebox_clean_clock_block($timeSource['clock'] ?? null) : null,
         ];
+    }
+
+    /** The helper's block with every field present and of the expected type, or null. */
+    function piratebox_clean_clock_block($c): ?array
+    {
+        if (!is_array($c) || !in_array($c['source'] ?? null, ['network', 'satellite', 'holdover', 'rtc', 'unsynchronized'], true)) {
+            return null;
+        }
+        $num = static fn($v) => is_int($v) || is_float($v) ? $v : null;
+        $int = static fn($v) => is_int($v) ? $v : null;
+        $sources = [];
+        foreach (is_array($c['sources'] ?? null) ? array_slice($c['sources'], 0, 8) : [] as $s) {
+            if (!is_array($s) || !in_array($s['kind'] ?? null, ['network', 'satellite'], true)) continue;
+            $sources[] = ['kind' => $s['kind'], 'name' => substr((string) ($s['name'] ?? ''), 0, 60), 'use' => (string) ($s['use'] ?? 'unusable'), 'reachable' => ($s['reachable'] ?? false) === true,
+                          'last_s' => $int($s['last_s'] ?? null), 'offset_ms' => $num($s['offset_ms'] ?? null), 'error_ms' => $num($s['error_ms'] ?? null)];
+        }
+        $r = is_array($c['rtc'] ?? null) ? $c['rtc'] : [];
+        $out = ['source' => $c['source'], 'sources' => $sources, 'service' => is_string($c['service'] ?? null) ? $c['service'] : null,
+                'conflict' => ($c['conflict'] ?? false) === true, 'leap' => is_string($c['leap'] ?? null) ? $c['leap'] : null,
+                'last_sync' => ['network' => $int($c['last_sync']['network'] ?? null), 'satellite' => $int($c['last_sync']['satellite'] ?? null)],
+                'rtc' => ['present' => ($r['present'] ?? false) === true, 'health' => is_string($r['health'] ?? null) ? $r['health'] : 'unknown',
+                          'flag_this_boot' => is_bool($r['flag_this_boot'] ?? null) ? $r['flag_this_boot'] : null]];
+        foreach (['since_verified_s', 'offset_ms', 'error_ms', 'freq_ppm'] as $k) $out[$k] = $num($c[$k] ?? null);
+        foreach (['time', 'minus_system_ms', 'measured_s_ago', 'flagged_boots', 'boots', 'boot_error_s', 'worst_boot_error_s', 'boot_errors'] as $k) $out['rtc'][$k] = $num($r[$k] ?? null);
+        return $out;
     }
 }
 
@@ -190,24 +211,42 @@ if (!function_exists('piratebox_time_confidence')) {
      * piratebox_get_time_source_status(). Never claims more than the
      * status actually shows.
      *
-     * @return array{level:string, label:string, detail:string}
-     *   level: 'synced' | 'rtc' | 'unverified' | 'unknown'
+     * @param bool $satellites may satellites be named? (GNSS "status" switch)
+     * @return array{level:string, label:string, short:string, detail:string}
+     *   level: 'synced' | 'holdover' | 'rtc' | 'unverified' | 'unknown'
      */
-    function piratebox_time_confidence(array $timeSource): array
+    function piratebox_time_confidence(array $timeSource, bool $satellites = true): array
     {
+        $c = $timeSource['clock'] ?? null;
+        $source = !empty($timeSource['available']) && is_array($c) ? $c['source'] : null;
+        if ($source === 'satellite') {
+            return ['level' => 'synced', 'label' => $satellites ? 'Synchronized with satellite time' : 'Synchronized without the Internet', 'short' => 'synchronized without the Internet',
+                'detail' => 'The clock is being kept right ' . ($satellites ? 'by the satellite receiver' : 'by PirateBox\'s own reference') . '. No Internet is needed. Good to a few tens of milliseconds.'];
+        }
+        if ($source === 'holdover') {
+            $error = $c['error_ms'];
+            $since = $c['since_verified_s'] === null ? '' : ', last confirmed ' . piratebox_fmt_duration((float) $c['since_verified_s']) . ' ago';
+            return ['level' => $error !== null && $error > 2000 ? 'unverified' : 'holdover', 'label' => 'Running on its own (holdover)' . $since, 'short' => 'no source right now' . $since,
+                'detail' => 'No time source can be reached at the moment. The clock was synchronized since PirateBox was switched on and keeps running with its learned correction'
+                    . ($error === null ? '.' : '; it should still be right to about ' . ($error < 1000 ? max(1, round($error)) . ' ms.' : round($error / 1000, 1) . ' s.'))];
+        }
+        if ($source === 'unsynchronized') {
+            return ['level' => 'unverified', 'label' => 'Unverified - may be wrong', 'short' => 'the time may be wrong',
+                'detail' => 'No network time, no satellite time, and the hardware clock had no usable time at power-on.'];
+        }
         if (empty($timeSource['available'])) {
-            return ['level' => 'unknown', 'label' => 'Time source not reporting',
+            return ['level' => 'unknown', 'label' => 'Time source not reporting', 'short' => 'no report',
                 'detail' => 'The status snapshot that reports the clock source is not available right now, so this time cannot be vouched for.'];
         }
         if (!empty($timeSource['ntp_synchronized'])) {
-            return ['level' => 'synced', 'label' => 'Synchronized with network time',
+            return ['level' => 'synced', 'label' => 'Synchronized with network time', 'short' => 'synchronized over the Internet',
                 'detail' => 'The clock is currently synchronized with an Internet time server.'];
         }
         if (!empty($timeSource['rtc_detected'])) {
-            return ['level' => 'rtc', 'label' => 'Kept by the hardware clock (RTC)',
+            return ['level' => 'rtc', 'label' => 'Kept by the hardware clock (RTC)', 'short' => 'set at power-on, not confirmed since',
                 'detail' => 'No network time right now; the battery-backed hardware clock keeps time across power-offs. Usually within seconds, but not independently verified.'];
         }
-        return ['level' => 'unverified', 'label' => 'Unverified - may be wrong',
+        return ['level' => 'unverified', 'label' => 'Unverified - may be wrong', 'short' => 'the time may be wrong',
             'detail' => 'No network time and no hardware clock detected: after a power cut this time may be badly wrong.'];
     }
 }

@@ -105,7 +105,7 @@ if (!function_exists('piratebox_get_helper_status')) {
     {
         $status = null;
         $stale = true;
-        $raw = @file_get_contents('/run/piratebox/status.json');
+        $raw = @file_get_contents(defined('PIRATEBOX_STATUS_FILE') ? PIRATEBOX_STATUS_FILE : '/run/piratebox/status.json') /* tests only */;
         if ($raw !== false) {
             $decoded = json_decode($raw, true);
             if (is_array($decoded)) {

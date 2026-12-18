@@ -55,3 +55,5 @@ RuntimeDirectoryPreserve=yes
 # why the feature looked like it was working in every check that only
 # looked at the current hour.
 ReadWritePaths=/var/www/html/data
+# RTC history and last recorded synchronizations (piratebox_clock.py).
+StateDirectory=piratebox-clock

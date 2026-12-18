@@ -132,10 +132,19 @@ def world(status, stale, fieldsync, mesh, hardware, healthy, boot, boot_uptime, 
         "mesh": mesh if isinstance(mesh, dict) else None,
         "healthy": bool(healthy),
         "probes": (want > 0 and ok == want) if isinstance(ok, int) and isinstance(want, int) else None,
-        "time_ok": bool(ts.get("ntp_synchronized")) or bool(ts.get("rtc_detected")),
+        "time_ok": time_known(ts),
         "odo": None if None in odo else odo, "gnss_fix": (gnss or {}).get("state") == "fix",
         "boot": boot, "boot_uptime": boot_uptime,
     }
+
+
+def time_known(ts) -> bool:
+    """Is the wall clock good enough for dates? (status.json "time_source",
+    docs/TIMEKEEPING.md.) An RTC that had no usable time does not count."""
+    clock = ts.get("clock")
+    if isinstance(clock, dict) and clock.get("source"):
+        return clock["source"] != "unsynchronized"
+    return bool(ts.get("ntp_synchronized")) or bool(ts.get("rtc_detected"))
 
 
 def mesh_counts(public) -> dict:

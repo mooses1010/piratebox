@@ -130,6 +130,8 @@ sudo systemctl restart systemd-timesyncd
 timedatectl
 ```
 
+**Later:** with a GNSS receiver and an RTC, `sudo bash tools/update_timekeeping.sh` replaces this time service with one that also works without the Internet (`docs/TIMEKEEPING.md`).
+
 Update your system and install the required packages:
 ```bash
 sudo apt update
