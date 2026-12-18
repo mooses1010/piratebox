@@ -65,6 +65,10 @@
 // "0 probes" without the capability itself being absent. See
 // docs/ESP32-SUPERVISOR-DESIGN.md for the full reasoning.
 #define CAP_DS18B20 "ds18b20"
+// GNSS data travels in its own message types ("gnss", "gnss_sky", see
+// gnss.h), never in "sensors": an older daemon ignores unknown types, and a
+// position must not slip into anything that republishes "sensors".
+#define CAP_GNSS "gnss"
 
 // Bounds how large a single incoming line may grow before it is
 // discarded - protects a memory-constrained MCU from an unbounded
@@ -92,7 +96,8 @@
 // fresh hello whenever that set grows. `i2c` (0.3.0, additive) lists which
 // of the known sensor addresses acknowledge right now - diagnostics only.
 String pb_build_hello(const String &mac, const String &resetReason, unsigned long uptimeMs,
-                       bool bh1750EverFound, bool bme280EverFound, bool ds18b20EverFound);
+                       bool bh1750EverFound, bool bme280EverFound, bool ds18b20EverFound,
+                       bool gnssEverFound);
 String pb_build_heartbeat(unsigned long seq, unsigned long uptimeMs);
 String pb_build_sensors(unsigned long seq, float internalTempC, bool tempOk,
                          const Bh1750Reading &bh1750, const Bme280Reading &bme280, unsigned long nowMs,

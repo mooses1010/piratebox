@@ -69,6 +69,8 @@
   "utility.card.electronics.desc": "Voltaje/corriente/potencia, CA vs. CC, semiconductores, protección de circuitos e interruptores/relés",
   "utility.card.materials.title": "Materiales y Seguridad Química",
   "utility.card.materials.desc": "Pictogramas SGA, Hojas de Datos de Seguridad, reconocimiento de peligros y conceptos básicos de manejo seguro",
+  "utility.card.navigation.title": "Navegación",
+  "utility.card.navigation.desc": "Receptor de satélites: posición fijada, intensidad de señal y hora por satélite",
   "utility.card.about.title": "Acerca de Este PirateBox",
   "utility.card.about.desc": "Qué es este dispositivo, qué tiene instalado, y su estado actual",
   "utility.card.library.title": "Biblioteca de Documentos",

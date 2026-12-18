@@ -80,7 +80,7 @@ it is.**
 | `fake-hwclock` (software time fallback) | Operational | CANDIDATE | n/a (software) |
 | Field Tools (time/date, unit conversion, coordinates) | Operational | INSTALLED, CURRENT SCOPE | Integrated (software) |
 | I2C multiplexer (PCA9548A/TCA9548A) | Operational/infrastructure | CANDIDATE | Integrated (if adopted) |
-| GNSS receiver | Optional/Field | CANDIDATE | Attachable or Integrated (undecided) |
+| GNSS receiver (REYAX RYS352A) | Optional/Field | **INSTALLED (2026-12-17)** - ESP32 supervisor UART1; Navigation page, admin page with privacy switches, Live Display, OLED, voyage distance. Position private by default. `docs/GNSS-DESIGN.md` | Attachable (behind the ESP32-S3 supervisor) |
 | Environmental sensing (temp/humidity beyond CPU) | Optional/Field | **DS18B20 (multi-probe temperature): FIVE PROBES WIRED AND VALIDATED LIVE (2026-09-07)** - inventory corrected from an initial four to the actual five once the operator built a temporary harness; all five discovered on one 1-Wire bus (GPIO4), all genuine family-0x28 devices, all independently reporting real, changing temperatures - see `docs/OPERATIONAL-DECISIONS.md` for the validation evidence. Full multi-device 1-Wire bus support on the ESP32-S3 supervisor (real ROM-address identity, never physical position), a naming/commissioning workflow (`tools/ds18b20_commission.py`), Environment UI (named probes only - ROM IDs stay in commissioning tooling), and an OLED glance page - see `docs/ESP32-SUPERVISOR-DESIGN.md` §17. None of the five are named/assigned a role yet - that's a deliberate, separate, not-yet-done step. Now a genuine part of the admin capability table and OLED fault surfacing, not just the Environment page (2026-09-08, see `docs/ESP32-SUPERVISOR-DESIGN.md` §21). BME280 (temp/humidity/pressure) remains CANDIDATE, not started. | Attachable (behind the ESP32-S3 supervisor - see that row below) |
 | Enclosure climate (BME280: temperature, humidity, pressure, derived dew point) | Optional/Field | **INSTALLED (2026-12-17)** - ESP32 supervisor I2C bus, 0x76; Environment page with history and three-hour pressure trend, Live Display, admin table, OLED page. Air inside the case, never outdoor weather. `docs/ESP32-SUPERVISOR-DESIGN.md` §26 | Attachable (behind the ESP32-S3 supervisor) |
 | Air quality (CO2/particulate/VOC) | Optional/Field | CANDIDATE | Integrated or Companion |
@@ -722,16 +722,14 @@ it is.**
 
 - **Purpose:** position and/or accurate UTC.
 - **Layer:** Optional/Field.
-- **State:** CANDIDATE - no GNSS hardware exists on this device today;
-  not mentioned in any prior doc before this session.
+- **State:** INSTALLED (2026-12-17), `docs/GNSS-DESIGN.md`.
 - **Core dependency:** No.
 - **Privacy sensitivity:** **high** - see `docs/ARCHITECTURE.md` §7 in
   full. Position and time are architecturally separable outputs;
   position defaults private, no history, no cloud, no automatic
   embedding anywhere public.
-- **UI exposure:** none today (no hardware). Future exposure states
-  (Private/Approximate/Public) are conceptual only - `docs/
-  ARCHITECTURE.md` §7.
+- **UI exposure:** separate operator switches for receiver status (on),
+  motion (off) and exact position (off).
 - **Retention:** position availability and position *history* are
   separate questions - route capture would be Sensitive Capture class,
   opt-in only, never a side effect of using GNSS for time or a Home/

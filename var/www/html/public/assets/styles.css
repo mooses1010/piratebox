@@ -5730,3 +5730,25 @@ span.li-dot { background: var(--c, var(--accent)); }
 .mesh-radio-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
 .mesh-linkbtn { background: none; border: 0; padding: 0; color: var(--link, inherit); text-decoration: underline; cursor: pointer; font: inherit; font-size: .85rem; }
 .mesh-view-note { margin: 0 0 .6rem; }
+
+/* GNSS: /utility/navigation/ and /admin/gnss.php (2026-12-17) */
+.gnss-state { font-size: 1.05rem; }
+.gnss-state strong { font-size: 1.3rem; display: block; }
+.gnss-map { height: min(50vh, 26rem); min-height: 16rem; margin-top: 1rem; }
+.gnss-map[hidden] { display: none; }
+.gnss-map.is-old .mesh-map-home { fill: none; stroke: var(--color-warning); stroke-width: 3; }
+.gnss-sats { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+.gnss-sky { flex: 1 1 16rem; max-width: 24rem; min-width: 0; }
+.gnss-sky svg { width: 100%; height: auto; display: block; }
+.gnss-ring { fill: none; stroke: var(--border-subtle); stroke-width: 1; }
+.gnss-dir, .gnss-satid { fill: var(--text-primary); text-anchor: middle; font-size: 10px; }
+.gnss-satid { font-size: 6.5px; }
+.gnss-satid.is-used { fill: var(--text-on-accent); }
+.gnss-sat { stroke: var(--accent); stroke-width: 1.2; fill: var(--bg-panel); }
+.gnss-sat.is-used { fill: var(--accent); }
+.gnss-sat.is-silent { stroke: var(--text-muted); stroke-dasharray: 2 1.5; }
+.gnss-table-wrap { flex: 2 1 20rem; min-width: 0; overflow-x: auto; }
+.gnss-table { width: 100%; border-collapse: collapse; }
+.gnss-table th, .gnss-table td { padding: .4rem .6rem; text-align: right; border-bottom: 1px solid var(--border-subtle); color: var(--text-primary); }
+.gnss-table th:first-child { text-align: left; }
+.gnss-policy { max-width: none; display: grid; gap: .7rem; text-align: left; }

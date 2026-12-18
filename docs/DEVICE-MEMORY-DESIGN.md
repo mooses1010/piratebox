@@ -284,8 +284,8 @@ concept and its constraint (optional, never required) only.
 
 ## 8. GNSS history must remain separate from GNSS availability
 
-Reinforces `docs/ARCHITECTURE.md` §7 (no GNSS hardware exists on this
-device today - this is forward design only). PirateBox may have
+Reinforces `docs/ARCHITECTURE.md` §7 (a receiver is
+installed since 2026-12-17, `docs/GNSS-DESIGN.md`; no history is built). PirateBox may have
 `Current GNSS position: AVAILABLE` while separately having `GNSS
 history: DISABLED` - or, by deliberate operator choice, `GNSS history:
 ENABLED FOR CURRENT FIELD SESSION` / `Exposure: OWNER ONLY`. Three

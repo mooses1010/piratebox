@@ -55,6 +55,8 @@ def default() -> dict:
         "offline_s": 0.0,        # current stretch without internet
         "mesh_hour": [0, 0],     # [hour, packets already counted in it]
         "mesh_seen": 0.0,
+        "odo": [0, 0, 0],        # GNSS odometer last seen: [run, metres, climb]
+        "gnss_seen": 0.0,        # last time there was a fix
         "years": 0,              # anniversaries already marked
         "boot": None,
         "clean": None,           # did the last run end in good order?
@@ -87,7 +89,8 @@ def valid(r) -> bool:
         return False
     mh = r.get("mesh_hour", [0, 0])
     return isinstance(mh, list) and len(mh) == 2 and all(num(x) for x in mh) and all(
-        num(r.get(k, 0)) for k in ("voyage_count", "offline_s", "mesh_seen", "years"))
+        num(r.get(k, 0)) for k in ("voyage_count", "offline_s", "mesh_seen", "gnss_seen", "years")) and (
+        isinstance(r.get("odo", []), list) and len(r.get("odo", [0, 0, 0])) == 3 and all(num(x) for x in r.get("odo", [])))
 
 
 def duration(seconds) -> str:
@@ -98,7 +101,7 @@ def duration(seconds) -> str:
 
 # --- What the daemon already knows, in the shape step() uses ----------------
 
-def world(status, stale, fieldsync, mesh, hardware, healthy, boot, boot_uptime) -> dict:
+def world(status, stale, fieldsync, mesh, hardware, healthy, boot, boot_uptime, gnss=None) -> dict:
     """Pure. Any source may be missing (None/{}/stale); its values are None."""
     st = status if isinstance(status, dict) and not stale else {}
     ups = st.get("ups") if isinstance(st.get("ups"), dict) else {}
@@ -110,6 +113,10 @@ def world(status, stale, fieldsync, mesh, hardware, healthy, boot, boot_uptime) 
     runs = part(fieldsync or {}, "stats").get("supply_runs")
     ok, want = hardware.get("ds18b20_probes_ok"), hardware.get("ds18b20_probes_commissioned")
     number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None  # noqa: E731
+    # Two running totals and "is there a fix" - the coordinates in the same
+    # file stop here and never reach Progression's state.
+    odo = part(gnss or {}, "odometer")
+    odo = [number(odo.get(k)) for k in ("run", "metres", "climb_m")]
     return {
         "source": source if source in ("battery", "external") else None,
         "shore": carrier if isinstance(carrier, bool) else None,
@@ -124,6 +131,7 @@ def world(status, stale, fieldsync, mesh, hardware, healthy, boot, boot_uptime) 
         "healthy": bool(healthy),
         "probes": (want > 0 and ok == want) if isinstance(ok, int) and isinstance(want, int) else None,
         "time_ok": bool(ts.get("ntp_synchronized")) or bool(ts.get("rtc_detected")),
+        "odo": None if None in odo else odo, "gnss_fix": (gnss or {}).get("state") == "fix",
         "boot": boot, "boot_uptime": boot_uptime,
     }
 
@@ -185,10 +193,14 @@ def _finish_voyage(state, r, v, how) -> list:
         "packets": max(0, r["tally"].get("packets", 0) - v["packets0"]), "stations": v["stations"],
         "resupplied": v.get("resupplied", 0), "low": v["low"], "stops": v["stops"],
         "marks": v.get("marks", [])[:4],
+        # None = no satellite fix on this voyage, not "went nowhere"
+        "m": round(v["dist"]) if v.get("nav") else None, "climb": round(v.get("climb", 0)) if v.get("nav") else None,
     }
     r["voyages"] = (r["voyages"] + [rec])[-VOYAGES_KEPT:]
     first = r["records"].get("voyage") is None
     best = _record(r, "voyage", rec["sea"], rec["end"])
+    if rec["m"]:
+        _record(r, "distance", rec["m"], rec["end"])
     hours = v["sea"] / 3600.0
     # One voyage a day counts toward orders, achievements and XP, however many
     # times the charger is pulled. Every one is still written in the log.
@@ -251,6 +263,10 @@ def _voyage_step(state, r, w, now, dt) -> list:
     if w["watts"] is not None:
         v["wh"] += abs(w["watts"]) * dt / 3600.0
     v["crew"] = max(v["crew"], int(w["clients"] or 0))
+    if w.get("gnss_fix"):
+        v["nav"] = True
+    dist, climb = w.get("moved", (0, 0))
+    v["dist"], v["climb"] = v.get("dist", 0) + dist, v.get("climb", 0) + climb
     v["low"] = v["low"] or w["low"]
     if w["mesh"]:
         v["stations"] = max(v["stations"], w["mesh"].get("heard_1h", 0))
@@ -310,6 +326,7 @@ ORDERS = {
         "sails":    ("Count the Sails", "Hear 25 different stations within a day.", "~heard_24h", 25, "", "mesh"),
         "gangway":  ("Gangway Down", "Welcome a visitor aboard.", "visitors", 1, "", None),
         "word":     ("Fresh Tidings", "Take on one fresh load of news.", "supply_runs", 1, "", "shore"),
+        "headway":  ("Make Headway", "Travel 2 kilometres.", "travel_km", 2, " km", "gnss"),
     },
     "passage": {
         "longhaul": ("The Long Haul", "Put in 120 healthy hours.", "healthy_h", 120, "h", None),
@@ -319,6 +336,7 @@ ORDERS = {
         "company":  ("Good Company", "Welcome visitors on 5 occasions.", "visitors", 5, "", None),
         "stores":   ("Well Stocked", "Take on 3 fresh loads of news.", "supply_runs", 3, "", "shore"),
         "nights":   ("Seven Lanterns", "Stay running through 50 hours of night.", "night_h", 50, "h", "time"),
+        "courses":  ("New Waters", "Travel 25 kilometres, in as many stages as you like.", "travel_km", 25, " km", "gnss"),
     },
     "charter": {
         "thousand": ("Thousand-Hour Charter", "Put in 1,000 healthy hours.", "healthy_h", 1000, "h", None),
@@ -348,6 +366,7 @@ def _can(r, need, w, now) -> bool:
     return {
         None: True, "time": w["time_ok"], "ups": w["source"] is not None, "shore": w["supply_runs"] is not None,
         "mesh": 0 <= now - r["mesh_seen"] < MESH_FRESH_S,
+        "gnss": 0 <= now - r["gnss_seen"] < MESH_FRESH_S,
     }[need]
 
 
@@ -434,6 +453,27 @@ def _mesh_step(r, w, now) -> None:
     r["mesh_hour"] = [hour, counted]
 
 
+def _gnss_step(r, w, now) -> None:
+    """Growth of the supervisor's odometer since the last tick. It starts at
+    zero with each run of that service, and it already left out stationary
+    drift, jumps and poor fixes (piratebox_gnss.Odometer)."""
+    w["moved"] = (0, 0)
+    if w.get("gnss_fix"):
+        r["gnss_seen"] = now
+    odo = w.get("odo")
+    if odo is None:
+        return
+    last, r["odo"] = r["odo"], list(odo)
+    if last[0] == 0:                      # first sight: count from here on
+        return
+    base = last[1:] if last[0] == odo[0] else (0, 0)
+    w["moved"] = (max(0, odo[1] - base[0]), max(0, odo[2] - base[1]))
+    if w["moved"][0]:
+        _add(r, "travel_km", w["moved"][0] / 1000.0)
+    if w["moved"][1]:
+        _add(r, "climb_m", w["moved"][1])
+
+
 def _counts_step(state, r, w, now, dt) -> None:
     t, hours = r["tally"], dt / 3600.0
     if w["healthy"]:
@@ -488,6 +528,7 @@ def step(state, w, now, dt) -> list:
     """One tick. Mutates state["rpg"] only; the caller applies the events."""
     r = state["rpg"]
     _mesh_step(r, w, now)
+    _gnss_step(r, w, now)
     _counts_step(state, r, w, now, dt)
     return (_voyage_step(state, r, w, now, dt) + _orders_step(state, r, w, now)
             + _anniversary_step(state, r, w, now))
@@ -524,9 +565,10 @@ def public(state) -> dict:
             "n": x["n"], "day": day(x["at"]), "sea": x["sea"], "ending": ENDINGS.get(x.get("how"), ENDINGS["dark"]),
             "pct": x.get("pct"), "wh": x.get("wh"), "crew": x.get("crew"), "visitors": x.get("visitors"),
             "packets": x.get("packets"), "stations": x.get("stations"), "resupplied": x.get("resupplied"),
-            "marks": x.get("marks", []),
+            "marks": x.get("marks", []), "m": x.get("m"), "climb": x.get("climb"),
         } for x in reversed(r["voyages"][-12:])],
         "voyage_count": r["voyage_count"] - (1 if v and v["n"] else 0),
+        "travel_km": round(r["tally"].get("travel_km", 0), 1),
         "sea_hours": round(r["tally"].get("sea_h", 0), 1),
         "orders": orders,
         "orders_done": r["tally"].get("orders", 0),

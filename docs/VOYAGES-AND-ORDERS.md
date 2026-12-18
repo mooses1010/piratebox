@@ -18,9 +18,10 @@ out of docs, web pages and reports.
   voyage is still logged. The last 60 are kept.
 - Recorded: duration, how it ended, battery start/end, Wh used, visitor and mesh counts, resupply, achievements earned.
 
-**Adding GPS later:** a voyage is a dict that accepts extra keys, and `world()` is the only place inputs enter. Add the fix
-there, accumulate distance/elevation in `_voyage_step()` beside `wh`, copy the totals in `_finish_voyage()`. Keep coordinates
-out of `rpg` altogether: `public()` is an allow-list, but the backup is not.
+**Satellite receiver (2026-12-17):** `world()` takes the running distance and climb totals from `piratebox_gnss.Odometer`. A
+voyage keeps `m` and `climb` (metres; empty when there was no fix at all, which is not the same as zero), and two orders need a
+receiver with a fix. Poor fixes and drift count nothing (`GNSS-DESIGN.md` §5). Coordinates never enter `rpg`: `public()` is an
+allow-list, but the backup is not.
 
 ## Standing orders
 One each of *watch* (about a day), *passage* (about a week) and *charter* (months), and now and then a *sealed* one.

@@ -176,8 +176,8 @@ if (!function_exists('piratebox_classify_simple_sensor')) {
         $capabilities = is_array($decoded['capabilities'] ?? null) ? $decoded['capabilities'] : [];
         $sensors = is_array($decoded['sensors'] ?? null) ? $decoded['sensors'] : [];
         if (!in_array($capability, $capabilities, true)) {
-            if (($sensors[$capability]['err'] ?? null) === 'wrong_chip') {
-                return 'DEGRADED';  // something else answers at its address
+            if (in_array($sensors[$capability]['err'] ?? null, ['wrong_chip', 'invalid_data'], true)) {
+                return 'DEGRADED';  // something answers, but not usably
             }
             $known = is_array($decoded['known_capabilities'] ?? null) ? $decoded['known_capabilities'] : [];
             return in_array($capability, $known, true) ? 'UNAVAILABLE' : 'NOT_INSTALLED';

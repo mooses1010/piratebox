@@ -81,7 +81,8 @@ def classify_esp32_supervisor(diag: dict) -> str:
 
 def classify_simple_sensor(diag: dict, capability: str) -> str:
     """For a sensor whose export shape is one flat dict with an "ok" flag
-    directly under sensors[capability]: temp_internal, bh1750, bme280.
+    directly under sensors[capability]: temp_internal, bh1750, bme280, gnss
+    (a GNSS receiver still searching is healthy: "ok" means it talks to us).
 
     Absent from `capabilities` means "not seen since the ESP32 booted":
     UNAVAILABLE if this device is known to have the sensor
@@ -91,8 +92,8 @@ def classify_simple_sensor(diag: dict, capability: str) -> str:
         return link_state
     reading = (diag.get("sensors") or {}).get(capability)
     if capability not in (diag.get("capabilities") or []):
-        if isinstance(reading, dict) and reading.get("err") == "wrong_chip":
-            return "DEGRADED"  # something else answers at its address
+        if isinstance(reading, dict) and reading.get("err") in ("wrong_chip", "invalid_data"):
+            return "DEGRADED"  # something answers, but not usably
         return "UNAVAILABLE" if capability in (diag.get("known_capabilities") or []) else "NOT_INSTALLED"
     if not isinstance(reading, dict):
         # Capability was advertised in the hello/capabilities list but

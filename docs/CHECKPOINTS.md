@@ -2330,3 +2330,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Tests:** 68 of 69 files pass; new `test_bme280.py` (28) and `test_climate_web.php` (59). `test_progression_reliability.py` has 3 failures (XP total 3015 instead of 2825) that also occur on the previous `main` (`4251699`); not investigated here.
 - **Rollback:** web `~/piratebox-backups/bme280-pre-pre-20261217-225818/`; firmware `0.2.0` and the previous Pi modules `~/piratebox-esp32-firmware-backups/pre-update-20261217-225240/`.
 - **Not validated:** hot unplugging on real hardware, the three-hour trend, page layout in a real browser.
+
+## 2026-12-18 - GNSS receiver (REYAX RYS352A)
+- **Live:** firmware `0.4.0`, Pi modules, service unit and web pages (`4fad5c7`). Real 3D fix, PPS steady. See `docs/GNSS-DESIGN.md`, measurements in §6.
+- **Tests:** all test files pass, including `test_progression_reliability.py`. New: `test_gnss.py`, `test_gnss_web.php`, `test_gnss_js.py`.
+- **Rollback:** web `~/piratebox-backups/gnss-pre-pre-20261217-234837/`; firmware `0.3.0`, previous Pi modules and service unit `~/piratebox-esp32-firmware-backups/pre-update-20261217-235258/`.
+- **Not validated:** firmware `0.4.1` on the board, fix loss, unplugging and real movement on hardware, the logged-in admin page, page layout in a real browser, the physical OLED page.

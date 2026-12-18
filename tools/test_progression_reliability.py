@@ -38,6 +38,12 @@ for n, f in dict(SILLY_FILE="silly", MODE_FILE="mode", STATUS_FILE="status.json"
                  STATUS_CHECK_REQUEST_FILE="sc", SILLY_TOGGLE_REQUEST_FILE="st", PREVIEW_REQUEST_FILE="pv",
                  GLANCE_PREVIEW_REQUEST_FILE="gp").items():
     setattr(o, n, d + "/" + f)
+# 2026-12-17: the child used to read this box's real exports, so a live mesh
+# radio earned the test save achievements (3015 XP instead of 2825).
+o.PROGRESSION_PUBLIC_FILE = d + "/no-progression-public.json"
+import piratebox_esp32_client as _c
+_c.EXPORT_FILE = d + "/no-esp32.json"; _c.GNSS_PRIVATE_FILE = d + "/no-gnss.json"
+if o.piratebox_fieldsync_oled is not None: o.piratebox_fieldsync_oled.read_status = lambda **k: {}
 o.SENSORS_PUBLIC_DIR = d; o.SENSORS_PUBLIC_FILE = d + "/sensors.json"
 o.REFRESH_SECONDS = 0.05; o.RETRY_SECONDS = 0.3
 o.read_ssh_established = lambda: False

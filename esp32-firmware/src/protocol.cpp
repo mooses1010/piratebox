@@ -7,7 +7,8 @@ static float round2(float v) {
 }
 
 String pb_build_hello(const String &mac, const String &resetReason, unsigned long uptimeMs,
-                       bool bh1750EverFound, bool bme280EverFound, bool ds18b20EverFound) {
+                       bool bh1750EverFound, bool bme280EverFound, bool ds18b20EverFound,
+                       bool gnssEverFound) {
     StaticJsonDocument<PIRATEBOX_JSON_DOC_SIZE> doc;
     doc["v"] = PIRATEBOX_PROTOCOL_VERSION;
     doc["t"] = "hello";
@@ -28,6 +29,9 @@ String pb_build_hello(const String &mac, const String &resetReason, unsigned lon
     }
     if (ds18b20EverFound) {
         caps.add(CAP_DS18B20);
+    }
+    if (gnssEverFound) {
+        caps.add(CAP_GNSS);
     }
     // BH1750 0x23/0x5C and BME280 0x76/0x77: the second of each pair means
     // the address strap is wired differently from what this build expects.

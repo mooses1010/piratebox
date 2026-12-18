@@ -808,6 +808,17 @@ def read_mesh_counts(now: float) -> dict:
         return None
 
 
+def read_odometer(esp32_client_module):
+    """The GNSS file for progression.rpg.world(), which takes only the two
+    odometer totals and the fix state from it. {} without a receiver."""
+    if esp32_client_module is None:
+        return {}
+    try:
+        return esp32_client_module.read_gnss_private()
+    except Exception:  # noqa: BLE001 - e.g. an older client module
+        return {}
+
+
 def read_ssh_established() -> bool:
     """Whole-system 'is anyone SSHed in right now' - a single cheap read
     of the kernel's own already-exposed, unprivileged TCP socket table
@@ -1258,7 +1269,18 @@ def build_glance_metrics(status, stale: bool, prev_cpu_jiffies, clients_recently
         except Exception:  # noqa: BLE001 - same reason as above
             climate = {}
 
+    gnss, nav = {}, {}
+    if esp32_client_module is not None:
+        try:
+            gnss = esp32_client_module.current_gnss(esp32_client_module.get_diagnostics()) or {}
+            nav = (esp32_client_module.read_gnss_private().get("fix") or {}) if gnss.get("state") == "fix" else {}
+        except Exception:  # noqa: BLE001 - same reason as above
+            gnss, nav = {}, {}
+
     metrics = {
+        "gnss_state": gnss.get("state"), "gnss_dim": gnss.get("dim"), "gnss_used": gnss.get("used"),
+        "gnss_in_view": gnss.get("in_view"), "gnss_lost_s": gnss.get("lost_fix_s"),
+        "gnss_speed_ms": nav.get("speed_ms"), "gnss_course_deg": nav.get("course_deg"), "gnss_alt_m": nav.get("alt_m"),
         "cpu_percent": cpu_percent,
         "cpu_temp_c": read_cpu_temp_c(),
         "ram_percent": ram_percent,
@@ -2561,7 +2583,8 @@ def main() -> int:
                     isinstance(status, dict) and (status.get("power") or {}).get("undervoltage_now") is True)
                 world = progression.rpg.world(
                     status, stale, fs_st, read_mesh_counts(now), p_hardware,
-                    tier in ("ok", "warning") and not power_warning, boot_id, read_uptime_seconds())
+                    tier in ("ok", "warning") and not power_warning, boot_id, read_uptime_seconds(),
+                    read_odometer(esp32_client_module))
                 p_ctx = {
                     "now": now, "dt": tick_dt, "tier": tier,
                     "current_clients": current_clients, "ssh_active": ssh_active,
