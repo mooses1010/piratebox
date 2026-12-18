@@ -56,6 +56,7 @@ Nothing was added to the homepage.
 | News Briefing | One source per visit (Regional OPB, National NPR, International BBC), lead story + list, "General news - not an official alert" badge | Skipped if none |
 | Mesh Watch | Disconnected state; when a radio is connected: protocol, public identity, channel utilisation, public-channel messages, recently heard nodes with SNR/hops (no positions) | Disconnected state shown |
 | Environment | Air in the case (temperature, humidity, dew point), pressure with three-hour trend, connected DS18B20 probes, one shared card for disconnected probes, ambient light, ESP32 internal temperature; at most eight cards | Skipped if supervisor absent |
+| Navigation | Satellite receiver state, satellites and signal per system, satellite time, PPS; speed, course and altitude only if made public; never coordinates or satellite directions | Skipped unless the receiver is talking |
 | System Health | Battery voltage + estimated % ("voltage estimate - calibration unverified"), source, CPU temp/load ring, memory, storage, uptime, visitors aboard/24 h, core services, undervoltage, auto-shutdown mode | Never skipped |
 | Captain's Log | Name, level ring, title, traits, XP bar, OLED replica with mood line, achievements (locked hidden ones as ???), recent milestones, lifetime stats | Skipped if progression absent |
 | FieldSync | Uplink → PirateBox → cache pipeline diagram (animated while syncing), last success, offline duration, per-source freshness bars | Always shown |
@@ -70,7 +71,7 @@ never downloaded / unavailable).
 |---|---|
 | Everything | all 12 |
 | Situation Room | weather, forecast, alerts, world, news, clock, news |
-| Command Center | system, environment, fieldsync, mesh, alerts, clock |
+| Command Center | system, environment, navigation, fieldsync, mesh, alerts, clock |
 | Emergency Watch | alerts, weather, system, mesh, alerts, forecast, fieldsync, world |
 | Ambient | clock, weather, atlas, captain, forecast, atlas, environment |
 | Atlas | atlas only |

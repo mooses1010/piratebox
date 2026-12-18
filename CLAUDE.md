@@ -151,6 +151,7 @@ error by itself, just a prompt to do the same file-level check.
 | Reference content organization (Universal/National/Regional/Local/Live), Reference Packs | `docs/REFERENCE-CONTENT-DESIGN.md` |
 | GPIO/hardware wiring, current pin status | `docs/HARDWARE-INTEGRATION-DESIGN.md` §2 (the one live wiring map) |
 | ESP32-S3 hardware/sensor supervisor (firmware, Pi<->ESP32 protocol, device discovery, failure behavior, deployment) | **`docs/ESP32-SUPERVISOR-DESIGN.md`** - start here before touching `esp32-firmware/`, `piratebox_esp32_supervisor.py`, or `piratebox_esp32_client.py`. Commissioning history/evidence: `docs/OPERATIONAL-DECISIONS.md`. |
+| GNSS receiver: wiring, states, privacy switches, distance | **`docs/GNSS-DESIGN.md`** - position is private; never print or log it |
 | Progression (XP, achievements, history): saving, recovery, backup, Silly Mode preference | **`docs/PROGRESSION-RELIABILITY.md`** - read before restarting or replacing the OLED daemon |
 | Voyages, standing orders, quips, XP balance | **`docs/VOYAGES-AND-ORDERS.md`** (no spoilers in docs, pages or reports) |
 | Physical buttons / toggle / OLED UX design | `docs/PHYSICAL-CONTROL-UX-DESIGN.md` |

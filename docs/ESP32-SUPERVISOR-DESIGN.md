@@ -154,6 +154,7 @@ disconnect).
 | `hello` | Once at boot; on request (`get_info`); and, since 0.3.0, whenever a sensor is found for the first time since boot | `fw` (semver string), `board` (`"esp32s3-n16r8"`), `mac`, `reset_reason`, `uptime_ms`, `caps` (array of capability id strings), `i2c` (0.3.0+: which of 0x23/0x5c/0x76/0x77 answer now, diagnostics only) |
 | `hb` (heartbeat) | Every 2s | `seq` (monotonic counter, resets to 0 on reboot), `uptime_ms` |
 | `sensors` | Every 5s | `seq`, `readings`: `{capability_id: {"ok": bool, "value"?, "unit"?, "err"?}}`; `ds18b20` (§17c) and `bme280` (§26) have their own shapes |
+| `gnss` / `gnss_sky` | Every 2 s / 10 s once a receiver has been heard (0.4.0+) | See `GNSS-DESIGN.md`. Contain the exact position: the daemon keeps it out of the public export |
 | `pong` | Reply to `ping` | `nonce` (echoed back unchanged) |
 | `err` | Malformed/unrecognized input received | `reason` (`"bad_json"` or `"unknown_type"`) |
 
@@ -308,9 +309,9 @@ GPIO table).
 | 1-Wire bus (DS18B20) | **GPIO4** | **WIRED, VERIFIED (2026-09-07)**; probes unplugged during enclosure assembly (2026-12-17) | Chosen for this bus — free on this board's PlatformIO definition, not a strapping pin, not part of the flash/PSRAM QSPI bus (GPIO26-37 avoided entirely — this module's PSRAM bus width hasn't been independently confirmed, see §15), not shared with the existing I2C bus. See §17 for the full multi-probe design and the wiring plan awaiting the physical gate |
 | INA226 (future) | not yet assigned | CANDIDATE, not wired | I2C — would share GPIO8/9 above, same bus, no new pins needed |
 | BME280 (enclosure climate) | GPIO8 (SDA) / GPIO9 (SCL), shared bus above | **WIRED (2026-12-17)** | Address 0x76: SDO to GND, CSB to 3.3V. See §26 |
-| GNSS UART (future) | **GPIO17 (TX) / GPIO18 (RX)** | **RESERVED, not wired (2026-12-17)** | UART1's own pins. Crossed: GPIO17 to module RX, GPIO18 to module TX. Module pinout, supply voltage and signal level (max 3.3V) must be verified first |
-| GNSS PPS (future, optional) | **GPIO16** (fallback GPIO21) | **RESERVED, not wired (2026-12-17)** | Any interrupt-capable pin would do; 16 sits next to 17/18 |
-| Capacitive touch (future) | GPIO1, 2, 5, 6, 7, 10-14 | Kept free | The touch-capable pins (GPIO1-14) not already used or strapping. Not assigned |
+| GNSS UART1 (REYAX RYS352A) | **GPIO1 (RX) / GPIO2 (TX)** | **WIRED, VERIFIED (2026-12-17)** | Green module TXD to GPIO1, white module RXD to GPIO2. Replaces the earlier GPIO17/18 reservation. See `GNSS-DESIGN.md` |
+| GNSS PPS | **GPIO42** | **WIRED, VERIFIED (2026-12-17)** | Blue wire, internal pull-down. Replaces the earlier GPIO16 reservation; GPIO16-18 are free again |
+| Capacitive touch (future) | GPIO5, 6, 7, 10-14 | Kept free | The touch-capable pins (GPIO1-14) not already used or strapping. Not assigned |
 | Onboard RGB LED | **unknown, deliberately not guessed** | **Evaluated, not implemented (2026-09-07)** | This board's generic PlatformIO manifest (`esp32-s3-devkitc-1.json`) declares no LED pin at all — some ESP32-S3 dev board revisions use GPIO48, others GPIO38, and guessing wrong risks driving a pin wired to something else entirely. See §20 |
 | Physical buttons | not yet assigned | CANDIDATE, not wired | No pins reserved speculatively |
 
@@ -1503,6 +1504,9 @@ new firmware with the old daemon both keep working: every change is additive.
  GPIO8 --- orange ---- SDA ---- purple --- BH1750 SDA, BME280 SDA
                                            BH1750 ADDR: not connected (0x23)
  GPIO4 --- blue ------ DS18B20 controller DATA (4.7k pull-up on it)
+ GPIO1 --- green ----- RYS352A TXD       (VCC red: 3V3 on the board, GND black: ESP32 GND)
+ GPIO2 --- white ----- RYS352A RXD
+ GPIO42 -- blue ------ RYS352A PPS       (yellow RESET_N not connected)
 ```
 
 CSB high selects I2C; SDO low selects address 0x76 (high would be 0x77).
@@ -1585,3 +1589,7 @@ installed; `od` is used now.)
 - Not yet seen on hardware: unplugging and replugging a sensor while running
   (simulated only), the pressure trend (needs three hours), and accuracy against
   a reference instrument.
+
+## 27. GNSS receiver (2026-12-17)
+
+Firmware `0.4.0` adds the REYAX RYS352A on UART1. Everything about it: `docs/GNSS-DESIGN.md`.

@@ -310,10 +310,9 @@ position chief among them - see §7).
 
 ## 7. GNSS / location privacy
 
-**No GNSS hardware exists on this device today** (see
-`docs/CAPABILITY-REGISTRY.md` - CANDIDATE, not owned). This section is
-forward design for if/when it's added, not a description of current
-behavior.
+**A GNSS receiver is installed since 2026-12-17.** What it actually does:
+`docs/GNSS-DESIGN.md`. The principles below still govern it; Home/Travel
+detection and position history remain unbuilt.
 
 GNSS is the clearest example of §6's principle: PirateBox may **know**
 where it is without automatically **telling** anyone where it is. Exact

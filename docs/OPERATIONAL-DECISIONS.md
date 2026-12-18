@@ -6,6 +6,15 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## GNSS receiver (2026-12-18)
+
+- Full account: `docs/GNSS-DESIGN.md`.
+- **Pins are GPIO1, 2 and 42**, as wired by the operator; the earlier GPIO16/17/18 reservation is withdrawn.
+- **Position is private by default and split off by the daemon**, not hidden by the web pages. The sky plot is treated as position.
+- **The supervisor service joined the `www-data` group** so the private file can stay closed to other accounts.
+- **No track, no clock setting, nothing sent out.** Each would need its own decision.
+- **Progression tests:** the 3 failures noted on 2026-12-17 came from the test reading this box's live mesh counts, not from a regression. The test is now isolated.
+
 ## BME280 enclosure climate and sensor recovery (2026-12-17)
 
 - Full account: `docs/ESP32-SUPERVISOR-DESIGN.md` §26.
