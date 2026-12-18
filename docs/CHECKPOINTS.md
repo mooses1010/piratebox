@@ -2340,6 +2340,6 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 ## 2026-12-18 - GNSS firmware 0.4.1 and operator page access
 - **Live:** firmware `0.4.1`; the setup status clears from `partial` to `ok` by itself. One malformed supervisor line at startup, none after.
 - **Operator confirmed by eye:** public Navigation page and the Live Display Navigation screen.
-- **Fixed:** the operator page could not read the private position file because PHP's `open_basedir` did not list it. Needs `sudo bash tools/allow_gnss_position_file.sh` once; file mode stays 0640.
+- **Fixed:** the operator page could not read the private position file because PHP's `open_basedir` did not list it. The operator ran `tools/allow_gnss_position_file.sh`; file mode stays 0640. Operator page confirmed by eye: position, offline map, motion, altitude and sky plot.
 - **Rollback:** firmware `0.4.0` and modules: the newest `~/piratebox-esp32-firmware-backups/pre-update-*`; php.ini: the `.pre-gnss.*` copy beside it.
 - **Not validated:** fix loss, unplugging and real movement on hardware, the physical OLED page.
