@@ -1256,3 +1256,5 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 .ld-nav-stats .ld-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .ld-nav-sats .ld-meter { flex: 1 1 0; min-height: min-content; align-content: center; }
 .ld-nav-sats .ld-meter .ld-bar { height: .6em; margin-top: .3em; }
+/* Phones have no room for one more service line; shown there only if the clock needs attention. */
+@media (max-width: 480px) { .ld-svc-clock.ld-svc-ok { display: none; } }

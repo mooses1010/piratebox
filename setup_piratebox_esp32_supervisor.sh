@@ -45,6 +45,8 @@ install -m 0644 -o root -g root "$REPO_DIR/piratebox_ds18b20_roles.py" /usr/loca
 # piratebox_gnss.py (2026-12-17) - imported by the daemon; the receiver's
 # public/private split and distance measurement.
 install -m 0644 -o root -g root "$REPO_DIR/piratebox_gnss.py" /usr/local/bin/piratebox_gnss.py
+# piratebox_clock.py (2026-12-18) - satellite time for chronyd (docs/TIMEKEEPING.md).
+install -m 0644 -o root -g root "$REPO_DIR/piratebox_clock.py" /usr/local/bin/piratebox_clock.py
 echo "  installed: /usr/local/bin/piratebox_esp32_supervisor.py"
 echo "  installed: /usr/local/bin/piratebox_gnss.py"
 echo "  installed: /usr/local/bin/piratebox_esp32_client.py"

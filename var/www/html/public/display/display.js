@@ -366,8 +366,8 @@
         add(s, row);
         if (c) {
             var conf = c.confidence || {};
-            add(s, add(el('p', 'ld-clock-source ld-tone-' + (conf.level === 'synced' || conf.level === 'rtc' ? 'ok' : 'warn')),
-                document.createTextNode((conf.label || 'Time source unknown') + (c.rtc ? ' · RTC present' : '') + ' · PirateBox\'s clock, not this screen\'s' +
+            add(s, add(el('p', 'ld-clock-source ld-tone-' + (conf.level === 'synced' || conf.level === 'holdover' || conf.level === 'rtc' ? 'ok' : 'warn')),
+                document.createTextNode((conf.label || 'Time source unknown') + (c.sources ? ' · RTC: ' + c.sources.rtc.value.toLowerCase() : c.rtc ? ' · RTC present' : '') + ' · PirateBox\'s clock, not this screen\'s' +
                     (c.tz_source === 'location' ? ' · time zone from the FieldSync location' : c.tz_source === 'default' ? ' · no time zone configured, showing UTC' : ''))));
         }
         function tick() {
@@ -1405,6 +1405,7 @@
         add(rx, add(el('div', 'ld-nav-stats'), stat('Satellites used', String(g.used)), stat('Heard', String(g.tracked), 'of ' + g.in_view + ' above the horizon'),
             g.accuracy_m !== null ? stat('Estimated accuracy', '±' + (imperial() ? Math.round(g.accuracy_m * 3.28084) + ' ft' : Math.round(g.accuracy_m) + ' m')) : null,
             stat('Satellite time (UTC)', g.utc ? g.utc.slice(11, 16) : '—', g.utc ? g.utc.slice(0, 10) + (g.utc_confirmed ? '' : ' · not confirmed yet') : 'not received yet'),
+            data.clock && data.clock.sources && data.clock.sources.satellite ? stat('For the clock', data.clock.sources.satellite.value, data.clock.sources.satellite.sub) : null,
             stat('Time pulse', g.pps_text)));
         var sats = panel('Signals by system', 'ld-nav-sats');
         if (g.systems.length) {
@@ -1566,6 +1567,8 @@
         add(svc, add(el('li', 'ld-svc-' + (y.oled ? 'ok' : 'unk')), el('span', 'ld-dot'), document.createTextNode('OLED display')));
         var esp = data.environment.link;
         add(svc, add(el('li', 'ld-svc-' + (esp === 'AVAILABLE' ? 'ok' : 'bad')), el('span', 'ld-dot'), document.createTextNode('Hardware supervisor')));
+        var ts = data.clock && data.clock.sources;
+        if (ts) add(svc, add(el('li', 'ld-svc-clock ld-svc-' + ({ ok: 'ok', bad: 'bad' }[ts.source.tone] || 'unk')), el('span', 'ld-dot'), document.createTextNode('Clock: ' + ts.source.value + (ts.rtc.tone === 'bad' ? ' · RTC ' + ts.rtc.value.toLowerCase() : ''))));
         add(net, svc);
         // Visitor Wi-Fi, layer by layer: "service active" is not "Wi-Fi works".
         var aph = y.ap_health;

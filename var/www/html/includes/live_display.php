@@ -765,7 +765,7 @@ if (!function_exists('piratebox_display_str')) {
             'tz' => $view['tz_name'], 'tz_abbr' => $view['tz_abbr'], 'offset' => $view['offset'], 'tz_source' => $view['tz_source'],
             'confidence' => ['level' => $view['confidence']['level'] ?? 'unknown', 'label' => $view['confidence']['label'] ?? null],
             'rtc' => $view['source']['rtc_detected'] ?? null, 'ntp' => $view['source']['ntp_synchronized'] ?? null,
-            'sun' => $sun,
+            'sun' => $sun, 'sources' => is_array($view['source']['clock'] ?? null) ? piratebox_clock_display($view['source'], null, $now) : null,
         ];
     }
 

@@ -670,6 +670,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 values.utc_date = fmts.utc_date.format(t).replace(/,/g, '');
             }
             fields.forEach(function (el) {
+                if (el.hasAttribute('data-offset-ms')) values.sat_time = utcHms(new Date(t.getTime() + parseInt(el.getAttribute('data-offset-ms'), 10)));
                 const v = values[el.getAttribute('data-clock')];
                 if (v !== undefined && el.textContent !== v) el.textContent = v;
             });

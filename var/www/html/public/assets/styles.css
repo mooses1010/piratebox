@@ -556,6 +556,36 @@ ul#chat li.pending {
     font-weight: bold;
 }
 
+.time-verdict {
+    max-width: 900px;
+    margin: 1rem auto;
+}
+
+.time-explain {
+    max-width: 900px;
+    margin: 0 auto 1rem auto;
+}
+
+.time-explain > summary {
+    cursor: pointer;
+    padding: 0.4rem 0;
+}
+
+/* Time & Date: whole timestamps in a card must never run over its edge. */
+.time-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(17.5rem, 100%), 1fr));
+}
+
+.time-grid .stat-value {
+    font-size: 1.15rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.time-grid .time-ok .stat-value { color: var(--color-success); }
+.time-grid .time-warn .stat-value { color: var(--color-warning); }
+.time-grid .time-bad .stat-value { color: var(--color-danger); }
+
 .stat-sub {
     font-size: 0.8rem;
     color: var(--text-muted);
@@ -703,8 +733,18 @@ ul#chat li.pending {
     font-variant-numeric: tabular-nums;
 }
 
-.home-clock-synced .home-clock-conf {
+.home-clock-synced .home-clock-conf,
+.home-clock-holdover .home-clock-conf {
     color: var(--color-success);
+}
+
+.home-clock-panel dd.home-clock-warn,
+.home-clock-panel dd.home-clock-bad {
+    color: var(--color-warning);
+}
+
+.home-clock-panel dd .muted {
+    font-size: 0.78rem;
 }
 
 .home-clock-unverified .home-clock-conf,
@@ -2513,6 +2553,7 @@ select {
 }
 
 .fieldtools-row label {
+    max-width: 100%;
     min-width: 8rem;
     flex-shrink: 0;
 }

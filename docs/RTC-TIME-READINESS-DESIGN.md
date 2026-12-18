@@ -1057,3 +1057,12 @@ vc4-drm's `crtc` lines, which were half the old section. The script
 is still read-only: no `i2cget`/`i2cset`, guarded by a new test (13
 tests total). A forced read of register 0x0f stays undone and would
 add nothing after probe.
+
+## 14. Recorded at every power-on from now on (2026-12-18)
+
+The flag came back on the cold start of 2026-12-17 20:29 PST as well; the time
+was again right. `piratebox_clock.py` now records the flag and the RTC's error
+at each power-on, so this no longer depends on reading old logs. Meaning of the
+figures and the open battery check: `docs/TIMEKEEPING.md` "RTC health". The
+clock is now kept by chronyd (network, then satellites) instead of
+systemd-timesyncd; the RTC's own role is unchanged.

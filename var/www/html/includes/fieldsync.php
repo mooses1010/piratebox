@@ -115,13 +115,16 @@ if (!function_exists('piratebox_fs_read_json')) {
         $ts = $sys['time_source'] ?? [];
         $ntp = !empty($ts['ntp_synchronized']);
         $rtc = !empty($ts['rtc_detected']);
+        $kept = $ts['clock']['source'] ?? null;          // docs/TIMEKEEPING.md; absent from an older helper
+        $sat = $kept === 'satellite' || $kept === 'holdover';
+        if ($kept === 'unsynchronized') $rtc = false;    // an RTC is there, but had no usable time
         $skew = isset($fsClock['skew_s']) ? (int) $fsClock['skew_s'] : null;
-        $trusted = ($ntp || $rtc) && ($skew === null || abs($skew) <= 300);
+        $trusted = ($ntp || $sat || $rtc) && ($skew === null || abs($skew) <= 300);
         $note = null;
         if ($skew !== null && abs($skew) > 300) {
             $note = sprintf('This PirateBox\'s clock differed from internet time by about %s at the last sync.', piratebox_fs_duration(abs($skew)));
-        } elseif (!$ntp && !$rtc) {
-            $note = 'This PirateBox has no confirmed time source right now (no network time, no RTC).';
+        } elseif (!$ntp && !$sat && !$rtc) {
+            $note = 'This PirateBox has no confirmed time source right now (no network or satellite time, no RTC).';
         }
         $year = (int) gmdate('Y', $now);
         if ($year < 2025) {

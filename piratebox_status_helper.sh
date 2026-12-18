@@ -420,6 +420,22 @@ if [ -f /run/systemd/timesync/synchronized ]; then ntp_synchronized=true; fi
 fake_hwclock_installed=false
 if [ -f /etc/fake-hwclock.data ]; then fake_hwclock_installed=true; fi
 
+# What keeps the clock, the RTC's health and the last recorded
+# synchronizations (2026-12-18, docs/TIMEKEEPING.md). Read-only: only chronyd
+# sets the clock. Same "one complete JSON object or null" rule as the UPS
+# block below. ntp_synchronized keeps its meaning - synchronized with a
+# NETWORK time server - whichever service does it.
+CLOCK_HELPER="/usr/local/bin/piratebox_clock.py"
+clock_json=null
+if [ -f "$CLOCK_HELPER" ]; then
+    clock_candidate=$(timeout 15 python3 "$CLOCK_HELPER" --status 2>/dev/null || true)
+    if [[ "$clock_candidate" == \{*\} ]]; then
+        clock_json="$clock_candidate"
+        ntp_synchronized=false
+        if [[ "$clock_json" == *'"source": "network"'* ]]; then ntp_synchronized=true; fi
+    fi
+fi
+
 # --- Admin panel auth readiness ---
 # /etc/nginx/.piratebox_admin_htpasswd is outside PHP-FPM's open_basedir
 # for the same reason as the block above - it's root:www-data 0640, so
@@ -474,7 +490,8 @@ cat > "$TMP_FILE" <<EOF
   "time_source": {
     "rtc_detected": $rtc_detected,
     "ntp_synchronized": $ntp_synchronized,
-    "fake_hwclock_installed": $fake_hwclock_installed
+    "fake_hwclock_installed": $fake_hwclock_installed,
+    "clock": $clock_json
   },
   "admin_auth": {
     "configured": $admin_auth_configured

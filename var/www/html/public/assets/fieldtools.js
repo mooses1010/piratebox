@@ -248,46 +248,6 @@
         return (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0);
     }
 
-    // Live-ticking "right now" display: seeded from the server-rendered
-    // snapshot's Unix epoch, advanced by this browser's own 1-second timer -
-    // deliberately never reads this device's own Date/clock as the source
-    // of truth, only as a tick generator, so a wrong visitor-device clock
-    // can't make the displayed PirateBox time silently wrong. See
-    // includes/fieldtools_time.php for why this distinction matters here.
-    (function () {
-        var grid = document.getElementById('ft-now-grid');
-        if (!grid) return;
-        var baseUnix = parseInt(grid.getAttribute('data-base-unix'), 10);
-        if (isNaN(baseUnix)) return;
-        var ticks = 0;
-
-        function pad(n) { return n < 10 ? '0' + n : '' + n; }
-
-        function render() {
-            var t = baseUnix + ticks;
-            var d = new Date(t * 1000);
-            // Local fields (browser's own timezone - matches what the
-            // server rendered, since both mean "this device's configured
-            // local time" as long as browser and Pi agree on offset,
-            // which is expected on a directly-connected client).
-            var h24 = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-            var h12hour = d.getHours() % 12; if (h12hour === 0) h12hour = 12;
-            var ampm = d.getHours() < 12 ? 'AM' : 'PM';
-            var h12 = h12hour + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + ' ' + ampm;
-
-            var utcH = pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
-
-            setText('ft-local24', d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + h24);
-            setText('ft-local12', d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + h12);
-            setText('ft-utc', d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + utcH + ' UTC');
-            setText('ft-unix', String(t));
-            setText('ft-weekday', WEEKDAYS[d.getDay()]);
-        }
-
-        render();
-        setInterval(function () { ticks++; render(); }, 1000);
-    })();
-
     // Elapsed-time / duration calculator
     (function () {
         var startEl = document.getElementById('ft-elapsed-start');

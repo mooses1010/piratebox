@@ -32,7 +32,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 KEEP="$USER_HOME/piratebox-esp32-firmware-backups/pre-update-$STAMP"
 UNIT_SRC="$REPO/etc/systemd/system/$SERVICE"
 UNIT=/etc/systemd/system/$SERVICE
-MODULES=(piratebox_esp32_supervisor.py piratebox_esp32_client.py piratebox_gnss.py piratebox_trip.py piratebox_ds18b20_roles.py
+MODULES=(piratebox_esp32_supervisor.py piratebox_esp32_client.py piratebox_gnss.py piratebox_clock.py piratebox_trip.py piratebox_ds18b20_roles.py
          piratebox_hardware_health.py piratebox_history.py piratebox_history_sampler.py piratebox_esp32_bh1750.py)
 WANT="$(sed -n 's/.*PIRATEBOX_FW_VERSION=\\"\([0-9.]*\)\\".*/\1/p' "$REPO/esp32-firmware/platformio.ini")"
 

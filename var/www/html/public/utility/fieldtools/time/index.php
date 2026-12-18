@@ -12,10 +12,26 @@ require_once __DIR__ . '/../../../../includes/fieldtools_time.php';
 
 require_once __DIR__ . '/../../../../includes/metrics.php'; // piratebox_get_uptime_seconds()
 require_once __DIR__ . '/../../../../includes/library_links.php';
+require_once __DIR__ . '/../../../../includes/clock.php';
 
-$snap = piratebox_fieldtools_now_snapshot();
+// What the page ticks from. Asked for again every 20 s by assets/clock.js, so
+// that an open page keeps following the PirateBox's clock, not the visitor's.
 $timeSource = piratebox_get_time_source_status();
-$uptimeSeconds = piratebox_get_uptime_seconds();
+$view = piratebox_clock_view(false, $timeSource);
+$tz = piratebox_get_device_timezone();
+$base = ['now_ms' => (int) round(microtime(true) * 1000), 'tz' => $tz['name'], 'offsets' => piratebox_clock_offsets($tz['name'], time()),
+         'sat_offset_ms' => $view['sat_offset_ms'], 'uptime_s' => ($u = piratebox_get_uptime_seconds()) === null ? null : (int) $u,
+         'cards' => $view['cards'], 'label' => $view['label'], 'detail' => $view['detail'], 'level' => $view['level']];
+if (($_GET['fetch'] ?? '') === '1') {
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    echo json_encode($base, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+$snap = piratebox_fieldtools_now_snapshot(intdiv($base['now_ms'], 1000), $tz['name']);
+$h = static fn($s): string => htmlspecialchars((string) $s, ENT_QUOTES);
+$sat = $view['sat'];
+$r = $timeSource['clock']['rtc'] ?? null;
 // Cross-link to the Document Library - metadata-driven, see includes/library_links.php.
 $libraryLinksHtml = piratebox_render_library_links_html(piratebox_get_library_entries_for_page('/utility/fieldtools/time/'));
 ?>
@@ -37,57 +53,67 @@ $libraryLinksHtml = piratebox_render_library_links_html(piratebox_get_library_en
         <h1>Time &amp; Date</h1>
         <p class="utility-breadcrumb"><a href="/utility/fieldtools/">&larr; Field Tools</a></p>
 
-        <div class="help-note">
-            <?php if (!$timeSource['available']): ?>
-                <p><strong>Time source: not currently reporting.</strong>
-                    <?php if ($timeSource['stale']): ?>
-                        This device's periodic status snapshot hasn't updated recently - see <a href="/utility/status/">Status</a> for the same staleness condition affecting other readings.
-                    <?php else: ?>
-                        This device's status helper hasn't been updated to report this yet (a small, known pending step - see <code>docs/OPERATIONAL-DECISIONS.md</code>, "Field Tools / Offline Reference Instruments"). Nothing is fabricated in its place.
-                    <?php endif; ?>
-                </p>
-            <?php else: ?>
-                <p><strong>Time source:</strong>
-                    <?php if ($timeSource['rtc_detected']): ?>
-                        a hardware real-time clock is detected on this device - the system clock can be backed by it across a power-off, not just while running.
-                    <?php else: ?>
-                        <strong>no hardware real-time clock is installed on this device.</strong> A Raspberry Pi has no battery-backed clock of its own - the time below comes from whatever the system clock has held since it was last set (network time sync, if one ever succeeded, or the boot default), and can be significantly wrong after a cold boot with no network available. A DS3231 hardware RTC is planned for this device but not yet installed - see this project's <code>docs/RTC-TIME-READINESS-DESIGN.md</code>. Once it's added, this line updates automatically with no code change.
-                    <?php endif; ?>
-                </p>
-                <p>
-                    Network time sync (NTP):
-                    <?= $timeSource['ntp_synchronized'] ? '<span class="status-ok">currently synchronized</span>' : '<span class="status-bad">not currently synchronized</span>' ?>.
-                    <?php if (!$timeSource['ntp_synchronized']): ?>
-                        This PirateBox is an isolated access point by design - if it has no separate uplink to the Internet, it has no path to a real time server, so this is expected here, not necessarily a fault.
-                    <?php endif; ?>
-                    <?php if (!$timeSource['fake_hwclock_installed'] && !$timeSource['rtc_detected']): ?>
-                        <code>fake-hwclock</code> (a software "remember the last known time across a reboot" fallback) is also not installed.
-                    <?php endif; ?>
-                </p>
-            <?php endif; ?>
-            <p class="muted">This device does not claim atomic-clock or GPS-level accuracy, and does not fabricate a "last synchronized" time it hasn't actually recorded. Treat the time below as a best-effort local reading, not a certified reference.</p>
-            <?php if (strtoupper($snap['tz_name']) === 'UTC'): ?>
-                <p class="muted">"Local" and "UTC" below currently read the same: this device's PHP configuration has no timezone explicitly set, so it defaults to UTC regardless of where this box is physically deployed - not a display bug, and consistent with every other timestamp shown elsewhere on this site. See <code>docs/OPERATIONAL-DECISIONS.md</code> ("Field Tools / Offline Reference Instruments") if you want this changed.</p>
-            <?php endif; ?>
-        </div>
-
-        <?= $libraryLinksHtml ?>
+        <p class="time-verdict"><strong id="time-label" class="<?= in_array($view['level'], ['synced', 'holdover'], true) ? 'status-ok' : ($view['level'] === 'rtc' ? '' : 'status-bad') ?>"><?= $h($view['label']) ?></strong>
+            <span id="time-detail"><?= $h($view['detail']) ?></span></p>
 
         <h2>Right now</h2>
-        <div class="stat-grid" id="ft-now-grid" data-base-unix="<?= (int) $snap['unix'] ?>" data-tz="<?= htmlspecialchars($snap['tz_name']) ?>">
-            <div class="stat-card"><span class="stat-label">Local (24h)</span><span class="stat-value" id="ft-local24"><?= htmlspecialchars($snap['local_24h']) ?></span></div>
-            <div class="stat-card"><span class="stat-label">Local (12h)</span><span class="stat-value" id="ft-local12"><?= htmlspecialchars($snap['local_12h']) ?></span></div>
-            <div class="stat-card"><span class="stat-label">UTC</span><span class="stat-value" id="ft-utc"><?= htmlspecialchars($snap['utc_24h']) ?></span></div>
-            <div class="stat-card"><span class="stat-label">ISO-8601 (local)</span><span class="stat-value" id="ft-iso-local"><?= htmlspecialchars($snap['iso8601_local']) ?></span></div>
-            <div class="stat-card"><span class="stat-label">ISO-8601 (UTC)</span><span class="stat-value" id="ft-iso-utc"><?= htmlspecialchars($snap['iso8601_utc']) ?></span></div>
-            <div class="stat-card"><span class="stat-label">Unix timestamp</span><span class="stat-value" id="ft-unix"><?= (int) $snap['unix'] ?></span></div>
-            <div class="stat-card"><span class="stat-label">Weekday</span><span class="stat-value" id="ft-weekday"><?= htmlspecialchars($snap['weekday']) ?></span></div>
-            <div class="stat-card"><span class="stat-label">Day of year</span><span class="stat-value" id="ft-doy"><?= (int) $snap['day_of_year'] ?> of <?= (int) $snap['days_in_year'] ?></span></div>
-            <div class="stat-card"><span class="stat-label">Date</span><span class="stat-value" id="ft-datelong"><?= htmlspecialchars($snap['date_long']) ?></span></div>
-            <div class="stat-card"><span class="stat-label">Configured timezone</span><span class="stat-value"><?= htmlspecialchars($snap['tz_name']) ?></span></div>
-            <div class="stat-card"><span class="stat-label">System uptime</span><span class="stat-value"><?= htmlspecialchars(piratebox_fmt_duration($uptimeSeconds)) ?></span></div>
+        <div class="stat-grid time-grid" id="time-now">
+            <?php
+            $now = static function (string $label, string $key, $value, string $sub = '') use ($h): void {
+                echo '<div class="stat-card"><span class="stat-label">', $h($label), '</span><span class="stat-value" data-time="', $key, '">', $h($value), '</span>',
+                    $sub !== '' ? '<span class="stat-sub">' . $sub . '</span>' : '', "</div>\n            ";
+            };
+            $zone = '<span data-time="zone">' . $h($snap['tz_abbr'] . ', ' . $snap['offset_str']) . '</span>';
+            $now('Local (24h)', 'local24', $snap['local_24h'], $zone);
+            $now('Local (12h)', 'local12', $snap['local_12h'], $zone);
+            $now('UTC', 'utc', $snap['utc_24h']);
+            if ($sat !== null) {
+                if ($sat['offset_ms'] !== null) {
+                    $now('Satellite UTC', 'sat', gmdate('Y-m-d H:i:s', (int) floor(($base['now_ms'] + $sat['offset_ms']) / 1000)) . ' UTC', 'from the receiver, not from this clock');
+                } else {
+                    $now('Satellite UTC', 'sat-last', $sat['utc'] === null ? '—' : str_replace('T', ' ', rtrim($sat['utc'], 'Z')) . ' UTC',
+                        $h($sat['utc'] === null ? 'none received yet' : ($sat['utc_confirmed'] ? 'last received, ' : 'not confirmed by a fix yet, ') . piratebox_gnss_ago($sat['age_s'])));
+                }
+            }
+            $now('ISO 8601 (local)', 'isoLocal', $snap['iso8601_local']);
+            $now('ISO 8601 (UTC)', 'isoUtc', $snap['iso8601_utc']);
+            $now('Date', 'date', $snap['date_long']);
+            $now('Weekday', 'weekday', $snap['weekday']);
+            $now('Day of year', 'doy', $snap['day_of_year'] . ' of ' . $snap['days_in_year']);
+            $now('Unix timestamp', 'unix', $snap['unix']);
+            $now('Time zone', 'tz', $tz['name'], $h(['location' => 'from the FieldSync location', 'default' => 'none configured, showing UTC'][$tz['source']] ?? 'PirateBox setting'));
+            $now('System uptime', 'uptime', piratebox_fmt_duration((float) ($base['uptime_s'] ?? 0)));
+            ?>
         </div>
-        <p class="muted" id="ft-live-note">Ticking live from the reading above (this browser's timer, not its own clock) - reload the page for a fresh reading from the device itself.</p>
+        <p class="muted" id="ft-live-note">This is PirateBox's clock, not your device's. With JavaScript everything above ticks, and it is compared with PirateBox again every 20 seconds.</p>
+
+        <h2>Where the time comes from</h2>
+        <div class="stat-grid time-grid" id="time-sources">
+            <?php foreach ($view['cards'] as $key => [$label, $value, $sub, $tone]): ?>
+            <div class="stat-card<?= $tone !== '' ? ' time-' . $tone : '' ?>" data-source="<?= $h($key) ?>"><span class="stat-label"><?= $h($label) ?></span><span class="stat-value"><?= $h($value) ?></span><span class="stat-sub"><?= $h($sub) ?></span></div>
+            <?php endforeach; ?>
+        </div>
+        <details class="time-explain">
+            <summary><strong>How the three sources work together</strong></summary>
+            <p><strong>Network time</strong> keeps the clock whenever there is an Internet connection. It is usually right to a few milliseconds.</p>
+            <?php if ($sat !== null): ?>
+            <p><strong>Satellite time</strong> is compared with the clock all the while and takes over when the network is gone, so PirateBox stays right anywhere with a view of the sky. Every satellite carries atomic clocks. The receiver's pulse marks each second to well under a microsecond, but it ends at the ESP32. The Pi hears of it through a serial line, with delays that vary by some milliseconds. That is why the comparison here is good to tens of milliseconds and no better: this is ordinary satellite time, not precision pulse timing.</p>
+            <?php endif; ?>
+            <p><strong>The hardware clock</strong> (a battery-backed DS3231) sets the time at power-on, before anything else can be reached. While PirateBox is synchronized, the RTC is corrected from it every 11 minutes.</p>
+            <p>If every source is gone, the clock runs on with the correction it has learned (<strong>holdover</strong>) and drifts by a fraction of a second a day. One program, chronyd, decides between the sources and is the only one that sets the clock. A source that disagrees with the others is ignored, and after start-up the clock is only sped up or slowed down slightly, never jumped.</p>
+        </details>
+        <?php if ($r !== null && $r['present']): ?>
+        <details class="time-explain">
+            <summary><strong>About the hardware clock</strong></summary>
+            <p>It read <?= $h($r['time'] === null ? 'nothing' : gmdate('Y-m-d H:i:s', (int) $r['time']) . ' UTC') ?> at the last check.
+                <?= $r['minus_system_ms'] === null ? 'Its difference from the clock could not be measured.' : 'Measured difference from the clock: ' . $h(sprintf('%+d ms', $r['minus_system_ms'])) . ', good to about ±10 ms.' ?>
+                Because it is corrected regularly, this shows that it runs, not how well it keeps time alone.</p>
+            <p><?= $r['boot_errors'] ? 'After ' . (int) $r['boot_errors'] . ' recorded power-on(s) it could be checked against a trusted source: at worst it was ' . $h(piratebox_clock_span($r['worst_boot_error_s'] * 1000)) . ' off (the method resolves about half a second).' : 'How well it keeps time while switched off is measured at each power-on; there is no such measurement yet.' ?></p>
+            <?php if ($r['flagged_boots']): ?><p>At <?= (int) $r['flagged_boots'] ?> of <?= (int) $r['boots'] ?> recorded power-ons the chip reported that its oscillator may have stopped while the power was off. If it had really stopped, the time would be wrong by as long as PirateBox was off. A weak coin cell or a poor contact in its holder can cause the report.</p><?php endif; ?>
+        </details>
+        <?php endif; ?>
+
+        <?= $libraryLinksHtml ?>
 
         <noscript>
             <p class="help-note">JavaScript is off, so the tools below (elapsed-time calculator, timestamp converter, arbitrary-date lookup) aren't interactive - the "Right now" reading above is still accurate; it's rendered by the server, not JavaScript.</p>
@@ -142,6 +168,8 @@ $libraryLinksHtml = piratebox_render_library_links_html(piratebox_get_library_en
         </div>
     </div>
 
+    <script type="application/json" id="time-boot"><?= json_encode($base, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+    <script src="/assets/clock.js"></script>
     <script src="/assets/fieldtools.js"></script>
     <?php require_once __DIR__ . '/../../../../includes/footer.php'; ?>
 </body>
