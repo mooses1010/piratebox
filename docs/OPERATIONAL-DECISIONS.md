@@ -6,6 +6,17 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Disaster recovery: portable backups and a new installer (2026-12-18)
+
+- Full account: `docs/DISASTER-RECOVERY.md`.
+- **The 6-hourly backup is unchanged.** The portable backup is a separate program, run by hand until the operator chooses a destination.
+- **Encrypted by default; keys and passwords only ever encrypted.** GnuPG, because it is in Debian and a backup can be opened without our program.
+- **Newer data wins.** A restore stops instead of replacing newer files or a progression with more XP.
+- **The installer refuses an existing PirateBox** and is no update tool. Updates keep using `piratebox_deploy.sh` and the `tools/update_*.sh` scripts.
+- **Battery protection is never installed or restored as enabled.** A wrong reading on new hardware could switch the box off; `check.py` reports it until the operator has checked it. The configuration question has no default.
+- **One table (`recovery/layout.py`) says what an installation consists of**, used for installing and for comparing. A test fails if a file under `etc/` is missing from it.
+- **Maps stay out of Git**; their list with checksums is in it.
+
 ## Timekeeping with network, satellites and RTC (2026-12-18)
 
 - Full account: `docs/TIMEKEEPING.md`.

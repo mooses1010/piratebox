@@ -1,0 +1,11 @@
+# NOT INSTALLED by anything. See docs/DISASTER-RECOVERY.md, part 8.
+[Unit]
+Description=Weekly PirateBox portable backup
+
+[Timer]
+OnCalendar=Sun 04:30
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -48,6 +48,7 @@ import json
 import logging
 import math
 import os
+import re
 import signal
 import sys
 import time
@@ -78,7 +79,23 @@ except Exception:  # noqa: BLE001 - same reason
     clock_module = None
 
 DEVICE_BY_ID_GLOB = "/dev/serial/by-id/*"
-KNOWN_BRIDGE_SERIAL = "5CBB028993"  # WCH CH9102 bridge, commissioned 2026-09-07 - see docs/OPERATIONAL-DECISIONS.md
+
+def hardware_setting(key, default, path="/etc/piratebox/hardware.conf"):
+    """Optional `key=value` file for replaced hardware; without it nothing changes."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                k, _, v = line.partition("=")
+                if k.strip() == key and re.fullmatch(r"[A-Za-z0-9_-]+", v.strip()):
+                    return v.strip()
+    except (OSError, ValueError):
+        pass
+    return default
+
+
+# WCH CH9102 bridge, commissioned 2026-09-07 - see docs/OPERATIONAL-DECISIONS.md.
+# A replacement board is named in /etc/piratebox/hardware.conf (docs/DISASTER-RECOVERY.md).
+KNOWN_BRIDGE_SERIAL = hardware_setting("esp32_bridge_serial", "5CBB028993")
 BAUD = 115200
 SERIAL_READ_TIMEOUT_S = 1.0
 
@@ -169,7 +186,7 @@ def find_device_path():
                     "ESP32 supervisor bridge %s not present - staying disconnected. "
                     "Other WCH USB-serial device(s) present are NOT used (they may be "
                     "mesh radios): %s. If the supervisor board/bridge was intentionally "
-                    "swapped, update KNOWN_BRIDGE_SERIAL in this file.",
+                    "swapped, set esp32_bridge_serial= in /etc/piratebox/hardware.conf.",
                     KNOWN_BRIDGE_SERIAL, result["others"])
             else:
                 log.info("ESP32 supervisor bridge %s not present - waiting for it.", KNOWN_BRIDGE_SERIAL)

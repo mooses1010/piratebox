@@ -165,6 +165,7 @@ error by itself, just a prompt to do the same file-level check.
 | Wi-Fi / AP adapter / external-AP migration architecture | **`docs/EXTERNAL-AP-ARCHITECTURE-DESIGN.md`** - stable interface identity, radio role model, boot fallback, NetworkManager ownership, regulatory domain, migration/rollback plan. Earlier history: `docs/OPERATIONAL-DECISIONS.md` → "Wi-Fi adapter notes / planned hardware" (grep for the heading). |
 | Deployment mechanism (repo → live) | `piratebox_deploy.sh` header comments + `docs/OPERATIONAL-DECISIONS.md` → "Claude deployment/mode-switch automation" |
 | Backup / restore of live community data | `tools/backup_piratebox_data.sh`, `tools/restore_piratebox_data.sh` header comments + `docs/OPERATIONAL-DECISIONS.md` → "Stage 25: Backup / Restore for Live Community Data" |
+| Rebuilding from nothing, portable off-device backups, fresh installation | **`docs/DISASTER-RECOVERY.md`** - `recovery/`; a new config file, service, program or kind of data must be added to `recovery/layout.py` or `GROUPS` in `recovery/backup.py`; never run `recovery/install.py install` on the live box |
 | Known-good rollback points | `docs/CHECKPOINTS.md` |
 | Git remote model (`origin`/`upstream`), Git LFS asset | `docs/OPERATIONAL-DECISIONS.md` → "Repository migrated off the upstream fork network" |
 | Full decision/implementation history, anything not listed above | `docs/OPERATIONAL-DECISIONS.md` — see the warning in §4 before reading it as a task list |

@@ -1,0 +1,15 @@
+# NOT INSTALLED by anything. See docs/DISASTER-RECOVERY.md, part 8.
+[Unit]
+Description=PirateBox portable backup to the chosen destination
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Root, because keys and service data are readable by nobody else. The program
+# is a root-owned copy, so the project folder cannot change what root runs.
+# Replace usb and the two folders by your own.
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/piratebox-backup export usb --config /etc/piratebox/export.conf --operator-home /home/moose --project /home/moose/piratebox
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=300M
+TimeoutStartSec=3h

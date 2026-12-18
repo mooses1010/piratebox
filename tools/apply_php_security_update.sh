@@ -92,7 +92,7 @@ FPM_POOL="/etc/php/${PHP_SERIES}/fpm/pool.d/www.conf"
 DROPIN_NAME="99-piratebox-security.ini"
 DROPIN_LIVE="/etc/php/${PHP_SERIES}/fpm/conf.d/${DROPIN_NAME}"
 DROPIN_SRC="${REPO_ROOT}/etc/php/${PHP_SERIES}/fpm/conf.d/${DROPIN_NAME}"
-BACKUP_ROOT="/home/moose/piratebox-backups"
+BACKUP_ROOT="/home/${PIRATEBOX_USER:-moose}/piratebox-backups"
 
 run() { # echo + execute, or just echo under --dry-run
     if [ "$DRY_RUN" -eq 1 ]; then echo "  [dry-run] $*"; else echo "  + $*"; "$@"; fi

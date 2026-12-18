@@ -10,7 +10,8 @@
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BACKUP_DIR="/home/moose/piratebox-backups/ap-health-pre-$(date +%Y%m%d-%H%M%S)"
+OPERATOR=${PIRATEBOX_USER:-moose}   # the account that owns the project folder
+BACKUP_DIR="/home/$OPERATOR/piratebox-backups/ap-health-pre-$(date +%Y%m%d-%H%M%S)"
 
 echo "== Pre-flight =="
 python3 -m py_compile "$REPO_DIR/piratebox_ap_health.py"
@@ -22,7 +23,7 @@ mkdir -p "$BACKUP_DIR"
 for f in piratebox_status_helper.sh piratebox_ap_health.py; do
     [ -f "/usr/local/bin/$f" ] && cp -a "/usr/local/bin/$f" "$BACKUP_DIR/" && echo "  saved $f"
 done
-chown -R moose:moose "$BACKUP_DIR"
+chown -R "$OPERATOR:$OPERATOR" "$BACKUP_DIR"
 
 echo "== Install =="
 install -m 0755 -o root -g root "$REPO_DIR/piratebox_ap_health.py" /usr/local/bin/piratebox_ap_health.py

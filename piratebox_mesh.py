@@ -53,6 +53,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import piratebox_mesh_policy as policy_mod  # noqa: E402
 import piratebox_mesh_proto as proto  # noqa: E402
 
+
+def hardware_setting(key, default, path="/etc/piratebox/hardware.conf"):
+    """Optional `key=value` file for replaced hardware; without it nothing changes."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                k, _, v = line.partition("=")
+                if k.strip() == key and re.fullmatch(r"[A-Za-z0-9_-]+", v.strip()):
+                    return v.strip()
+    except (OSError, ValueError):
+        pass
+    return default
+
+
 VERSION = "2.0"
 DATA_DIR = "/var/www/html/data/mesh"
 STATE_DIR = "/var/lib/piratebox-mesh"
@@ -62,7 +76,8 @@ BY_ID = "/dev/serial/by-id"
 # KNOWN_BRIDGE_SERIAL - equality is tested). Never opened by this daemon,
 # whatever is selected. Both daemons also open ports with an exclusive lock,
 # so neither can use a port the other holds.
-EXCLUDED_SERIALS = {"5CBB028993"}
+# A replaced board is named in /etc/piratebox/hardware.conf.
+EXCLUDED_SERIALS = {"5CBB028993", hardware_setting("esp32_bridge_serial", "5CBB028993")}
 
 # USB IDs commonly found on mesh radios. A HINT for the operator only - many
 # unrelated devices share these bridge chips; nothing is opened because of it.

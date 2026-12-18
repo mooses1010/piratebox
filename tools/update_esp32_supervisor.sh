@@ -24,7 +24,8 @@ USER_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
 as_user() { runuser -u "$SUDO_USER" -- env HOME="$USER_HOME" "$@"; }
 PY="$USER_HOME/.venvs/esp32-toolchain/bin/python3"
 ESPTOOL="$USER_HOME/.platformio/packages/tool-esptoolpy/esptool.py"
-DEV=/dev/serial/by-id/usb-1a86_USB_Single_Serial_5CBB028993-if00
+ESP32_SERIAL="$(sed -n 's/^esp32_bridge_serial=\([A-Za-z0-9_-]\{1,\}\)$/\1/p' /etc/piratebox/hardware.conf 2>/dev/null | tail -n1 || true)"
+DEV=/dev/serial/by-id/usb-1a86_USB_Single_Serial_${ESP32_SERIAL:-5CBB028993}-if00
 BIN=/usr/local/bin
 SERVICE=piratebox-esp32-supervisor.service
 EXPORT=/run/piratebox-esp32/esp32-public.json

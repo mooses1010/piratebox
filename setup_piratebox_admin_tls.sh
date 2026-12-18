@@ -42,8 +42,9 @@ SNIP=$T/etc/nginx/snippets/piratebox-admin-http.conf
 SITE=$T/etc/nginx/sites-available/piratebox-admin-tls
 SITE_LINK=$T/etc/nginx/sites-enabled/piratebox-admin-tls
 DEFAULT=$T/etc/nginx/sites-available/default
+OPERATOR=${PIRATEBOX_USER:-moose}   # the account that owns the project folder
 BACKUP_ROOT=${T:+$T/backups}
-BACKUP_ROOT=${BACKUP_ROOT:-/home/moose/piratebox-backups}
+BACKUP_ROOT=${BACKUP_ROOT:-/home/$OPERATOR/piratebox-backups}
 action=${1:-}
 
 need_root() { [ -n "$T" ] || [ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }; }
@@ -76,7 +77,7 @@ backup_nginx() {
     local f
     for f in "$DEFAULT" "$SNIP" "$SITE"; do [ -e "$f" ] && cp -a "$f" "$BACKUP/"; done
     [ -L "$SITE_LINK" ] && echo yes > "$BACKUP/site-was-enabled"
-    own -R moose:moose "$BACKUP"
+    own -R "$OPERATOR:$OPERATOR" "$BACKUP"
     echo "  nginx files backed up to $BACKUP"
 }
 restore_nginx() {

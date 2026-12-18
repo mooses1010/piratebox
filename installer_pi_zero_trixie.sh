@@ -1,6 +1,8 @@
 #!/bin/bash
 
 # PirateBox Installer Script
+# OUTDATED: leaves out much of the present system. Use recovery/install.py
+# (docs/DISASTER-RECOVERY.md). Kept for reference.
 # Run this script as root: sudo ./installer.sh
 
 set -e

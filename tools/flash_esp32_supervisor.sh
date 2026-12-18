@@ -19,7 +19,9 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FIRMWARE_DIR="$REPO_DIR/esp32-firmware"
 PIO="$HOME/.venvs/esp32-toolchain/bin/pio"
-KNOWN_SERIAL="5CBB028993"
+# A replaced board is named in /etc/piratebox/hardware.conf (docs/DISASTER-RECOVERY.md).
+KNOWN_SERIAL="$(sed -n 's/^esp32_bridge_serial=\([A-Za-z0-9_-]\{1,\}\)$/\1/p' /etc/piratebox/hardware.conf 2>/dev/null | tail -n1 || true)"
+KNOWN_SERIAL="${KNOWN_SERIAL:-5CBB028993}"
 EXPECTED_DEV="/dev/serial/by-id/usb-1a86_USB_Single_Serial_${KNOWN_SERIAL}-if00"
 
 if [ ! -x "$PIO" ]; then
@@ -32,8 +34,8 @@ if [ ! -e "$EXPECTED_DEV" ]; then
     echo "ERROR: expected device not found: $EXPECTED_DEV" >&2
     echo "This board's known WCH bridge serial ($KNOWN_SERIAL) isn't present." >&2
     echo "Refusing to flash an unrelated/guessed tty device." >&2
-    echo "If this board's bridge was intentionally swapped, update KNOWN_SERIAL" >&2
-    echo "here AND in piratebox_esp32_supervisor.py's KNOWN_BRIDGE_SERIAL." >&2
+    echo "If this board's bridge was intentionally swapped, set" >&2
+    echo "esp32_bridge_serial= in /etc/piratebox/hardware.conf (docs/DISASTER-RECOVERY.md)." >&2
     ls -la /dev/serial/by-id/ 2>&1 >&2 || true
     exit 1
 fi

@@ -1,0 +1,23 @@
+# Where portable backups go. Installed by hand as /etc/piratebox/export.conf
+# (root, 0600) once you have chosen a place: docs/DISASTER-RECOVERY.md, part 8.
+# Never write a password here; name the file that holds it.
+
+[usb]
+# A drive or a mounted network share. It must have been prepared once with
+# `backup.py init`; an unmounted drive is noticed and refused.
+type = folder
+path = /mnt/piratebox-backup/piratebox
+assets = maps,documents
+passphrase_file = /etc/piratebox/backup-passphrase
+
+[nas]
+# Another computer or a NAS over SSH (key login; host key accepted beforehand).
+type = ssh
+host = backupuser@nas.local
+port = 22
+path = /volume1/backups/piratebox
+identity_file = /root/.ssh/piratebox-backup
+assets = maps,documents
+# Instead of a passphrase: a public key. PirateBox can then make backups but
+# not open them, so a stolen box gives nothing away.
+recipient_file = /etc/piratebox/backup-public-key.asc

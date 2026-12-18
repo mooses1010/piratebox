@@ -62,3 +62,6 @@ __pycache__/
 var/www/html/public/utility/maps/library/files
 var/www/html/public/utility/maps/library/orig
 var/www/html/public/utility/maps/library/thumbs
+
+# Installation choices of one computer (recovery/install.conf.example is the template)
+/recovery/install.conf

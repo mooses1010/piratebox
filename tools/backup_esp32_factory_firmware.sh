@@ -46,7 +46,9 @@ BACKUP_DIR="$HOME/piratebox-esp32-firmware-backups"
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_FILE="$BACKUP_DIR/esp32s3-n16r8-factory-${TIMESTAMP}.bin"
 FLASH_SIZE_BYTES=$((16 * 1024 * 1024))
-KNOWN_SERIAL="5CBB028993"
+# A replaced board is named in /etc/piratebox/hardware.conf (docs/DISASTER-RECOVERY.md).
+KNOWN_SERIAL="$(sed -n 's/^esp32_bridge_serial=\([A-Za-z0-9_-]\{1,\}\)$/\1/p' /etc/piratebox/hardware.conf 2>/dev/null | tail -n1 || true)"
+KNOWN_SERIAL="${KNOWN_SERIAL:-5CBB028993}"
 EXPECTED_DEV="/dev/serial/by-id/usb-1a86_USB_Single_Serial_${KNOWN_SERIAL}-if00"
 
 mkdir -p "$BACKUP_DIR"

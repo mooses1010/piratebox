@@ -1,0 +1,33 @@
+# PirateBox installation choices. Copy to recovery/install.conf and edit.
+# Explained in docs/DISASTER-RECOVERY.md. No passwords belong here.
+
+[piratebox]
+# Account that owns the project folder and runs updates. Must already exist
+# (Raspberry Pi Imager creates it).
+user = moose
+
+# Visitor Wi-Fi: mt7612u = external USB adapter with that chip (ALFA AWUS036ACM),
+#                builtin = the Pi's own Wi-Fi (less range)
+wifi_adapter = mt7612u
+ssid = PirateBox
+channel = 6
+country = US
+
+# Battery board. There is no default on purpose: battery protection must never
+# be left out by accident. Answer waveshare-hat-d or none.
+battery =
+
+# Hardware clock: ds3231 or none
+rtc = ds3231
+
+# yes or no. Everything here can be added later by changing it and running
+# the installer again.
+oled = yes
+buttons = yes
+esp32 = yes
+mesh = yes
+fieldsync = yes
+
+# USB serial number of the ESP32 board's "COM" connector. Leave empty for the
+# original board; find a new one with: python3 recovery/check.py hardware
+esp32_serial =

@@ -86,6 +86,12 @@ see "Two-QR PirateBox Onboarding Restored").
 
 ## Installation
 
+**Use [docs/DISASTER-RECOVERY.md](docs/DISASTER-RECOVERY.md), part 3:**
+`recovery/install.py` sets up a fresh Raspberry Pi OS Lite (64-bit, Debian 13)
+with everything the current PirateBox has. The same guide covers backups and
+replacing a lost card. The steps below are the older manual way; they explain
+the parts but leave out much of the present system.
+
 ### 0. Get the repository (Git LFS required)
 
 This repository stores one large reference file (the "American

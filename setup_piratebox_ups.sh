@@ -41,7 +41,8 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BACKUP_DIR="/home/moose/piratebox-backups/ups-hat-d-pre-$(date +%Y%m%d-%H%M%S)"
+OPERATOR=${PIRATEBOX_USER:-moose}   # the account that owns the project folder
+BACKUP_DIR="/home/$OPERATOR/piratebox-backups/ups-hat-d-pre-$(date +%Y%m%d-%H%M%S)"
 
 FILES_0755="piratebox_ups.py piratebox_status_helper.sh piratebox_ap_health.py piratebox_history_sampler.py piratebox_oled_daemon.py set_piratebox_ups_autoshutdown.sh piratebox_power_journal.py"
 FILES_0644="piratebox_glance.py piratebox_ups_shutdown.py"
@@ -63,7 +64,7 @@ for f in $FILES_0755 $FILES_0644; do
         echo "  backed up: $f"
     fi
 done
-chown -R moose:moose "$BACKUP_DIR"
+chown -R "$OPERATOR:$OPERATOR" "$BACKUP_DIR"
 
 echo
 echo "== Installing to /usr/local/bin (root:root) =="

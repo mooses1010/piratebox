@@ -2376,3 +2376,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Rollback:** `sudo bash tools/update_timekeeping.sh --undo /var/lib/piratebox-clock/update-20261218-035532`.
 - **Simulated only:** takeover by satellites and handing back, holdover, wrong or missing sources, receiver restarts, RTC-backed start, DST and midnight.
 - **Accepted as complete by the operator (2026-12-18); physical checks deferred to future use:** real network loss and return, cold boot without network (RTC error at power-on), coin cell voltage and seating. OLED line not yet confirmed by eye. How to read the results later: `docs/TIMEKEEPING.md` "Checks left for later".
+
+## 2026-12-18 - Disaster recovery: portable backups, installer, guide (repository only)
+- **Live:** nothing. No deployment, installation or restart; the project folder on PirateBox was left at `059bce7`. Account: `docs/DISASTER-RECOVERY.md`.
+- **New:** `recovery/backup.py`, `install.py`, `layout.py`, `check.py`, `maps.py` with `maps-manifest.json`; example units in `recovery/activate/`. A replaced ESP32 is named in `/etc/piratebox/hardware.conf`; scripts accept `PIRATEBOX_USER`. Defaults are unchanged.
+- **Tests:** all 83 test files pass in a separate copy. New: `test_recovery_backup.py`, `test_recovery_install.py` (invented data, temporary folders, recorded commands). `check.py` compared the tables read-only with the running box: no difference.
+- **Not validated:** a real installation, a restore of real data, replacement hardware, a real NAS. Acceptance list: guide, part 10.
+- **Rollback:** revert the commit; the live system does not use any of it.
