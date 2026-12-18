@@ -34,6 +34,24 @@ MODULES=(piratebox_esp32_supervisor.py piratebox_esp32_client.py piratebox_ds18b
          piratebox_hardware_health.py piratebox_history.py piratebox_history_sampler.py piratebox_esp32_bh1750.py)
 WANT="$(sed -n 's/.*PIRATEBOX_FW_VERSION=\\"\([0-9.]*\)\\".*/\1/p' "$REPO/esp32-firmware/platformio.ini")"
 
+# Preflight: everything used below, checked before anything is touched.
+missing=()
+for c in runuser getent systemctl install sha256sum stat od tr df awk sed grep seq tail python3; do
+    command -v "$c" >/dev/null || missing+=("$c")
+done
+for f in "$PY" "$ESPTOOL" "$USER_HOME/.venvs/esp32-toolchain/bin/pio" "$REPO/tools/flash_esp32_supervisor.sh" \
+         "$REPO/tools/update_progression.sh" "${MODULES[@]/#/$REPO/}"; do
+    [ -e "$f" ] || missing+=("$f")
+done
+[ -n "$WANT" ] || missing+=("firmware version in esp32-firmware/platformio.ini")
+free_kb="$(df -Pk "$USER_HOME" | awk 'NR==2 {print $4}')"
+[ "$free_kb" -ge 51200 ] || missing+=("50 MB free space in $USER_HOME")
+if [ "${#missing[@]}" -gt 0 ]; then
+    echo "Nothing was changed. Missing:" >&2
+    printf '  %s\n' "${missing[@]}" >&2
+    exit 1
+fi
+
 [ -e "$DEV" ] || { echo "The supervisor board is not connected ($DEV). Nothing changed." >&2; exit 1; }
 
 echo "== 1/6 Building firmware $WANT and checking the Python files =="
@@ -51,7 +69,7 @@ cp -p /var/lib/piratebox-esp32/*.json "$KEEP/" 2>/dev/null || true
 # First 4 MB: everything the partition table covers. The file only appears
 # once the read is complete.
 as_user "$PY" "$ESPTOOL" -b 460800 -p "$DEV" read_flash 0 0x400000 "$KEEP/firmware-0x0-4MB.bin" | tail -3
-[ "$(stat -c %s "$KEEP/firmware-0x0-4MB.bin")" -eq 4194304 ] && [ "$(head -c1 "$KEEP/firmware-0x0-4MB.bin" | xxd -p)" = e9 ] \
+[ "$(stat -c %s "$KEEP/firmware-0x0-4MB.bin")" -eq 4194304 ] && [ "$(od -An -N1 -tx1 "$KEEP/firmware-0x0-4MB.bin" | tr -d ' ')" = e9 ] \
     || { echo "The backup is not a valid image. Nothing was flashed." >&2; exit 1; }
 (cd "$KEEP" && sha256sum firmware-0x0-4MB.bin > SHA256SUMS)
 chown -R "$SUDO_USER": "$KEEP"
