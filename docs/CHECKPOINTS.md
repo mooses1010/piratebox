@@ -2356,3 +2356,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Verified live:** real fix, altitude steadied by pressure, 0 m counted in a minute at rest; progression kept (3060 XP, level 12, 21 achievements); public pages and feeds give no trip figures by default; private file still 0640. Supervisor uses 1.66667 % of one core and 17 MB, OLED daemon 0.716667 % and 32 MB.
 - **Rollback:** services `sudo bash tools/update_voyage_computer.sh --undo /var/lib/piratebox-esp32/update-20261218-021119`; Captain's Log and OLED files in `/var/lib/piratebox-oled/update-20261218-021121/`; web `~/piratebox-backups/voyage-pre-pre-20261218-020748/`.
 - **Not validated:** any real journey (distance, climb, battery and mesh figures), a trip started from the live admin page, the operator's own screens, the physical OLED trip page.
+
+## 2026-12-18 - Live Display refinements
+- **Live:** web `69b3216` (`includes/live_display.php`, `display/display.css`, `display/display.js`). Account: `docs/LIVE-DISPLAY-DESIGN.md` §17.
+- **Tests:** all 77 test files pass; `test_display_fit.py` now also covers the viewing preference and alert scrolling. Layout, wheel and touch scrolling checked in a temporary Chromium, removed afterwards.
+- **Verified live:** files match, pages answer, no failed services, radio name still private, no node IDs or coordinates in the display feed.
+- **Rollback:** `~/piratebox-backups/ld-refine-pre-pre-20261218-031426/`.
+- **Not validated:** the operator's own monitor and TV; dragging the scrollbar with a mouse (the test browser has none); Firefox and Safari.
