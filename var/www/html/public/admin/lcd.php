@@ -32,6 +32,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         http_response_code(403);
         exit('Invalid CSRF token.');
     }
+    if (isset($_POST['heart_now'])) {
+        $_SESSION['lcd_result'] = piratebox_lcd_ask_heart() ? [true, 'The heart beats on the LCD now, for about ten seconds.'] : [false, 'Could not ask for the heart.'];
+        header('Location: /admin/lcd.php', true, 303);
+        exit;
+    }
     $_SESSION['lcd_result'] = piratebox_lcd_save(piratebox_lcd_from_post($_POST)) ? [true, 'Saved.'] : [false, 'Could not be saved - nothing was changed.'];
     header('Location: /admin/lcd.php', true, 303);
     exit;
@@ -84,6 +89,13 @@ $options = static function (string $name, array $all) use ($s, $h): void {
             <li>Address <?= $h($hw['address']) ?> on its own bus <?= $h($hw['bus']) ?>, wiring pattern <?= $h($hw['pinmap']) ?></li>
             <li>Connected <?= (int) $run['connects'] ?> time(s), <?= (int) $run['errors'] ?> error(s)<?= !empty($run['error']) ? ', last: ' . $h($run['error']) : '' ?><?= isset($run['retry_in_s']) ? ', next try in ' . (int) $run['retry_in_s'] . ' s' : '' ?></li>
         </ul>
+        <?php if ($run['state'] === 'showing'): ?>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>">
+            <button type="submit" name="heart_now" value="1">Show the heart on the LCD now</button>
+            <span class="muted">A warning on the LCD goes first.</span>
+        </form>
+        <?php endif; ?>
         <?php endif; ?>
         <?php endif; ?>
 

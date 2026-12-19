@@ -13,6 +13,7 @@ mkdir("$tmp/d");
 mkdir("$tmp/t");
 define('PIRATEBOX_LCD_FILE', "$tmp/d/lcd.json");
 define('PIRATEBOX_LCD_SOCKET', "$tmp/lcd.sock");
+define('PIRATEBOX_LCD_HEART', "$tmp/d/lcd-heart.json");
 require_once "$web/includes/lcd.php";
 $pass = $fail = 0;
 function ok(string $what, bool $cond): void
@@ -57,7 +58,7 @@ while True:
     c, _ = s.accept()
     subprocess.run([sys.executable, sys.argv[2], "answer"], stdin=c, stdout=c); c.close()
 PY, PIRATEBOX_LCD_SOCKET, "$repo/piratebox_lcd.py"], [], $x);
-file_put_contents("$tmp/pre.php", '<?php define("PIRATEBOX_LCD_FILE", ' . var_export(PIRATEBOX_LCD_FILE, true) . ');define("PIRATEBOX_LCD_SOCKET", (string) (isset($_SERVER["HTTP_X_NO_SOCKET"]) ? "/nowhere" : '
+file_put_contents("$tmp/pre.php", '<?php define("PIRATEBOX_LCD_FILE", ' . var_export(PIRATEBOX_LCD_FILE, true) . ');define("PIRATEBOX_LCD_HEART", ' . var_export(PIRATEBOX_LCD_HEART, true) . ');define("PIRATEBOX_LCD_SOCKET", (string) (isset($_SERVER["HTTP_X_NO_SOCKET"]) ? "/nowhere" : '
     . var_export(PIRATEBOX_LCD_SOCKET, true) . '));if (isset($_SERVER["HTTP_X_TEST_IP"])) $_SERVER["REMOTE_ADDR"] = $_SERVER["HTTP_X_TEST_IP"];');
 $ini = (string) file_get_contents("$repo/etc/php/8.4/fpm/php.ini");
 preg_match('/^open_basedir *= *(\S+)/m', $ini, $m);
@@ -120,6 +121,13 @@ ok('saved, then redirected', str_contains($head, ' 303 ') && $s['enabled'] && $s
 ok('the LCD program reads the same', json_decode($py('print(json.dumps(l.settings(json.load(open(sys.stdin.read())))))', PIRATEBOX_LCD_FILE), true) == $s);
 [$b] = $get('/admin/lcd.php');
 ok('shown as saved', str_contains($b, 'Saved.') && str_contains($b, 'value="21:30"') && strpos($b, 'name="p[mesh][on]"') < strpos($b, 'name="p[time][on]"'));
+ok('no heart button without a running LCD', !str_contains($b, 'name="heart_now"'));
+$before = file_get_contents(PIRATEBOX_LCD_FILE);
+$get('/admin/lcd.php', ['csrf_token' => 'bad', 'heart_now' => 1]);
+ok('the heart needs the token too', !file_exists(PIRATEBOX_LCD_HEART));
+$get('/admin/lcd.php', ['csrf_token' => $m[1], 'heart_now' => 1]);
+ok('the heart is asked for, settings stay', abs((json_decode((string) @file_get_contents(PIRATEBOX_LCD_HEART), true)['at'] ?? 0) - time()) < 5
+    && file_get_contents(PIRATEBOX_LCD_FILE) === $before);
 ok('no hardware setting on the page', !preg_match('/name="(approved|address|pinmap|bus)"/', $b));
 
 echo "$pass passed, $fail failed\n";

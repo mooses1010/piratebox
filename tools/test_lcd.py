@@ -523,9 +523,10 @@ class Service(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.file = os.path.join(self.dir.name, "lcd.json")
         self.state = os.path.join(self.dir.name, "state.json")
-        old = lcd.SETTINGS
-        lcd.SETTINGS = self.file
-        self.addCleanup(setattr, lcd, "SETTINGS", old)
+        self.asked = os.path.join(self.dir.name, "heart.json")
+        for name, value in (("SETTINGS", self.file), ("ASKED", self.asked)):
+            self.addCleanup(setattr, lcd, name, getattr(lcd, name))
+            setattr(lcd, name, value)
         self.t, self.opened = 1000.0, []
         self.sim = panel.SimPanel()
         self.sim.close = lambda: None
@@ -625,6 +626,27 @@ class Service(unittest.TestCase):
                     self.t += d.step()
                     self.assertLessEqual(self.t - changed, 2.0)
                 self.assertGreater(self.t, start)
+
+    def test_the_heart_on_request(self):
+        self.put(enabled=True, personality=False, heart="off")
+        lcd.write_state({"at": time.time() - 3600}, self.asked)     # long ago: not now
+        d = self.daemon()
+        self.spin(d, 20)
+        self.assertNotEqual(d.director.scene_name, "heart")
+        self.assertEqual(lcd.main(["heart"]), 0)
+        self.spin(d, 2)
+        self.assertEqual(d.director.scene_name, "heart")
+        self.assertIn(tuple(self.sim.cgram[:8]), [tuple(g) for p in scenes.POSES for g in scenes.heart(p).glyphs.values()])
+        self.spin(d, 12)
+        self.assertNotEqual(d.director.scene_name, "heart")         # once, then the pages again
+        self.spin(d, 60)
+        self.assertNotEqual(d.director.scene_name, "heart")
+        self.data = copy.deepcopy(self.data)
+        self.data["status"]["ups"]["alert"]["level"] = "critical"
+        lcd.write_state({"at": time.time()}, self.asked)
+        self.spin(d, 4)
+        self.assertIn("CRITICALLY", "".join(self.sim.text()))       # a warning goes first
+        self.assertEqual(self.sim.faults, [])
 
     def test_switch_off_leaves_it_dark_and_empty(self):
         self.put(enabled=True)

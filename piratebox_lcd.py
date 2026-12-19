@@ -11,6 +11,7 @@ only bus 7, the LCD's own: battery monitor, clock and OLED live on bus 1.
   piratebox_lcd.py html FILE          a preview page to open in any browser
   piratebox_lcd.py check              is the hardware file valid? (opens nothing)
   piratebox_lcd.py identify|trial     with the LCD wired, see the guide
+  piratebox_lcd.py heart              shows the heart on the running LCD now
   piratebox_lcd.py daemon | answer    used by systemd
 """
 import argparse
@@ -36,6 +37,8 @@ log = logging.getLogger("piratebox-lcd")
 HARDWARE = "/etc/piratebox/lcd.conf"
 SETTINGS = "/var/www/html/data/lcd.json"
 STATE = "/run/piratebox-lcd/state.json"
+ASKED = "/var/www/html/data/lcd-heart.json"      # {"at": time}: the admin page's button, or `heart`
+ASKED_FOR_S = 20.0                  # older than this is not "now" any more
 BUS = 7                             # its own wires (GPIO5/6); not a setting, so it cannot point at bus 1
 ADDRESSES = tuple(range(0x20, 0x28)) + tuple(range(0x38, 0x40))     # PCF8574, PCF8574A
 RETRY_S = (5, 10, 30, 60, 120, 300)
@@ -144,6 +147,7 @@ class Director:
         self.heart_setting = None
         self.low_5v_at = None
         self.dark_because = None
+        self.heart_asked = False
 
     # moments worth marking
     def _notice(self, d, now):
@@ -274,6 +278,9 @@ class Director:
         if not calm:
             self.scene = None                       # at once, mid-beat if need be
             self.greet = False
+        elif self.heart_asked:                      # by the operator: now, whatever the personality setting
+            self._play("heart", scenes.heartbeat(), now)
+        self.heart_asked = False
         if level in ("shutdown", "critical"):
             self.page, self.page_until = None, now
             self.warning = None
@@ -469,6 +476,7 @@ class Daemon:
         self.director = Director()
         self.d, self.d_at, self.settings = None, -1e9, settings(None)
         self.checked = self.resynced = self.stated = -1e9
+        self.asked_at = None
 
     def drop(self, why, now):
         if self.last_error != str(why):
@@ -492,10 +500,17 @@ class Daemon:
         self.mismatches = 0
         log.info("LCD ready on bus %d, address 0x%02x.", BUS, self.hw.address)
 
+    def asked(self):
+        """Has the operator asked for the heart since the last look?"""
+        at = pages.get(pages._json(ASKED), "at", kind=float)
+        new, self.asked_at = at is not None and at != self.asked_at, at
+        return new and abs(time.time() - at) < ASKED_FOR_S
+
     def step(self):
         """One round; returns the seconds to wait."""
         now = self.clock()
         s = settings(pages._json(SETTINGS))
+        asked = self.asked()
         if not (s["enabled"] and self.hw.approved):
             if self.screen is not None:
                 self.close()
@@ -507,6 +522,7 @@ class Daemon:
         # Reports change every few seconds at most; the clock page counts seconds.
         if self.d is None or now - self.d_at >= (0.9 if self.director.scene or self.director.page == "time" else 2.0) or s != self.settings:
             self.d, self.d_at, self.settings = self.gather(motion=s["motion"]), now, s
+        self.director.heart_asked = asked
         frame, light, wait = self.director.tick(self.d, s, now)
         try:
             if self.screen is None:
@@ -631,7 +647,7 @@ def main(argv=None):
     p.add_argument("--demo", choices=("home", "voyage", "emergency", "bare"))
     p.add_argument("--dots", action="store_true")
     sub.add_parser("html").add_argument("file")
-    for name in ("daemon", "answer", "check"):
+    for name in ("daemon", "answer", "check", "heart"):
         sub.add_parser(name)
     for name in ("identify", "trial"):
         p = sub.add_parser(name)
@@ -639,6 +655,7 @@ def main(argv=None):
         if name == "trial":
             p.add_argument("--address", type=lambda v: int(v, 16), required=True)
             p.add_argument("--pinmap", default="common")
+            p.add_argument("--hold", type=int, default=8, help="seconds the text stays, for setting the contrast")
             p.add_argument("--backlight-active", choices=("high", "low"), default="high")
     a = ap.parse_args(argv)
     try:
@@ -668,6 +685,11 @@ def main(argv=None):
             hw = read_hardware()
             print(f"bus {BUS}, address 0x{hw.address:02x}, pinmap {hw.pin_name}, approved: {'yes' if hw.approved else 'NO'}")
             return 0 if hw.approved else 3
+        elif a.cmd == "heart":
+            write_state({"at": time.time()}, ASKED)
+            if pages.get(pages._json(ASKED), "at", kind=float) is None or time.time() - pages._json(ASKED)["at"] > 5:
+                raise ValueError("could not ask; run it with sudo")
+            print("Asked. It beats within a second or two, unless the LCD is off or shows a warning.")
         elif a.cmd == "identify":
             operator_bus(a.wired)
             found = []
@@ -689,7 +711,7 @@ def main(argv=None):
             screen.start()
             screen.show(lines("Row 1: PirateBox LCD", "Row 2: " + a.pinmap[:13], "Row 3: °♥⚓▲▼⚡", "Row 4: 0123456789abc"))
             print("Read the four rows now. The light goes off and on, then the heart beats.")
-            time.sleep(8)
+            time.sleep(max(1, min(600, a.hold)))
             screen.backlight(False)
             time.sleep(2)
             screen.backlight(True)

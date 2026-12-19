@@ -4,6 +4,8 @@
 #
 #   sudo bash tools/install_lcd.sh preview     programs, admin page and preview.
 #                                              No display, no I2C, no restart.
+#   sudo bash tools/install_lcd.sh bus-now     the LCD's own I2C bus until the next
+#                                              reboot only, for a first test
 #   sudo bash tools/install_lcd.sh bus         adds the LCD's own I2C bus to the
 #                                              start-up settings (next reboot)
 #   sudo bash tools/install_lcd.sh activate    starts the display service; only
@@ -72,6 +74,17 @@ PY
     "$BIN/piratebox_deploy.sh"
     echo "DONE. Preview: /admin/lcd.php. Previous files: $KEEP"
     ;;
+bus-now)
+    if [ -e /dev/i2c-7 ]; then echo "/dev/i2c-7 is already there. Nothing changed."; exit 0; fi
+    for n in 5 6; do
+        if ! pinctrl get "$n" | grep -qE "^ *$n: ip"; then echo "GPIO$n is in use. Nothing changed." >&2; exit 1; fi
+    done
+    IFS=, read -ra ARGS <<< "${LINE#dtoverlay=}"        # the same values as at start-up
+    dtoverlay "${ARGS[@]}"
+    udevadm settle
+    [ -e /dev/i2c-7 ] || { echo "The bus did not appear." >&2; exit 1; }
+    echo "DONE. /dev/i2c-7 exists until the next reboot; the start-up settings are unchanged."
+    ;;
 bus)
     if grep -qxF "$LINE" "$BOOT"; then echo "Already there. Nothing changed."; exit 0; fi
     if grep -qE '^[[:space:]]*(dtoverlay=i2c-gpio|.*bus=7)' "$BOOT"; then echo "$BOOT already sets up another software I2C bus. Nothing changed; please look at it first." >&2; exit 1; fi
@@ -108,7 +121,7 @@ remove)
     echo "DONE. Kept: $CONF and the choices made on the admin page. Unplug the LCD only with the power off."
     ;;
 *)
-    sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

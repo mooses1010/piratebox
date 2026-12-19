@@ -13,6 +13,9 @@ if (!defined('PIRATEBOX_LCD_FILE')) {
 if (!defined('PIRATEBOX_LCD_SOCKET')) {
     define('PIRATEBOX_LCD_SOCKET', '/run/piratebox-lcd-preview.sock');
 }
+if (!defined('PIRATEBOX_LCD_HEART')) {
+    define('PIRATEBOX_LCD_HEART', __DIR__ . '/../data/lcd-heart.json');   // when the operator last asked for the heart
+}
 // The same pages, limits and defaults as piratebox_lcd.py; test_lcd_web.php compares them.
 const PIRATEBOX_LCD_PAGES = [
     'overview' => 'System overview', 'time' => 'Time and date', 'power' => 'Power and endurance', 'environment' => 'Climate and light',
@@ -85,8 +88,19 @@ if (!function_exists('piratebox_lcd_settings')) {
     {
         $s = piratebox_lcd_clean($s);
         $s['durations'] = (object) $s['durations'];
-        $tmp = PIRATEBOX_LCD_FILE . '.tmp.' . getmypid();
-        if (@file_put_contents($tmp, json_encode($s, JSON_PRETTY_PRINT)) === false || !@rename($tmp, PIRATEBOX_LCD_FILE)) {
+        return piratebox_lcd_write(PIRATEBOX_LCD_FILE, $s);
+    }
+
+    /** The heart, now, on the real LCD: its service looks at this file every second. */
+    function piratebox_lcd_ask_heart(): bool
+    {
+        return piratebox_lcd_write(PIRATEBOX_LCD_HEART, ['at' => microtime(true)]);
+    }
+
+    function piratebox_lcd_write(string $file, array $data): bool
+    {
+        $tmp = $file . '.tmp.' . getmypid();
+        if (@file_put_contents($tmp, json_encode($data, JSON_PRETTY_PRINT)) === false || !@rename($tmp, $file)) {
             @unlink($tmp);
             return false;
         }
