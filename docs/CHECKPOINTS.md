@@ -2408,3 +2408,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Rollback:** `sudo bash tools/install_lcd.sh deactivate` or `remove`; previous files `/var/lib/piratebox-lcd/update-20261218-203047`, `/boot/firmware/config.txt.before-lcd-20261218-203108`.
 - **Operator's acceptance (2026-12-18):** the heart passed by eye on the real LCD; brightness, contrast and readability satisfactory. **3.3 V stays as the hardware configuration**; no move to 5 V.
 - **Pending:** current draw, supply voltage under load, long-term electrical reliability. Start and shutdown behaviour is checked at the next natural reboot or shutdown; none is to be forced. No further LCD development for now.
+
+## 2026-12-18 - LCD: light protections separated, 60 seconds instead of ten minutes
+- **Cause:** one dip of the 5 V supply (20:48:47, 6 s) switched the light off for ten minutes, as designed; LCD, wiring and service were fine.
+- **New:** "battery low" and "5 V supply low" are separate switches, both on by default. The 5 V wait is 60 s of healthy supply (10-1800 s); a dip within two minutes of the light's return doubles it, up to five minutes, so the light cannot blink. `/admin/lcd.php` says why the light is off and when it returns. Stealth, night hours, Emergency Mode and critical battery behave as before; the automatic shutdown is untouched.
+- **Tests:** `test_lcd.py`, `test_lcd_web.php` pass; the web test no longer depends on this box's own LCD.
+- **Install (operator):** `sudo bash tools/install_lcd.sh preview`, then `sudo systemctl restart piratebox-lcd`. Nothing else restarts.
+- **Open:** the supply itself, to be dealt with during enclosure assembly (operator).

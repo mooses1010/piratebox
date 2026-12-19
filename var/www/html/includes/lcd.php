@@ -28,10 +28,11 @@ const PIRATEBOX_LCD_CHOICES = [
     'backlight' => ['auto' => 'On, except in night hours', 'on' => 'On, also at night', 'off' => 'Always off'],
     'motion' => ['show' => 'Show, as on the OLED', 'visitors' => 'Only what website visitors may see (GNSS page)', 'hide' => 'Hide'],
 ];
-const PIRATEBOX_LCD_SWITCHES = ['enabled', 'personality', 'saver', 'stealth', 'night'];
+const PIRATEBOX_LCD_SWITCHES = ['enabled', 'personality', 'saver', 'saver_5v', 'stealth', 'night'];
+const PIRATEBOX_LCD_HOLD_5V = [10, 1800];
 const PIRATEBOX_LCD_DEFAULTS = [
     'enabled' => false, 'mode' => 'auto', 'page' => 'overview', 'seconds' => 8, 'durations' => [], 'personality' => true, 'heart' => 'sometimes',
-    'backlight' => 'auto', 'saver' => true, 'stealth' => false, 'night' => false, 'night_from' => '22:00', 'night_to' => '07:00', 'motion' => 'show',
+    'backlight' => 'auto', 'saver' => true, 'saver_5v' => true, 'hold_5v' => 60, 'stealth' => false, 'night' => false, 'night_from' => '22:00', 'night_to' => '07:00', 'motion' => 'show',
 ];
 
 if (!function_exists('piratebox_lcd_settings')) {
@@ -50,6 +51,8 @@ if (!function_exists('piratebox_lcd_settings')) {
         }
         $sec = static fn($v): bool => is_int($v) && $v >= 4 && $v <= 120;
         if ($sec($raw['seconds'] ?? null)) $s['seconds'] = $raw['seconds'];
+        $v = $raw['hold_5v'] ?? null;
+        if (is_int($v) && $v >= PIRATEBOX_LCD_HOLD_5V[0] && $v <= PIRATEBOX_LCD_HOLD_5V[1]) $s['hold_5v'] = $v;
         foreach (is_array($raw['durations'] ?? null) ? $raw['durations'] : [] as $k => $v) {
             if (isset(PIRATEBOX_LCD_PAGES[$k]) && $sec($v)) $s['durations'][$k] = $v;
         }
@@ -71,8 +74,9 @@ if (!function_exists('piratebox_lcd_settings')) {
         $raw = ['durations' => [], 'pages' => []];
         foreach (PIRATEBOX_LCD_SWITCHES as $k) $raw[$k] = isset($post[$k]);
         foreach (['mode', 'heart', 'backlight', 'motion', 'page', 'night_from', 'night_to'] as $k) $raw[$k] = $post[$k] ?? null;
-        $int = static fn($v): ?int => is_string($v) && preg_match('/^\d{1,3}$/D', $v) ? (int) $v : null;
+        $int = static fn($v): ?int => is_string($v) && preg_match('/^\d{1,4}$/D', $v) ? (int) $v : null;
         $raw['seconds'] = $int($post['seconds'] ?? null);
+        $raw['hold_5v'] = $int($post['hold_5v'] ?? null);
         $order = [];
         foreach (array_keys(PIRATEBOX_LCD_PAGES) as $i => $p) {
             $row = is_array($post['p'][$p] ?? null) ? $post['p'][$p] : [];
@@ -105,6 +109,15 @@ if (!function_exists('piratebox_lcd_settings')) {
             return false;
         }
         return true;
+    }
+
+    /** Why the light is off, in words, from the service's own report; '' = it is on. */
+    function piratebox_lcd_dark(array $run, float $now): string
+    {
+        $why = is_string($run['dark_because'] ?? null) ? $run['dark_because'] : '';
+        if ($why === '') return '';
+        $left = is_numeric($run['light_at'] ?? null) ? max(0, (int) ceil($run['light_at'] - $now)) : null;
+        return 'Backlight off: ' . $why . ($left === null ? '' : ($left > 0 ? ". On again in about $left s if the supply stays healthy" : '. On again in a moment')) . '.';
     }
 
     /** One question to the LCD program (piratebox-lcd-preview.socket), or null. */

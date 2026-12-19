@@ -48,7 +48,9 @@ MOVING_HOLD_S = 180.0               # a red light is not the end of the journey
 HEART_EVERY = {"rare": (3 * 3600, 6 * 3600), "sometimes": (45 * 60, 100 * 60), "often": (15 * 60, 30 * 60)}
 QUIP_EVERY = (35 * 60, 80 * 60)
 EVENT_KEEP_S = 1800.0
-LOW_5V_HOLD_S = 600.0
+HOLD_5V = (10, 1800)                # allowed "seconds of healthy 5 V before the light returns"
+HOLD_5V_MAX_S = 300.0               # repeated dips lengthen the wait, at most to this (or the setting, if longer)
+DIP_AGAIN_S = 120.0                 # a dip this soon after the light returned counts as repeated
 RESYNC_S = 600.0
 
 
@@ -56,7 +58,7 @@ RESYNC_S = 600.0
 
 DEFAULTS = {
     "enabled": False, "mode": "auto", "page": "overview", "pages": list(pages.PAGES), "seconds": 8, "durations": {},
-    "personality": True, "heart": "sometimes", "backlight": "auto", "saver": True, "stealth": False,
+    "personality": True, "heart": "sometimes", "backlight": "auto", "saver": True, "saver_5v": True, "hold_5v": 60, "stealth": False,
     "night": False, "night_from": "22:00", "night_to": "07:00", "motion": "show",
 }
 
@@ -66,7 +68,7 @@ def settings(raw):
     the default. A missing or broken file means: off."""
     raw = raw if isinstance(raw, dict) else {}
     s = dict(DEFAULTS)
-    for k in ("enabled", "personality", "saver", "stealth", "night"):
+    for k in ("enabled", "personality", "saver", "saver_5v", "stealth", "night"):
         if isinstance(raw.get(k), bool):
             s[k] = raw[k]
     for k, allowed in (("mode", ("auto", "fixed")), ("page", pages.PAGES), ("heart", (*HEART_EVERY, "off")),
@@ -79,6 +81,9 @@ def settings(raw):
     sec = lambda v: isinstance(v, int) and not isinstance(v, bool) and 4 <= v <= 120  # noqa: E731
     if sec(raw.get("seconds")):
         s["seconds"] = raw["seconds"]
+    v = raw.get("hold_5v")
+    if isinstance(v, int) and not isinstance(v, bool) and HOLD_5V[0] <= v <= HOLD_5V[1]:
+        s["hold_5v"] = v
     if isinstance(raw.get("durations"), dict):
         s["durations"] = {k: v for k, v in raw["durations"].items() if k in pages.PAGES and sec(v)}
     if isinstance(raw.get("pages"), list):
@@ -145,8 +150,8 @@ class Director:
         self.baseline = False
         self.next_heart = self.next_quip = None
         self.heart_setting = None
-        self.low_5v_at = None
-        self.dark_because = None
+        self.low_5v_at, self.dips = None, 0     # last report of low 5 V; repeated dips so far
+        self.dark_because = self.light_in_s = None
         self.heart_asked = False
 
     # moments worth marking
@@ -212,21 +217,35 @@ class Director:
         self.scene, self.scene_name = ends, name
 
     # light
+    def _wait_5v(self, d, s, now):
+        """Seconds until the 5 V supply has been healthy for long enough; 0 = it
+        has. Every low report starts the wait again. A dip soon after the light
+        came back doubles it, so a fluctuating supply does not make it blink."""
+        wait = lambda: min(s["hold_5v"] * 2.0 ** self.dips, max(s["hold_5v"], HOLD_5V_MAX_S))  # noqa: E731
+        left = 0.0 if self.low_5v_at is None else max(0.0, self.low_5v_at + wait() - now)
+        if pages.get(d["status"], "power", "undervoltage_now") is not True:
+            return left
+        if not left:                                # a new dip, not the same one
+            again = self.low_5v_at is not None and now - (self.low_5v_at + wait()) < DIP_AGAIN_S
+            self.dips = min(self.dips + 1, 10) if again else 0
+        self.low_5v_at = now
+        return wait()
+
     def light(self, d, s, now, level):
         """(on, why not). Stealth means no light whatever happens."""
-        if pages.get(d["status"], "power", "undervoltage_now") is True:
-            self.low_5v_at = now
+        self.light_in_s = None
+        wait_5v = self._wait_5v(d, s, now)
         if s["stealth"]:
             return False, "stealth"
         if s["backlight"] == "off":
             return False, "switched off"
         if level in ("shutdown", "critical") or d["mode"] == "emergency":
             return True, None
-        if s["saver"]:
-            if self.low_5v_at is not None and now - self.low_5v_at < LOW_5V_HOLD_S:
-                return False, "5 V supply was low"
-            if pages.get(d["status"], "ups", "alert", "level") == "low":
-                return False, "battery low"
+        if s["saver"] and pages.get(d["status"], "ups", "alert", "level") == "low":
+            return False, "battery low"
+        if s["saver_5v"] and wait_5v:
+            self.light_in_s = wait_5v
+            return False, "5 V supply was low"
         if s["night"] and s["backlight"] == "auto":
             t = pages.hhmm(d["local"])
             a, b = s["night_from"], s["night_to"]
@@ -552,11 +571,13 @@ class Daemon:
         return wait
 
     def state(self, word, now):
-        if now - self.stated < 10 and word == getattr(self, "_word", None):
+        is_now = (word, self.director.dark_because)
+        if now - self.stated < 10 and is_now == getattr(self, "_word", None):
             return
-        self.stated, self._word = now, word
+        self.stated, self._word = now, is_now
         write_state({"at": time.time(), "state": word, "page": self.director.scene_name or self.director.page,
-                     "dark_because": self.director.dark_because, "error": self.last_error, "errors": self.errors,
+                     "dark_because": self.director.dark_because,
+                     "light_at": None if self.director.light_in_s is None else time.time() + self.director.light_in_s, "error": self.last_error, "errors": self.errors,
                      "connects": self.connects, "retry_in_s": None if self.screen or word == "off" else max(0, round(self.retry_at - now)),
                      "bytes_sent": self.screen.bytes_sent if self.screen else 0}, self.state_path)
 

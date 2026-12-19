@@ -513,8 +513,46 @@ class Directing(unittest.TestCase):
         d["status"]["power"]["undervoltage_now"] = True
         self.assertFalse(light(d, {}, director, 0.0))
         d["status"]["power"]["undervoltage_now"] = False
-        self.assertFalse(light(d, {}, director, 500.0))
-        self.assertTrue(light(d, {}, director, 700.0))
+        self.assertFalse(light(d, {}, director, 59.0))
+        self.assertEqual(director.light_in_s, 1.0)
+        self.assertTrue(light(d, {}, director, 60.0))
+        self.assertIsNone(director.light_in_s)
+
+    def test_light_and_the_5_volts(self):
+        def run(dips, until, s=None, level=None, mode="normal"):
+            """Dips as (from, to); -> [(second, on), ...] at every change."""
+            director, out = lcd.Director(), []
+            d = lcd.demo("home", NOW)
+            d["mode"], d["status"]["ups"]["alert"]["level"] = mode, level or "normal"
+            s, urgent = lcd.settings(s or {}), pages.urgent(d)[0]
+            for t in range(until):
+                d["status"]["power"]["undervoltage_now"] = any(a <= t < b for a, b in dips)
+                on = director.light(d, s, float(t), urgent)[0]
+                if not out or out[-1][1] != on:
+                    out.append((t, on))
+            return out
+        self.assertEqual(run([(100, 130)], 400), [(0, True), (100, False), (189, True)])      # 60 s after the last low report
+        self.assertEqual(run([(100, 130)], 400, {"hold_5v": 20}), [(0, True), (100, False), (149, True)])
+        self.assertEqual(run([(100, 130)], 400, {"saver_5v": False}), [(0, True)])
+        self.assertEqual(run([(100, 130)], 400, {"saver": False})[1], (100, False))           # independent
+        self.assertEqual(run([], 10, {"saver_5v": False}, "low"), [(0, False)])
+        self.assertEqual(run([(100, 130)], 400, {"saver": False, "saver_5v": False}, "low"), [(0, True)])
+        self.assertEqual(run([(100, 130)], 400, level="critical"), [(0, True)])               # those two outrank it
+        self.assertEqual(run([(100, 130)], 400, mode="emergency"), [(0, True)])
+        self.assertEqual(run([(100, 130)], 400, {"stealth": True}), [(0, False)])
+        self.assertEqual(run([(100, 130), (170, 180)], 400), [(0, True), (100, False), (239, True)])     # healthy means without a break
+        blink = run([(t, t + 5) for t in range(0, 3600, 90)], 3600)                           # a dip every 90 s for an hour
+        self.assertLessEqual(len(blink), 4, blink)
+        calm = run([(t, t + 5) for t in range(100, 3700, 400)], 3700)                         # every 400 s: no lengthening
+        self.assertEqual({b[0] - a[0] for a, b in zip(calm[1::2], calm[2::2])}, {64})
+        worst = [run([(t, t + 1) for t in range(0, 3600, gap)], 3600) for gap in range(30, 400, 13)]
+        self.assertLessEqual(max(len(w) for w in worst), 2 * 3600 // 180 + 2)                 # on and off at most every three minutes
+        self.assertEqual(run([(0, 1), (70, 71), (200, 201), (450, 451)], 900, {"hold_5v": 1800}), [(0, False)])
+
+    def test_light_settings(self):
+        self.assertEqual([lcd.settings({"hold_5v": v})["hold_5v"] for v in (10, 1800, 9, 1801, "60", True, None, 90.0)], [10, 1800, 60, 60, 60, 60, 60, 60])
+        old = lcd.settings({"enabled": True, "saver": True})          # a file from before the two were separate
+        self.assertEqual((old["saver"], old["saver_5v"], old["hold_5v"]), (True, True, 60))
 
 
 class Service(unittest.TestCase):
@@ -597,6 +635,27 @@ class Service(unittest.TestCase):
         self.assertTrue(self.sim.display)
         self.assertEqual(d.errors, 0)
         self.assertEqual(self.sim.faults, [])
+
+    def test_the_report_says_when_the_light_returns(self):
+        self.put(enabled=True, personality=False)
+        d = self.daemon()
+        self.spin(d, 20)
+        self.assertIsNone(json.load(open(self.state))["light_at"])
+        self.data = copy.deepcopy(self.data)
+        self.data["status"]["power"]["undervoltage_now"] = True
+        self.spin(d, 4)
+        st = json.load(open(self.state))                             # at once, not at the next ten seconds
+        self.assertEqual(st["dark_because"], "5 V supply was low")
+        self.assertAlmostEqual(st["light_at"] - time.time(), 60, delta=3)
+        self.assertFalse(self.sim.backlight)
+        before = d.screen.bytes_sent
+        self.data["status"]["power"]["undervoltage_now"] = False
+        self.spin(d, 50)
+        self.assertFalse(self.sim.backlight)
+        self.assertGreater(d.screen.bytes_sent, before)              # dark, but up to date
+        self.spin(d, 15)
+        self.assertTrue(self.sim.backlight)
+        self.assertIsNone(json.load(open(self.state))["dark_because"])
 
     def test_the_light_pin_reads_low(self):
         """The real backpack (2026-12-18): sent 0x08, read 0x00."""

@@ -35,6 +35,7 @@ $py = static function (string $code, string $in = '') use ($repo): string {
 $cases = [[], ['enabled' => true], ['enabled' => 1, 'seconds' => '9', 'mode' => 'x'], ['pages' => []], ['pages' => ['time', 'time', 'nope', 4, 'power']],
     ['seconds' => 3], ['seconds' => 120, 'durations' => ['time' => 30, 'power' => 500, 'zz' => 9]], ['night' => true, 'night_from' => '24:00', 'night_to' => "06:30"],
     ['night_to' => "06:30\n"], ['heart' => 'rare', 'backlight' => 'off', 'motion' => 'visitors', 'stealth' => true, 'saver' => false, 'page' => 'mesh', 'personality' => 'no'],
+    ['saver' => false, 'saver_5v' => true, 'hold_5v' => 300], ['saver_5v' => false, 'hold_5v' => 9], ['hold_5v' => 1801], ['hold_5v' => '60'],
     ['mode' => ['auto'], 'page' => null, 'pages' => 'time', 'durations' => 'x'], PIRATEBOX_LCD_DEFAULTS];
 $there = json_decode($py('print(json.dumps([l.settings(c) for c in json.load(sys.stdin)]))', json_encode($cases)), true);
 foreach ($cases as $i => $c) {
@@ -49,15 +50,22 @@ ok('off by default', piratebox_lcd_settings()['enabled'] === false);
 file_put_contents(PIRATEBOX_LCD_FILE, '{broken');
 ok('damaged file means off', piratebox_lcd_settings()['enabled'] === false);
 
+$dark = static fn(array $r): string => piratebox_lcd_dark($r, 1000.0);
+ok('light on: nothing said', $dark(['dark_because' => null, 'light_at' => null]) === '' && $dark([]) === '');
+ok('why it is off, and for how long', str_contains($dark(['dark_because' => '5 V supply was low', 'light_at' => 1041.2]), '5 V supply was low. On again in about 42 s')
+    && str_contains($dark(['dark_because' => '5 V supply was low', 'light_at' => 990]), 'in a moment') && $dark(['dark_because' => 'night hours']) === 'Backlight off: night hours.');
+
 // --- over HTTP -----------------------------------------------------------------
 // The socket answers with the real program, one process per question, as systemd does.
 $sock = proc_open(['python3', '-c', <<<PY
-import socket, subprocess, sys
+import os, socket, subprocess, sys
+# this box's own LCD, if it has one, stays out of it
+RUN = "import sys; sys.path.insert(0, sys.argv[1]); import piratebox_lcd as l; l.HARDWARE, l.STATE = sys.argv[2:4]; l.main(['answer'])"
 s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(4)
 while True:
     c, _ = s.accept()
-    subprocess.run([sys.executable, sys.argv[2], "answer"], stdin=c, stdout=c); c.close()
-PY, PIRATEBOX_LCD_SOCKET, "$repo/piratebox_lcd.py"], [], $x);
+    subprocess.run([sys.executable, "-c", RUN, *sys.argv[2:5]], stdin=c, stdout=c); c.close()
+PY, PIRATEBOX_LCD_SOCKET, $repo, "$tmp/d/lcd.conf", "$tmp/d/state.json"], [], $x);
 file_put_contents("$tmp/pre.php", '<?php define("PIRATEBOX_LCD_FILE", ' . var_export(PIRATEBOX_LCD_FILE, true) . ');define("PIRATEBOX_LCD_HEART", ' . var_export(PIRATEBOX_LCD_HEART, true) . ');define("PIRATEBOX_LCD_SOCKET", (string) (isset($_SERVER["HTTP_X_NO_SOCKET"]) ? "/nowhere" : '
     . var_export(PIRATEBOX_LCD_SOCKET, true) . '));if (isset($_SERVER["HTTP_X_TEST_IP"])) $_SERVER["REMOTE_ADDR"] = $_SERVER["HTTP_X_TEST_IP"];');
 $ini = (string) file_get_contents("$repo/etc/php/8.4/fpm/php.ini");
@@ -113,11 +121,12 @@ preg_match('/name="csrf_token" value="([0-9a-f]+)"/', $b, $m);
 [, $head] = $get('/admin/lcd.php', ['csrf_token' => 'bad', 'enabled' => 1]);
 ok('CSRF', str_contains($head, ' 403 ') && !file_exists(PIRATEBOX_LCD_FILE));
 [, $head] = $get('/admin/lcd.php', ['csrf_token' => $m[1], 'enabled' => 1, 'mode' => 'auto', 'page' => 'time', 'seconds' => '12', 'heart' => 'rare', 'backlight' => 'auto',
-    'motion' => 'hide', 'night' => 1, 'night_from' => '21:30', 'night_to' => '06:00',
+    'motion' => 'hide', 'saver_5v' => 1, 'hold_5v' => '1200', 'night' => 1, 'night_from' => '21:30', 'night_to' => '06:00',
     'p' => ['time' => ['on' => 1, 'order' => 2, 'seconds' => '30'], 'mesh' => ['on' => 1, 'order' => 1, 'seconds' => ''], 'power' => ['order' => 3]]]);
 $s = piratebox_lcd_settings();
 ok('saved, then redirected', str_contains($head, ' 303 ') && $s['enabled'] && $s['pages'] === ['mesh', 'time'] && $s['durations'] === ['time' => 30] && $s['seconds'] === 12
     && $s['night'] && $s['night_from'] === '21:30' && $s['heart'] === 'rare' && $s['motion'] === 'hide' && !$s['personality'] && !$s['stealth']);
+ok('low battery and 5 V are separate choices', !$s['saver'] && $s['saver_5v'] && $s['hold_5v'] === 1200);
 ok('the LCD program reads the same', json_decode($py('print(json.dumps(l.settings(json.load(open(sys.stdin.read())))))', PIRATEBOX_LCD_FILE), true) == $s);
 [$b] = $get('/admin/lcd.php');
 ok('shown as saved', str_contains($b, 'Saved.') && str_contains($b, 'value="21:30"') && strpos($b, 'name="p[mesh][on]"') < strpos($b, 'name="p[time][on]"'));
@@ -128,6 +137,13 @@ ok('the heart needs the token too', !file_exists(PIRATEBOX_LCD_HEART));
 $get('/admin/lcd.php', ['csrf_token' => $m[1], 'heart_now' => 1]);
 ok('the heart is asked for, settings stay', abs((json_decode((string) @file_get_contents(PIRATEBOX_LCD_HEART), true)['at'] ?? 0) - time()) < 5
     && file_get_contents(PIRATEBOX_LCD_FILE) === $before);
+file_put_contents("$tmp/d/lcd.conf", "approved=yes\n");
+file_put_contents("$tmp/d/state.json", json_encode(['at' => time(), 'state' => 'showing', 'page' => 'time', 'dark_because' => '5 V supply was low', 'light_at' => time() + 30,
+    'error' => null, 'errors' => 0, 'connects' => 1, 'retry_in_s' => null]));
+[$live] = $get('/admin/lcd.php');
+ok('a running LCD: heart button, why it is dark, when it returns', str_contains($live, 'name="heart_now"')
+    && preg_match('/Backlight off: 5 V supply was low. On again in about (2\d|30) s/', $live) === 1 && !str_contains($live, '</b>:'));
+ok('both light protections on the page', str_contains($live, 'name="saver"') && str_contains($live, 'name="saver_5v"') && str_contains($live, 'name="hold_5v"'));
 ok('no hardware setting on the page', !preg_match('/name="(approved|address|pinmap|bus)"/', $b));
 
 echo "$pass passed, $fail failed\n";

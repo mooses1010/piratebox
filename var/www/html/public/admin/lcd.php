@@ -85,7 +85,8 @@ $options = static function (string $name, array $all) use ($s, $h): void {
         ?></strong></p>
         <?php if ($run !== null): ?>
         <ul>
-            <li>Showing: <?= $h($run['page'] ?? 'nothing yet') ?><?= !empty($run['dark_because']) ? ' (backlight off: ' . $h($run['dark_because']) . ')' : '' ?></li>
+            <li>Showing: <?= $h($run['page'] ?? 'nothing yet') ?></li>
+            <?php if (($dark = piratebox_lcd_dark($run, microtime(true))) !== ''): ?><li><strong><?= $h($dark) ?></strong> <span class="muted">The text is still updated. Reload for the current state.</span></li><?php endif; ?>
             <li>Address <?= $h($hw['address']) ?> on its own bus <?= $h($hw['bus']) ?>, wiring pattern <?= $h($hw['pinmap']) ?></li>
             <li>Connected <?= (int) $run['connects'] ?> time(s), <?= (int) $run['errors'] ?> error(s)<?= !empty($run['error']) ? ', last: ' . $h($run['error']) : '' ?><?= isset($run['retry_in_s']) ? ', next try in ' . (int) $run['retry_in_s'] . ' s' : '' ?></li>
         </ul>
@@ -142,7 +143,10 @@ $options = static function (string $name, array $all) use ($s, $h): void {
                 <p><label for="lcd-backlight">Backlight</label> <?php $options('backlight', PIRATEBOX_LCD_CHOICES['backlight']); ?></p>
                 <p><label><input type="checkbox" name="night" value="1"<?= $tick('night') ?>> Night hours</label>
                     from <input type="time" name="night_from" value="<?= $h($s['night_from']) ?>" aria-label="Night hours from"> to <input type="time" name="night_to" value="<?= $h($s['night_to']) ?>" aria-label="Night hours to"></p>
-                <p><label><input type="checkbox" name="saver" value="1"<?= $tick('saver') ?>> Light off while the battery is low, and for 10 minutes after the 5 V supply was low</label></p>
+                <p><label><input type="checkbox" name="saver" value="1"<?= $tick('saver') ?>> Light off while the battery is low</label></p>
+                <p><label><input type="checkbox" name="saver_5v" value="1"<?= $tick('saver_5v') ?>> Light off when the 5 V supply is low</label>, until it was healthy for
+                    <input type="number" name="hold_5v" min="<?= PIRATEBOX_LCD_HOLD_5V[0] ?>" max="<?= PIRATEBOX_LCD_HOLD_5V[1] ?>" value="<?= (int) $s['hold_5v'] ?>" aria-label="Seconds of healthy 5 V supply before the light returns"> seconds</p>
+                <p class="muted">If the supply drops again within two minutes of the light coming back, the wait doubles, up to five minutes, so that the light does not blink. These two only concern the light; the automatic low-battery shutdown is separate.</p>
                 <p><label><input type="checkbox" name="stealth" value="1"<?= $tick('stealth') ?>> Stealth: no light at all, not even for warnings</label></p>
                 <p class="muted">The usual backpack can only switch the light on and off, not dim it.</p>
             </fieldset>

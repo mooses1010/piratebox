@@ -125,8 +125,18 @@ Therefore:
    feed the LCD from the battery board's own USB-A socket instead. It is the same
    5 V, but not through those contacts; ground must still be joined at the shifter.
 
-By default the light also goes out by itself while the battery is low and for ten
-minutes after a 5 V warning ("Light off while..." on the admin page).
+By default the light goes out by itself in two cases, each with its own switch on the
+admin page. The text is still updated in the dark.
+
+- **Battery low:** for as long as it is low.
+- **5 V supply low:** until it was healthy for 60 seconds (10 to 1800 can be chosen).
+  Every further dip starts the wait again. A dip within two minutes of the light coming
+  back doubles the wait, up to five minutes, so the light cannot blink. The supply is
+  reported every 30 seconds, so short dips between two reports are not seen.
+
+The admin page says why the light is off and when it returns. This was ten minutes
+until a six-second dip on 2026-12-18 left a working LCD dark for over ten.
+Neither has anything to do with the automatic shutdown.
 
 ## 3. What it shows
 
