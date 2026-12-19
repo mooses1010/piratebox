@@ -2406,3 +2406,5 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Undervoltage:** two dips of 4 s during parallel test runs on battery, none since. Cause not separated from the known supply problem.
 - **Not validated:** LCD current and the 3.3 V rail (meter), bus and service after a reboot, farewell at shutdown, unplugging, heat and cold.
 - **Rollback:** `sudo bash tools/install_lcd.sh deactivate` or `remove`; previous files `/var/lib/piratebox-lcd/update-20261218-203047`, `/boot/firmware/config.txt.before-lcd-20261218-203108`.
+- **Operator's acceptance (2026-12-18):** the heart passed by eye on the real LCD; brightness, contrast and readability satisfactory. **3.3 V stays as the hardware configuration**; no move to 5 V.
+- **Pending:** current draw, supply voltage under load, long-term electrical reliability. Start and shutdown behaviour is checked at the next natural reboot or shutdown; none is to be forced. No further LCD development for now.
