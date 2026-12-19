@@ -37,6 +37,7 @@ need the 5 V wiring of section 2.
 | Pages with live values, then the service's own loop for a minute | 0 errors, no needless set-up |
 | Light's pin | reads low whatever was sent; the check for a power dip ignores it |
 | Undervoltage | two dips of 4 s while three test programs ran at once on battery; none during the display tests. Up to 195 a day were logged before the LCD existed, so its share is unknown |
+| As a service, 50 s | under 1 % of one processor core, 17 MB, about 50 bytes a second, 0 errors |
 | **Not measured** | current of the LCD and its light, the 3.3 V rail under load, behaviour in heat and cold (contrast shifts with temperature) |
 
 ## 1. How it is connected, and why
@@ -582,7 +583,7 @@ web server's restrictions; the preview at 1280 and 360 pixels. `tools/test_lcd.p
 **Tested on the real LCD:** see "As built" at the top.
 
 **Still open:** current and the 3.3 V rail (needs a meter), the LCD's effect on
-undervoltage, heat and cold, real unplugging, the farewell at a real shutdown.
+undervoltage, heat and cold, the bus and service after a restart, real unplugging, the farewell at a real shutdown.
 
 Sources: PCF8574 data sheet (TI SCPS068: V_IH = 0.7 x V_CC);
 `/boot/firmware/overlays/README` (i2c-gpio). Dot and character sizes (0.55 mm,

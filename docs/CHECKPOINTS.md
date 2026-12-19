@@ -2398,3 +2398,11 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Tests:** all test files pass in a separate copy; new `test_lcd.py`, `test_lcd_web.php`. Simulated display only.
 - **Not validated:** anything electrical, the I2C overlay, the installer script and units as root, the look of the real glass.
 - **Rollback:** revert the commit; the live system does not use any of it.
+
+## 2026-12-18 - 20x4 LCD live on the real hardware
+- **Live:** `piratebox-lcd.service` enabled and showing; bus 7 in `config.txt`; web and programs `25876d7`. Wired without level shifter, everything at 3.3 V: VCC pin 17, GND pin 20, SDA pin 29, SCL pin 31; address 0x27. Never move VCC to 5 V in this wiring.
+- **Verified live:** contrast, four rows and symbols (by the operator); heart, live pages and rotation sent without an I2C error; service under 1 % of one core, 17 MB. OLED, ESP32, mesh, Wi-Fi and web services never restarted; UPS monitor, RTC, satellites, climate and light sensors answer; progression kept (level 12, 21 achievements). Probes are absent because their harness was unplugged on 2026-12-17.
+- **Fixed on the real hardware:** the backpack's light pin reads low; a page update could hide a power dip. New: heart on request, `trial --hold`, `install_lcd.sh bus-now`.
+- **Undervoltage:** two dips of 4 s during parallel test runs on battery, none since. Cause not separated from the known supply problem.
+- **Not validated:** LCD current and the 3.3 V rail (meter), bus and service after a reboot, farewell at shutdown, unplugging, heat and cold.
+- **Rollback:** `sudo bash tools/install_lcd.sh deactivate` or `remove`; previous files `/var/lib/piratebox-lcd/update-20261218-203047`, `/boot/firmware/config.txt.before-lcd-20261218-203108`.
