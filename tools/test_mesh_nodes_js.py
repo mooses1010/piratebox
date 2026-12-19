@@ -10,6 +10,8 @@ import subprocess
 import sys
 import unittest
 import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -34,9 +36,10 @@ def sample(scenario="active"):
     return json.loads(subprocess.run(["php", "-r", code], capture_output=True, text=True, check=True).stdout)
 
 
-def mesh_page(feed, lang="en", tab="nodes"):
+def mesh_page(feed, lang="en", tab="nodes", tz="UTC", before=""):
     js = jsdom_lite.JS()
-    js.run("var TAB=" + json.dumps(tab) + ", BOOT=" + json.dumps({"feed": feed, "home": None, "tz": "UTC", "lang": lang, "t": texts(lang)}) + r''';
+    js.run(before)
+    js.run("var TAB=" + json.dumps(tab) + ", BOOT=" + json.dumps({"feed": feed, "home": None, "tz": tz, "lang": lang, "t": texts(lang)}) + r''';
         var app = new N('div'); app.id = 'mesh-app'; BODY.appendChild(app);
         ['bar','overview','chanlist','convo-head','chat','jump','channels','nodes','map','telemetry','activity','radio'].forEach(function (k) {
             var d = new N('div'); d.setAttribute('data-render', k); app.appendChild(d); });
@@ -142,6 +145,89 @@ class NodesTab(unittest.TestCase):
                 self.assertEqual(js.run("ERR.join()"), "", (sc, tab))
                 if tab != "messages":
                     self.assertNotEqual(js.run("app.querySelector('[data-render=\"%s\"]').textContent" % tab), "", (sc, tab))
+
+
+# The test engine has no Intl. This stand-in knows Los Angeles (with both 2026
+# clock changes), UTC, and the languages used below.
+INTL = r'''
+var Intl = { DateTimeFormat: function (lang, o) {
+    var L = lang || LOCALE, es = L.slice(0, 2) === 'es', cyc = o.hourCycle || (L === 'en-US' || L === 'en' ? 'h12' : 'h23');
+    var MON = es ? ['ene','feb','mar','abr','may','jun','jul','ago','sept','oct','nov','dic'] : ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var two = function (n) { return (n < 10 ? '0' : '') + n; };
+    function f(d) { var s = d.getTime() / 1000, off = o.timeZone === 'America/Los_Angeles' ? (s >= 1772964000 && s < 1793523600 ? -7 : -8) : 0; return new Date(d.getTime() + off * 3600000); }
+    this.resolvedOptions = function () { return { locale: L, hourCycle: cyc }; };
+    this.formatToParts = function (d) { var x = f(d); return [{ type: 'month', value: String(x.getUTCMonth() + 1) }, { type: 'day', value: String(x.getUTCDate()) }, { type: 'year', value: String(x.getUTCFullYear()) }]; };
+    this.format = function (d) {
+        var x = f(d), out = [], H = x.getUTCHours(), m = MON[x.getUTCMonth()], a = x.getUTCDate();
+        if (o.weekday) out.push(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][x.getUTCDay()]);
+        if (o.day) out.push(es ? a + ' ' + m : m + ' ' + a);
+        if (o.year) out.push(String(x.getUTCFullYear()));
+        if (o.hour) out.push(cyc === 'h12' ? (H % 12 || 12) + ':' + two(x.getUTCMinutes()) + (H < 12 ? ' AM' : ' PM') : two(H) + ':' + two(x.getUTCMinutes()));
+        return out.join(', ');
+    };
+} };'''
+
+
+@unittest.skipUnless(jsdom_lite.find(), "libduktape not installed")
+class Times(unittest.TestCase):
+    """Message times on the overview say their day (2026-12-19)."""
+    NOW = "2026-12-19 15:00"
+
+    def page(self, now, when, tab="overview", lang="en", browser="en-US", names="ABCDEFGH", since=None):
+        def at(x):
+            return int(datetime.fromisoformat(x).replace(tzinfo=ZoneInfo("America/Los_Angeles")).timestamp())
+        f = sample()
+        base = dict(f["messages"][0], mine=False, channel=f["channels"][0]["index"])
+        f.update(now=at(now), since=at(since or now))
+        f["messages"] = [dict(base, seq=i + 1, rx_time=at(w), text="text %d" % (i + 1), **{"from": {"name": names[i], "short": None}}) for i, w in enumerate(when)]
+        js = mesh_page(f, lang, tab, "America/Los_Angeles", "var LOCALE = " + json.dumps(browser) + ";" + INTL)
+        self.assertEqual(js.run("ERR.join()"), "")
+        return js
+
+    def times(self, *a, **k):
+        return self.page(*a, **k).run("app.querySelectorAll('.mesh-time').map(txt).join('|')").split("|")
+
+    def test_days_newest_first_and_at_most_five(self):
+        self.assertEqual(self.times(self.NOW, ["2025-12-31 23:59", "2026-12-01 08:00", "2026-12-17 21:28", "2026-12-18 01:00", "2026-12-19 00:00", "2026-12-19 14:29"]),
+                         ["Today, 2:29 PM", "Today, 12:00 AM", "Yesterday, 1:00 AM", "Dec 17, 9:28 PM", "Dec 1, 8:00 AM"])
+
+    def test_year_shown_only_for_another_year(self):
+        self.assertEqual(self.times("2027-01-01 00:10", ["2025-01-04 12:00", "2026-12-30 09:00", "2026-12-31 23:59", "2027-01-01 00:05"]),
+                         ["Today, 12:05 AM", "Yesterday, 11:59 PM", "Dec 30, 2026, 9:00 AM", "Jan 4, 2025, 12:00 PM"])
+
+    def test_days_with_a_clock_change(self):
+        # 8 March has 23 hours, 1 November 25
+        self.assertEqual(self.times("2026-03-09 00:10", ["2026-03-07 23:50", "2026-03-08 00:05"]), ["Yesterday, 12:05 AM", "Mar 7, 11:50 PM"])
+        self.assertEqual(self.times("2026-11-01 23:50", ["2026-10-31 23:55", "2026-11-01 00:05"]), ["Today, 12:05 AM", "Yesterday, 11:55 PM"])
+        self.assertEqual(self.times("2026-11-02 00:10", ["2026-10-31 23:55", "2026-11-01 00:05"]), ["Yesterday, 12:05 AM", "Oct 31, 11:55 PM"])
+
+    def test_a_message_from_a_wrong_clock_is_not_called_today(self):
+        self.assertEqual(self.times(self.NOW, ["2026-12-20 01:00"]), ["Dec 20, 1:00 AM"])
+
+    def test_24_hour_and_language(self):
+        when = ["2026-12-17 21:28", "2026-12-18 01:00", "2026-12-19 14:29"]
+        self.assertEqual(self.times(self.NOW, when, browser="en-GB"), ["Today, 14:29", "Yesterday, 01:00", "Dec 17, 21:28"])
+        # a German browser on the English page: English words, its own 24-hour clock
+        self.assertEqual(self.times(self.NOW, when, browser="de-DE"), ["Today, 14:29", "Yesterday, 01:00", "Dec 17, 21:28"])
+        self.assertEqual(self.times(self.NOW, when, lang="es", browser="es-ES"), ["Hoy, 14:29", "Ayer, 01:00", "17 dic, 21:28"])
+
+    def test_grouped_messages_keep_their_time(self):
+        js = self.page(self.NOW, ["2026-12-18 23:59", "2026-12-19 00:02", "2026-12-19 14:00"], names="AAA")
+        rows = js.run("app.querySelectorAll('.mesh-msg').map(function (l) { return (l.className.indexOf('is-grouped') > 0) + ' ' + txt(l.querySelector('.mesh-msg-head')); }).join('|')")
+        # hours apart is never a group, also with the newest on top
+        self.assertEqual(rows.replace("A ", "A"), "false AToday, 2:00 PM|false AToday, 12:02 AM|true Yesterday, 11:59 PM")
+        css = src("public/assets/styles.css")
+        self.assertGreater(css.index(".mesh-chat-compact .mesh-msg-head.is-grouped { display: flex; }"), css.index("\n.mesh-msg-head.is-grouped { display: none; }"))
+
+    def test_messages_tab_keeps_its_order_and_separators(self):
+        js = self.page(self.NOW, ["2025-12-31 10:00", "2026-12-18 01:00", "2026-12-19 14:29"], tab="messages")
+        self.assertEqual(js.run("app.querySelectorAll('.mesh-day').map(txt).join('|')"), "Wednesday, Dec 31, 2025|Friday, Dec 18|Saturday, Dec 19")
+        self.assertEqual(js.run("app.querySelectorAll('.mesh-time').map(txt).join('|')"), "10:00 AM|1:00 AM|2:29 PM")
+
+    def test_since_and_last_message_say_their_day(self):
+        for tab, want in (("overview", "since Dec 16, 8:00 AM"), ("radio", "(since Dec 16, 8:00 AM)"), ("channels", "(Yesterday, 1:00 AM)")):
+            js = self.page(self.NOW, ["2026-12-18 01:00"], tab=tab, since="2026-12-16 08:00")
+            self.assertIn(want, js.run("app.textContent"))
 
 
 @unittest.skipUnless(jsdom_lite.find(), "libduktape not installed")

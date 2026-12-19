@@ -140,13 +140,45 @@
         if (s < 86400) return Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
         return Math.floor(s / 86400) + ' d ' + Math.floor(s % 86400 / 3600) + ' h';
     }
-    function fmt(t, o) {
-        try { return new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: tz }, o)).format(new Date(t * 1000)); }
+    function fmt(t, o, lang) {
+        try { return new Intl.DateTimeFormat(lang, Object.assign({ timeZone: tz }, o)).format(new Date(t * 1000)); }
         catch (e) { return new Date(t * 1000).toLocaleString(); }
     }
     function clock(t) { return t ? fmt(t, { hour: '2-digit', minute: '2-digit' }) : ''; }
-    function day(t) { return fmt(t, { weekday: 'long', month: 'short', day: 'numeric' }); }
-    function full(t) { return fmt(t, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+    // The calendar day of t in PirateBox's zone: {y, n}, n counting days. Never
+    // "24 hours ago": a day with a clock change has 23 or 25 hours.
+    function calDay(t) {
+        var d = new Date(t * 1000), y = d.getFullYear(), m = d.getMonth() + 1, a = d.getDate();
+        try {
+            new Intl.DateTimeFormat('en-US', { timeZone: tz, calendar: 'gregory', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(d)
+                .forEach(function (p) { if (p.type === 'year') y = +p.value; else if (p.type === 'month') m = +p.value; else if (p.type === 'day') a = +p.value; });
+        } catch (e) { /* the viewer's own calendar, like fmt() */ }
+        return { y: y, n: Math.round(Date.UTC(y, m - 1, a) / 86400000) };
+    }
+    // o, plus the year if t is not in the current one
+    function withYear(t, o) { return calDay(t).y === calDay(nowS()).y ? o : Object.assign({ year: 'numeric' }, o); }
+    function day(t) { return fmt(t, withYear(t, { weekday: 'long', month: 'short', day: 'numeric' })); }
+    function full(t) { return fmt(t, withYear(t, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })); }
+    // Language of stamp(): the page's. A browser in that language keeps its own
+    // regional form (US or British English); any other keeps its 12/24-hour habit.
+    var stampLang, stampCycle = {};
+    (function () {
+        try {
+            var r = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions(), page = boot.lang || 'en';
+            if (r.locale.split('-')[0] === page) return;
+            stampLang = page;
+            if (r.hourCycle) stampCycle = { hourCycle: r.hourCycle };
+        } catch (e) { /* the browser's defaults */ }
+    }());
+    // A time that says its day: "Today, 2:29 PM", "Yesterday, 1:00 AM",
+    // "Dec 17, 9:28 PM", with the year if it is another one.
+    function stamp(t) {
+        if (!t) return '';
+        var back = calDay(nowS()).n - calDay(t).n, hm = Object.assign({ hour: 'numeric', minute: '2-digit' }, stampCycle);
+        if (back === 0) return say('at_today', { t: fmt(t, hm, stampLang) });
+        if (back === 1) return say('at_yesterday', { t: fmt(t, hm, stampLang) });
+        return fmt(t, withYear(t, Object.assign({ month: 'short', day: 'numeric' }, hm)), stampLang);
+    }
     function protoName(p) { return p === 'meshcore' ? 'MeshCore' : (p === 'meshtastic' ? 'Meshtastic' : ''); }
     function card(title, note, cls) {
         var c = el('section', 'mesh-card' + (cls ? ' ' + cls : ''));
@@ -408,13 +440,14 @@
             m(metric('Public messages · 24 h', String(a.public_messages_24h || 0), messages.length + ' stored on PirateBox'));
         } else m(metric('Public messages', String(messages.length), 'stored on PirateBox'));
         if (feed.radio && has(feed.radio.channel_util)) m(metric('Channel use', feed.radio.channel_util + '%', 'airtime busy nearby, measured by the radio'));
-        if (feed.state === 'connected' && feed.since) m(metric('Link uptime', dur(nowS() - feed.since), 'since ' + clock(feed.since)));
+        if (feed.state === 'connected' && feed.since) m(metric('Link uptime', dur(nowS() - feed.since), 'since ' + stamp(feed.since)));
         if (feed.radio && feed.radio.power) m(metric('Radio power', feed.radio.power === 'external' ? 'External' : (has(feed.radio.battery) ? feed.radio.battery + '%' : 'Battery'), feed.radio.power === 'external' ? 'plugged in' : 'on its own battery'));
 
         mx.setAttribute('data-count', String(mx.children.length));
         var low = put(s, el('div', 'mesh-ov-low'));
-        var conv = put(low, card('Latest public messages', null));
-        var recent = messages.slice(-5);
+        var conv = put(low, card('Latest public messages', messages.length > 1 ? 'newest first' : null));
+        // an overview, not a conversation: the newest message on top
+        var recent = messages.slice().sort(function (x, y) { return (y.rx_time - x.rx_time) || (y.seq - x.seq); }).slice(0, 5);
         if (!recent.length) add(conv, listening());
         else {
             var ol = put(conv, el('ol', 'mesh-chat mesh-chat-compact'));
@@ -449,14 +482,15 @@
         return has(m.hops) ? m.hops + ' hop' + (m.hops === 1 ? '' : 's') : '';
     }
     function msgItem(m, prev, compact) {
-        var grouped = prev && !m.mine && prev.from.name === m.from.name && prev.channel === m.channel && m.rx_time - prev.rx_time < 300;
+        var grouped = prev && !m.mine && prev.from.name === m.from.name && prev.channel === m.channel && Math.abs(m.rx_time - prev.rx_time) < 300;
         var li = el('li', 'mesh-msg' + (m.mine ? ' mesh-mine' : '') + (grouped ? ' is-grouped' : ''));
         li.setAttribute('data-seq', m.seq);
         var av = el('span', 'mesh-avatar' + (grouped ? ' is-spacer' : ''), grouped ? '' : initials(m.from));
         av.setAttribute('aria-hidden', 'true');
         av.style.setProperty('--h', hue(m.from.name));
         var body = el('div', 'mesh-msg-body');
-        var time = el('time', 'mesh-time', clock(m.rx_time));
+        var time = el('time', 'mesh-time', compact ? stamp(m.rx_time) : clock(m.rx_time));
+        time.setAttribute('datetime', new Date(m.rx_time * 1000).toISOString());
         time.title = full(m.rx_time);
         var head = add(el('div', 'mesh-msg-head' + (grouped ? ' is-grouped' : '')), grouped ? null : el('b', 'mesh-sender', m.from.name),
             !grouped && m.from.short && m.from.short !== m.from.name ? el('span', 'mesh-short', m.from.short) : null, time);
@@ -569,7 +603,7 @@
                 ['Radio', c.old ? 'an earlier radio or channel setting' : radioLabel()],
                 ['Reception', c.old ? 'not on the current radio - stored history only' : (feed.state === 'connected' ? 'live now' : 'radio not connected - stored history only')],
                 c.readable ? ['Stored messages', n.length + (u ? ' · ' + u + ' unread' : '')] : ['Messages', 'private - not shown to visitors'],
-                c.readable ? ['Last message', n.length ? ago(n[n.length - 1].rx_time) + ' (' + clock(n[n.length - 1].rx_time) + ')' : 'none yet'] : null,
+                c.readable ? ['Last message', n.length ? ago(n[n.length - 1].rx_time) + ' (' + stamp(n[n.length - 1].rx_time) + ')' : 'none yet'] : null,
                 ['Website sending', txOpen ? 'open to pass holders' : 'off']]));
             if (c.readable) {
                 var b = el('button', 'mesh-btn', 'Open conversation');
@@ -861,7 +895,7 @@
             add(grid, metric('Nodes heard · 15 min', String(a.heard_15m), a.heard_1h + ' in 1 h · ' + a.heard_24h + ' in 24 h', a.heard_15m ? 'ok' : null));
             add(grid, metric('Packets · last hour', String(a.packets_1h || 0), (a.packets_24h || 0) + ' in 24 h'));
             add(grid, metric('Public messages · 24 h', String(a.public_messages_24h || 0), 'last packet ' + ago(a.last_packet_at)));
-            if (a.connected_since) add(grid, metric('Radio link up', dur(nowS() - a.connected_since), 'since ' + clock(a.connected_since)));
+            if (a.connected_since) add(grid, metric('Radio link up', dur(nowS() - a.connected_since), 'since ' + stamp(a.connected_since)));
             if (has(a.heard_ever)) add(grid, metric('Heard by PirateBox, ever', String(a.heard_ever), 'different nodes, over the air'));
             if (has(a.known_nodes)) add(grid, metric('Radio\'s stored list', String(a.known_nodes), 'nodes it ever heard - history, not current activity', 'muted'));
         }
@@ -897,7 +931,7 @@
             ['Name', feed.identity && feed.identity.name ? feed.identity.name + (feed.identity.short ? ' (' + feed.identity.short + ')' : '') : null],
             ['Model', rs.model || null], ['Firmware', rs.firmware || null],
             ['Region · preset', [rs.region, rs.modem].filter(Boolean).join(' · ') || null],
-            ['Connected', feed.state === 'connected' && feed.since ? dur(nowS() - feed.since) + ' (since ' + clock(feed.since) + ')' : null],
+            ['Connected', feed.state === 'connected' && feed.since ? dur(nowS() - feed.since) + ' (since ' + stamp(feed.since) + ')' : null],
             ['How it connected', on ? (lk.mode === 'auto' ? 'automatically (plug and play)' : (lk.mode === 'manual' ? 'chosen by the operator' : null)) : (lk.mode === 'off' ? 'mesh radio switched off by the operator' : null)],
             ['Website sending', feed.web_tx_enabled ? 'allowed for pass holders, within limits' : 'off - PirateBox only listens']
         ]));
@@ -984,7 +1018,7 @@
                     if (atBottom && fresh.length) { scrollChat(true); markSeen(); }
                 } else refresh();
                 badges();
-            }).catch(function () { feedOk = false; renderBar(); })
+            }).catch(function () { feedOk = false; if (current === 'overview') render(current); else renderBar(); })   // "Today" must not outlive midnight
             .then(function () { busy = false; });
     }
     setInterval(poll, 10000);

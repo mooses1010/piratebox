@@ -250,6 +250,8 @@
   "mesh.nodes.m_sub": "different nodes",
   "mesh.nodes.chart": "Different nodes heard per hour",
   "mesh.nodes.never": "never",
+  "mesh.nodes.at_today": "Today, {t}",
+  "mesh.nodes.at_yesterday": "Yesterday, {t}",
   "mesh.nodes.now": "just now",
   "mesh.nodes.min": "{n} min ago",
   "mesh.nodes.hour": "{n} h ago",

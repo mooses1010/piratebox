@@ -312,7 +312,7 @@ $LIMIT_LABELS = [
                             <td><strong><?= $h(trim(($rid['name'] ?? '') . (!empty($rid['short']) ? ' (' . $rid['short'] . ')' : '')) ?: ($rr['label'] ?? 'Radio')) ?></strong><br>
                                 <span class="sit-small"><?= $h(['internal' => 'PirateBox internal radio', 'external' => 'External radio', 'archive' => 'Earlier history (before multi-radio)'][$rr['designation'] ?? ''] ?? '') ?></span></td>
                             <td class="sit-small"><?= $h(ucfirst((string) ($rr['protocol'] ?? ($rid['protocol'] ?? '')))) ?><br><span class="muted"><?= $h($rkk ?? 'not verified yet') ?></span><br><?= $h(trim(($rid['firmware'] ?? '') . ' ' . ($rid['model'] ?? ''))) ?></td>
-                            <td class="sit-small"><?= $h($rc['text']) ?><?= !empty($rr['live']) && ($rr['connection']['state'] ?? '') === 'connected' ? '<br><span class="muted">since ' . $h(date('H:i', (int) ($rr['connection']['since'] ?? $now))) . '</span>' : '' ?></td>
+                            <td class="sit-small"><?= $h($rc['text']) ?><?= !empty($rr['live']) && ($rr['connection']['state'] ?? '') === 'connected' ? '<br><span class="muted">since ' . $h(piratebox_mesh_date('M j, H:i', (int) ($rr['connection']['since'] ?? $now))) . '</span>' : '' ?></td>
                             <td class="sit-small"><?= !empty($rr['live']) ? $h(($usb['port'] ?? '?') . ' · ' . ($usb['tty'] ?? '')) : '<span class="muted">not plugged in</span>' ?></td>
                             <td class="sit-small"><?= $h(implode(' · ', array_filter([$rid['region'] ?? null, $rid['modem'] ?? null]))) ?: '&ndash;' ?></td>
                             <td class="sit-small"><?= $h(implode(' · ', array_filter([isset($rv['channel_util']) ? 'channel ' . $rv['channel_util'] . '%' : null, isset($rv['air_util_tx']) ? 'own TX ' . $rv['air_util_tx'] . '%' : null,
@@ -329,7 +329,7 @@ $LIMIT_LABELS = [
                 <?php if ($ints): ?>
                     <?php foreach ($ints as $ik): $ir = is_array($idents[$ik] ?? null) ? $idents[$ik] : []; ?>
                         <p><strong><?= $h(trim(($ir['name'] ?? '') . (!empty($ir['short']) ? ' (' . $ir['short'] . ')' : ''))) ?: 'Radio' ?></strong>
-                            <span class="muted"><?= $h($ik) ?><?= !empty($ir['last_seen']) ? ' &middot; last seen ' . $h(date('Y-m-d H:i', (int) $ir['last_seen'])) : '' ?></span>
+                            <span class="muted"><?= $h($ik) ?><?= !empty($ir['last_seen']) ? ' &middot; last seen ' . $h(piratebox_mesh_date('Y-m-d H:i', (int) $ir['last_seen'])) : '' ?></span>
                             <?= ($st['radio_key'] ?? null) === $ik && ($st['link']['placement'] ?? null) === 'internal' ? ' &middot; connected now' : ' &middot; not connected' ?>
                             <?= $form('undesignate', '<input type="hidden" name="radio" value="' . $h($ik) . '"><button type="submit" class="sit-small">Remove designation</button>') ?></p>
                     <?php endforeach; ?>
@@ -393,7 +393,7 @@ $LIMIT_LABELS = [
                 <?php if ($mode === 'manual'): ?><?= $form('deselect', '<button type="submit">Release radio</button>') ?><?php endif; ?>
                 <?php if (!empty($st['conn_log'])): ?>
                     <details class="mesh-log"><summary>Connection history (<?= count($st['conn_log']) ?>)</summary><ol class="sit-small">
-                        <?php foreach (array_reverse($st['conn_log']) as $e): ?><li><?= $h(date('M j H:i:s', (int) $e[0])) ?> &middot; <strong><?= $h($e[1]) ?></strong><?= !empty($e[4]) ? ' &middot; ' . $h($e[4]) : '' ?><?= !empty($e[2]) ? ' &middot; ' . $h($e[2]) : '' ?></li><?php endforeach; ?>
+                        <?php foreach (array_reverse($st['conn_log']) as $e): ?><li><?= $h(piratebox_mesh_date('M j H:i:s', (int) $e[0])) ?> &middot; <strong><?= $h($e[1]) ?></strong><?= !empty($e[4]) ? ' &middot; ' . $h($e[4]) : '' ?><?= !empty($e[2]) ? ' &middot; ' . $h($e[2]) : '' ?></li><?php endforeach; ?>
                     </ol></details>
                 <?php endif; ?>
             <?php endif; ?>
@@ -511,7 +511,7 @@ $LIMIT_LABELS = [
                 <thead><tr><th>Name</th><th>Type</th><th>Limit</th><th>Status</th><th></th></tr></thead><tbody>
                 <?php foreach (array_slice($passes, 0, 50) as $p): $live = empty($p['revoked']) && (int) $p['expires'] > $now; ?>
                     <tr><td><?= $h($p['label']) ?></td><td><?= $h($p['kind']) ?><?= !empty($p['dm']) ? ' + DM' : '' ?></td><td><?= (int) $p['per_window'] ?>/10 min</td>
-                        <td><?= !empty($p['revoked']) ? 'revoked' : ((int) $p['expires'] > $now ? 'valid until ' . $h(date('M j H:i', (int) $p['expires'])) : 'expired') ?></td>
+                        <td><?= !empty($p['revoked']) ? 'revoked' : ((int) $p['expires'] > $now ? 'valid until ' . $h(piratebox_mesh_date('M j H:i', (int) $p['expires'])) : 'expired') ?></td>
                         <td><?= $live ? $form('revoke', '<input type="hidden" name="id" value="' . $h($p['id']) . '"><button type="submit">Revoke</button>') : '' ?></td></tr>
                 <?php endforeach; ?></tbody></table></div><?php endif; ?>
         </section>

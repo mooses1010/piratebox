@@ -2422,3 +2422,7 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Tests (simulated):** `test_touch.py` 66, `test_touch_web.php` 47, `test_touch_js.py` 3; the LCD, OLED, trip, button and recovery tests pass.
 - **Also fixed:** the OLED's smiles were drawn upside down.
 - **Roll back to:** `6f2122a`.
+
+## 2026-12-19 - Mesh message times say their day
+- **Changed:** overview messages read "Today / Yesterday / Dec 17", newest first; follow-up messages show their time; "since" times say their day; pages without JavaScript and `/admin/mesh.php` use PirateBox's zone instead of UTC. `docs/MESH-DESIGN.md` §25.
+- **Web files only**, no service restarted. **Roll back to:** `af7cfb5`.

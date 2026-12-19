@@ -5137,6 +5137,10 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
 .mesh-avatar.is-spacer { visibility: hidden; height: 0; }
 .mesh-msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; }
 .mesh-msg-head.is-grouped { display: none; }
+/* overview: a follow-up message keeps its time, where the name would be */
+.mesh-chat-compact .mesh-msg-head.is-grouped { display: flex; }
+.mesh-chat-compact .mesh-msg-head.is-grouped .mesh-time { margin-left: 0; }
+.mesh-chat-compact .mesh-time { white-space: nowrap; }
 .mesh-sender { color: var(--accent); overflow-wrap: anywhere; }
 .mesh-short { font-family: var(--font-mono); font-size: .72rem; padding: 0 .3rem; border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--text-muted); }
 .mesh-time { margin-left: auto; font-size: .78rem; color: var(--text-muted); }

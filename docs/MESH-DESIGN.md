@@ -737,3 +737,16 @@ The server feed and daemon were correct throughout: 12 consecutive full fetches 
 - *Found and fixed:* PirateBox's own radio was listed as "heard" (it reports its telemetry over USB), which also showed its name while `show_identity_public` is off. `piratebox_mesh_heard_nodes()` drops Meshtastic entries with no SNR, RSSI, hops or route.
 - *Known, not changed:* the daemon's anonymous counts still include the own radio, so they can read one higher than the list.
 - The operator's saved policy also has `show_radio_settings_public` on (region, preset, firmware).
+
+## 25. Message times say their day (2026-12-19)
+
+The overview's "Latest public messages" showed only a clock time, so a week-old message looked like today's. A follow-up message from the same sender showed no time at all.
+
+- `stamp()` in `mesh.js`: "Today, 2:29 PM", "Yesterday, 1:00 AM", "Dec 17, 9:28 PM"; the year is added if it is not the current one. Days are calendar days in PirateBox's zone, not 24-hour steps, so clock changes do not shift them.
+- Zone: the configured one, as before. 12/24 hours: the visitor's browser; there is no site-wide setting (Live Display's own switch applies only there). Words: `mesh.nodes.at_today` / `at_yesterday`, English and Spanish.
+- **Newest first, on the overview only.** It is a summary. The Messages tab keeps its oldest-to-newest order, separators and grouping; its separators and details gain the year for another year.
+- The same time with its day is used for "Link uptime ... since", "Radio link up", "Connected" and a channel's "Last message".
+- **Without JavaScript, and on `/admin/mesh.php`, times were UTC** without saying so. `piratebox_mesh_date()` uses PirateBox's zone.
+- Live Display needed no change: its message times are relative ("2 days ago").
+
+Tests: class `Times` in `tools/test_mesh_nodes_js.py` (midnight, both clock changes, new year, 12/24 hours, Spanish), `tools/test_mesh_web.php`.

@@ -79,12 +79,12 @@ if (!function_exists('piratebox_mesh_app_render')) {
                     </div>
                     <div class="mesh-chat-wrap">
                         <ol class="mesh-chat" data-render="chat" aria-live="polite" aria-relevant="additions" tabindex="0" aria-label="Messages">
-                            <?php $lastDay = null; foreach (array_slice($feed['messages'], -100) as $m): $d = date('D M j', (int) $m['rx_time']); ?>
+                            <?php $lastDay = null; $thisYear = piratebox_mesh_date('Y', $now); foreach (array_slice($feed['messages'], -100) as $m): $d = piratebox_mesh_date(piratebox_mesh_date('Y', (int) $m['rx_time']) === $thisYear ? 'D M j' : 'D M j, Y', (int) $m['rx_time']); ?>
                                 <?php if ($d !== $lastDay): $lastDay = $d; ?><li class="mesh-day"><span><?= $h($d) ?></span></li><?php endif; ?>
                                 <li class="mesh-msg<?= $m['mine'] ? ' mesh-mine' : '' ?>">
                                     <div class="mesh-msg-body">
                                         <div class="mesh-msg-head"><b class="mesh-sender"><?= $h($m['from']['name']) ?></b><?php if (!empty($m['from']['short'])): ?> <span class="mesh-short"><?= $h($m['from']['short']) ?></span><?php endif; ?>
-                                            <time class="mesh-time"><?= $h(date('H:i', (int) $m['rx_time'])) ?></time></div>
+                                            <time class="mesh-time"><?= $h(piratebox_mesh_date('H:i', (int) $m['rx_time'])) ?></time></div>
                                         <div class="mesh-msg-text"><?= $h($m['text']) ?></div>
                                         <div class="mesh-meta"><?= $h($m['channel_name'] ?? ('Channel ' . $m['channel'])) ?></div>
                                     </div>
@@ -132,7 +132,7 @@ if (!function_exists('piratebox_mesh_app_render')) {
                                     </form>
                                     <p class="muted sit-small">A pass lets the operator allow you to write messages. It never switches sending on by itself.</p>
                                 <?php else: ?>
-                                    <summary>Your pass: <?= $h($who['label'] ?? '') ?> (until <?= $h(date('M j, H:i', (int) ($who['pass']['expires'] ?? 0))) ?>)</summary>
+                                    <summary>Your pass: <?= $h($who['label'] ?? '') ?> (until <?= $h(piratebox_mesh_date('M j, H:i', (int) ($who['pass']['expires'] ?? 0))) ?>)</summary>
                                     <form method="post" class="mesh-pass"><input type="hidden" name="csrf" value="<?= $tok ?>"><input type="hidden" name="action" value="leave"><button type="submit">Stop using pass</button></form>
                                 <?php endif; ?>
                             </details>

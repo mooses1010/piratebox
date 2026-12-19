@@ -281,6 +281,10 @@ t('private map JSON carries the node track', is_array($mapJson) && count($mapJso
 t('private map JSON refused over Wi-Fi', json_decode($render('admin/mesh-map.php', '10.0.0.70', 'fetch=nodes'), true) === null);
 t('public feed and page never carry exact positions or tracks', !str_contains($feedJson, '45.51') && !str_contains($feedJson, 'track') && !str_contains($pub, '45.51'));
 $prev = $render('admin/mesh-preview.php', '192.168.1.14');
+t('mesh dates use the given zone, with daylight saving', piratebox_mesh_date('M j H:i', 1782000000, 'America/Los_Angeles') === (new DateTime('@1782000000'))->setTimezone(new DateTimeZone('-07:00'))->format('M j H:i')
+    && piratebox_mesh_date('M j H:i', 1797600000, 'America/Los_Angeles') === (new DateTime('@1797600000'))->setTimezone(new DateTimeZone('-08:00'))->format('M j H:i'));
+t('mesh pages never print a bare date() (PHP is on UTC here)', !preg_match('/(?<![\\w>])date\\(/', (string) file_get_contents(__DIR__ . '/../var/www/html/public/admin/mesh.php')
+    . strstr((string) file_get_contents(__DIR__ . '/../var/www/html/includes/mesh_app.php'), "if (!function_exists('piratebox_mesh_preview_status')", true)));
 t('preview renders with labelled sample data', !preg_match('/(Warning|Notice|Fatal|Deprecated):/', $prev) && str_contains($prev, 'Preview with sample data') && str_contains($prev, 'Sample · Ridge Hiker'));
 t('preview escapes hostile sample text', !str_contains($prev, '<script>alert("this') && !str_contains($prev, '<b>not bold'));
 t('preview never polls or writes', str_contains($prev, '"preview":true') && !is_file("$root/data/mesh/messages.json"));
