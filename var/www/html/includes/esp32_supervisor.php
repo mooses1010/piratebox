@@ -67,7 +67,7 @@ if (!function_exists('piratebox_get_esp32_supervisor_status')) {
      *   installed: bool, available: bool, stale_export: bool,
      *   connected: bool, stale: bool, fw_version: ?string,
      *   board: ?string, reset_reason: ?string, uptime_seconds: ?float,
-     *   reboot_count: ?int, temp_internal_c: ?float
+     *   reboot_count: ?int, temp_internal_c: ?float, usb_unusable: bool
      * }
      *   `installed` - true the instant the export file exists AND
      *     decodes at all (the daemon has run at least once) - this
@@ -76,6 +76,8 @@ if (!function_exists('piratebox_get_esp32_supervisor_status')) {
      *     never a permanent "unavailable" placeholder.
      *   `available` - true only when there is a CURRENT, connected,
      *     non-stale link to show right now.
+     *   `usb_unusable` - the board is on USB but Linux has no serial port
+     *     for it; only unplugging it helps.
      */
     function piratebox_get_esp32_supervisor_status(?array $export = null): array
     {
@@ -88,7 +90,7 @@ if (!function_exists('piratebox_get_esp32_supervisor_status')) {
                 'installed' => false, 'available' => false, 'stale_export' => true,
                 'connected' => false, 'stale' => true, 'fw_version' => null,
                 'board' => null, 'reset_reason' => null, 'uptime_seconds' => null,
-                'reboot_count' => null, 'temp_internal_c' => null,
+                'reboot_count' => null, 'temp_internal_c' => null, 'usb_unusable' => false,
             ];
         }
 
@@ -115,6 +117,7 @@ if (!function_exists('piratebox_get_esp32_supervisor_status')) {
             'uptime_seconds' => is_numeric($uptimeMs) ? round(((float) $uptimeMs) / 1000.0, 1) : null,
             'reboot_count' => is_int($decoded['reboot_count'] ?? null) ? $decoded['reboot_count'] : null,
             'temp_internal_c' => $tempC,
+            'usb_unusable' => !$connected && !$staleExport && ($decoded['usb_unusable'] ?? false) === true,
         ];
     }
 }
@@ -131,6 +134,13 @@ if (!function_exists('piratebox_get_esp32_supervisor_status')) {
 // it has no concept of physical role/policy, on purpose - see
 // piratebox_ds18b20_roles.py's header for why that distinction matters
 // and stays deferred until real roles exist.
+
+if (!function_exists('piratebox_esp32_usb_hint')) {
+    function piratebox_esp32_usb_hint(): string
+    {
+        return 'The ESP32 is on USB but not usable. Unplug its USB cable for 10 seconds, then plug it in firmly. Software cannot repair this.';
+    }
+}
 
 if (!function_exists('piratebox_classify_esp32_link')) {
     /**

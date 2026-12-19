@@ -460,7 +460,7 @@ if (!function_exists('piratebox_get_capability_state')) {
                 'board' => $esp32Status['board'],
                 'uptime_seconds' => $esp32Status['uptime_seconds'],
                 'reboot_count' => $esp32Status['reboot_count'],
-            ],
+            ] + ($esp32Status['usb_unusable'] ? ['usb_unusable' => true] : []),
         ];
 
         $capabilities['ambient_light'] = [
@@ -601,6 +601,10 @@ if (!function_exists('piratebox_diagnose_capability')) {
         $state = $capability['state'] ?? 'UNKNOWN';
         if (!in_array($state, ['DEGRADED', 'UNAVAILABLE', 'UNKNOWN'], true)) {
             return null; // AVAILABLE / NOT_INSTALLED - nothing wrong to explain
+        }
+
+        if ($id === 'esp32_supervisor' && ($capability['detail']['usb_unusable'] ?? false) === true) {
+            return piratebox_esp32_usb_hint();
         }
 
         static $messages = [

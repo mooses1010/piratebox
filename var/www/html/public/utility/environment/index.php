@@ -348,7 +348,9 @@ function piratebox_env_duration_text(?float $seconds): string
             <h2>Hardware Supervisor</h2>
             <?php if (!$esp32['available']): ?>
                 <div class="help-note" id="env-esp32-unavailable">
-                    <?php if (!$esp32['connected']): ?>
+                    <?php if ($esp32['usb_unusable']): ?>
+                        <p><strong>Status: <span class="status-bad">needs unplugging</span>.</strong> <?= htmlspecialchars(piratebox_esp32_usb_hint()) ?></p>
+                    <?php elseif (!$esp32['connected']): ?>
                         <p><strong>Status: <span class="status-bad">not connected</span>.</strong> The onboard ESP32-S3 hardware/sensor supervisor is not currently reachable over its serial link.</p>
                     <?php else: ?>
                         <p><strong>Status: <span class="status-bad">stale</span>.</strong> The supervisor connected recently but hasn't reported in - its data is too old to show as current.</p>

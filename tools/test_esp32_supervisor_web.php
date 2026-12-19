@@ -281,6 +281,24 @@ $busNeverWired = piratebox_classify_ds18b20_bus($linkUp, [
 ]);
 ew_assert_eq('genuinely never wired (bus_ok true, nothing found/commissioned) -> NOT_INSTALLED', $busNeverWired['state'], 'NOT_INSTALLED');
 
+// --- On USB but no serial port (2026-12-18) ------------------------------
+$usb = static fn(array $d, bool $staleExport = false): array => piratebox_get_esp32_supervisor_status(['data' => $d, 'stale' => $staleExport]);
+$stuck = ['connected' => false, 'stale' => false, 'usb_unusable' => true, 'known_capabilities' => ['gnss']];
+ew_assert_eq('unusable bridge is reported', $usb($stuck)['usb_unusable'], true);
+ew_assert_eq('it stays UNAVAILABLE', piratebox_classify_esp32_link($usb($stuck)), 'UNAVAILABLE');
+ew_assert_eq('not while connected', $usb(['connected' => true] + $stuck)['usb_unusable'], false);
+ew_assert_eq('not from an outdated export', $usb($stuck, true)['usb_unusable'], false);
+ew_assert_eq('older supervisor without the field', $usb(['connected' => false, 'stale' => false])['usb_unusable'], false);
+ew_assert_eq('no export at all', $usb([])['usb_unusable'], false);
+require_once __DIR__ . '/../var/www/html/includes/capability_state.php';
+require_once __DIR__ . '/../var/www/html/includes/gnss.php';
+$capability = static fn(array $detail): string => (string) piratebox_diagnose_capability('esp32_supervisor', ['state' => 'UNAVAILABLE', 'detail' => $detail]);
+ew_assert_eq('admin page says what to do', $capability(['usb_unusable' => true]), piratebox_esp32_usb_hint());
+ew_assert_eq('ordinary disconnection keeps its own text', str_contains($capability([]), 'not connected'), true);
+$view = static fn(array $d): string => piratebox_gnss_view(['status' => true, 'motion' => false, 'position' => false], ['data' => $d, 'stale' => false], [], 1000)['hint'];
+ew_assert_eq('navigation page says what to do', $view($stuck), piratebox_esp32_usb_hint());
+ew_assert_eq('navigation page, ordinary disconnection', str_contains($view(['usb_unusable' => false] + $stuck), 'not reporting'), true);
+
 // --- Live-file behavior, same "only assert what's guaranteed" convention
 
 if (!file_exists(PIRATEBOX_ESP32_PUBLIC_FILE)) {

@@ -19,6 +19,7 @@ one bad line never breaks the loop" contract is already directly
 exercised on both sides of this same test suite in spirit).
 """
 import json
+import os
 import sys
 import tempfile
 import time
@@ -97,6 +98,100 @@ class SelectDevicePathTests(unittest.TestCase):
         self.assertIsNone(result["path"])
         self.assertFalse(result["fallback"])
         self.assertEqual(result["ambiguous"], [])
+
+
+class BridgeWatchTests(unittest.TestCase):
+    """A bridge on USB without a serial port (2026-12-18)."""
+
+    def _sysfs(self, devices):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for i, (vendor, serial_no) in enumerate(devices):
+            d = f"{tmp.name}/bus/usb/devices/1-{i}"
+            os.makedirs(d)
+            for name, text in (("idVendor", vendor), ("serial", serial_no)):
+                if text is not None:
+                    with open(f"{d}/{name}", "w") as f:
+                        f.write(text + "\n")
+        return tmp.name
+
+    def test_only_our_own_bridge_counts(self):
+        ours = sup.KNOWN_BRIDGE_SERIAL
+        self.assertTrue(sup.bridge_on_usb(ours, self._sysfs([("0424", None), ("1a86", ours)])))
+        for other in ([], [("1a86", "OTHER")], [("10c4", ours)], [(None, ours)]):
+            self.assertFalse(sup.bridge_on_usb(ours, self._sysfs(other)), other)
+
+    def test_reported_after_a_wait_and_cleared_by_unplugging(self):
+        there = [True]
+        w = sup.BridgeWatch(lambda s: there[0])
+        with self.assertLogs(sup.log, "WARNING") as logs:
+            self.assertEqual([w.check(t, None) for t in (100, 103, 107.5, 108, 118)], [False, False, False, True, True])
+        self.assertEqual(len(logs.output), 1)                # once, not every few seconds
+        there[0] = False
+        self.assertFalse(w.check(128, None))
+        there[0] = True
+        self.assertFalse(w.check(129, None))                 # a new replug gets its own wait
+        self.assertFalse(w.check(131, "/dev/serial/by-id/x"))
+        self.assertFalse(w.check(140, None))
+
+    def test_normal_unplugging_is_never_reported(self):
+        w = sup.BridgeWatch(lambda s: False)
+        self.assertFalse(any(w.check(t, None) for t in range(0, 600, 10)))
+
+    def test_export(self):
+        state = sup.fresh_state()
+        self.assertIs(sup.build_export(state, 1.0)["usb_unusable"], False)
+        state["usb_unusable"] = True
+        self.assertIs(sup.build_export(state, 1.0)["usb_unusable"], True)
+        state["connected"] = True
+        self.assertIs(sup.build_export(state, 1.0)["usb_unusable"], False)
+
+
+    def test_whole_loop_from_stuck_to_reconnected(self):
+        """The real main loop against an invented /sys and a pseudo terminal."""
+        sysfs = self._sysfs([("1a86", sup.KNOWN_BRIDGE_SERIAL)])
+        code = f"""
+import sys; sys.path.insert(0, {os.path.dirname(os.path.abspath(sup.__file__))!r})
+import os, piratebox_esp32_supervisor as s
+s.EXPORT_DIR = {sysfs!r} + "/out"; s.EXPORT_FILE = s.EXPORT_DIR + "/esp32-public.json"
+s.EXPORT_PUBLISH_INTERVAL_S = 0.1; s.RECONNECT_POLL_S = 0.2; s.RECONNECT_MAX_BACKOFF_S = 0.4; s.BridgeWatch.CONFIRM_S = 1.0
+s.BridgeWatch.__init__.__defaults__ = (lambda n: s.__dict__["_real"](n, {sysfs!r}),); s._real = s.bridge_on_usb
+s.clock_module = s.trip_module = s.gnss_module = s.ds18b20_roles_module = None
+s.load_known_sensors = lambda: {{}}; s.remember_sensors = lambda known, *a: known
+s.find_device_path = lambda: open({sysfs!r} + "/port").read() if os.path.exists({sysfs!r} + "/port") else None
+s.run()
+"""
+        import pty
+        import subprocess
+        p = subprocess.Popen([sys.executable, "-B", "-c", code], stderr=subprocess.DEVNULL)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+
+        def wait_for(**want):
+            end = time.time() + 20
+            got = None
+            while time.time() < end:
+                try:
+                    with open(sysfs + "/out/esp32-public.json") as f:
+                        got = json.load(f)
+                    if all(got[k] == v for k, v in want.items()):
+                        return
+                except (OSError, ValueError):
+                    pass
+                time.sleep(0.05)
+            self.fail(f"wanted {want}, last export {got}")
+        wait_for(connected=False, usb_unusable=False)
+        wait_for(connected=False, usb_unusable=True)
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        with open(sysfs + "/port.new", "w") as f:
+            f.write(os.ttyname(slave))
+        os.rename(sysfs + "/port.new", sysfs + "/port")
+        hello = {"v": 1, "t": "hello", "fw": "9.9", "caps": [], "uptime_ms": 5}
+        time.sleep(1)
+        os.write(master, (json.dumps(hello) + "\n" + json.dumps({"v": 1, "t": "hb", "seq": 1, "uptime_ms": 6}) + "\n").encode())
+        wait_for(connected=True, usb_unusable=False, fw_version="9.9")
 
 
 class HandleLineTests(unittest.TestCase):

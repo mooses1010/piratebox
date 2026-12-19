@@ -107,7 +107,8 @@ if (!function_exists('piratebox_gnss_policy')) {
 
         $int = static fn($v): int => is_numeric($v) ? (int) $v : 0;
         $num = static fn($v, int $dp): ?float => is_numeric($v) ? round((float) $v, $dp) : null;
-        $link = piratebox_classify_esp32_link(piratebox_get_esp32_supervisor_status($export));
+        $esp32 = piratebox_get_esp32_supervisor_status($export);
+        $link = piratebox_classify_esp32_link($esp32);
         $state = $link !== 'AVAILABLE' ? 'offline' : (in_array($g['state'] ?? null, ['acquiring', 'fix', 'stale', 'invalid'], true) ? $g['state'] : 'disconnected');
         $talking = in_array($state, ['acquiring', 'fix', 'stale'], true);
         $tracked = $talking ? $int($g['tracked'] ?? 0) : 0;
@@ -124,7 +125,7 @@ if (!function_exists('piratebox_gnss_policy')) {
             'state_text' => ['offline' => 'Not available', 'disconnected' => 'Receiver not responding', 'invalid' => 'Unreadable data',
                 'acquiring' => 'Searching for satellites', 'stale' => 'Satellite fix lost',
                 'fix' => ($g['dim'] ?? 2) === 3 ? '3D satellite fix' : '2D satellite fix'][$state],
-            'hint' => ['offline' => 'The hardware supervisor that the receiver is connected to is not reporting.',
+            'hint' => ['offline' => $esp32['usb_unusable'] ? piratebox_esp32_usb_hint() : 'The hardware supervisor that the receiver is connected to is not reporting.',
                 'disconnected' => 'Nothing is arriving from the receiver. It may be unplugged or without power.',
                 'invalid' => 'Something is arriving from the receiver, but not valid navigation data.',
                 'acquiring' => $tracked === 0 ? 'The receiver is working but hears no satellites. That is normal indoors: the antenna needs a view of the sky.'

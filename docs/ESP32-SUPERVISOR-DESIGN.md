@@ -1593,3 +1593,30 @@ installed; `od` is used now.)
 ## 27. GNSS receiver (2026-12-17)
 
 Firmware `0.4.0` adds the REYAX RYS352A on UART1. Everything about it: `docs/GNSS-DESIGN.md`.
+
+## 28. On USB but unusable (2026-12-18)
+
+A loose splitter interrupted the ESP32's USB connection for about a second,
+with undervoltage. The bridge chip came back with the right serial number but
+with interface class `ff` (vendor) instead of `02` (serial): `cdc_acm ... probe
+failed with error -22`, so no `/dev/ttyACM*` and nothing to reconnect to.
+
+| Tried on the real fault | Result |
+|---|---|
+| USB reset of the device | still `ff` |
+| Its USB port off for 3 s (`1-1-port3/disable`) | enumerated again, still `ff` |
+| Cable unplugged for 10 s | `02`; the supervisor reconnected by itself |
+
+The ports of a Pi 3B+ share one power switch, so a single port can be
+disconnected but (according to uhubctl's documentation; not measured) keeps its
+power. Cutting all of them would also cut Ethernet, the visitor Wi-Fi and the
+mesh radio. **So there is deliberately no automatic reset.** A USB hub with real
+power switching per port would make one possible.
+
+`BridgeWatch` in the supervisor notices a bridge that has been on USB without a
+serial port for 8 s, logs it once, and sets `usb_unusable` in the public export.
+The Environment, Navigation and admin pages and the Live Display then say to
+unplug the cable for 10 seconds. The state stays `UNAVAILABLE`. Ordinary
+unplugging is reported as before and still recovers by itself.
+
+Install: `sudo bash tools/update_esp32_usb_message.sh` (one file, one service).

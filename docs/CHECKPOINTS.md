@@ -2383,3 +2383,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Tests:** all 83 test files pass in a separate copy. New: `test_recovery_backup.py`, `test_recovery_install.py` (invented data, temporary folders, recorded commands). `check.py` compared the tables read-only with the running box: no difference.
 - **Not validated:** a real installation, a restore of real data, replacement hardware, a real NAS. Acceptance list: guide, part 10.
 - **Rollback:** revert the commit; the live system does not use any of it.
+
+## 2026-12-18 - Message for an ESP32 that is on USB but unusable (not installed yet)
+- **Cause found:** a loose splitter left the USB bridge chip in a wrong mode; only unplugging it helped. Account: `docs/ESP32-SUPERVISOR-DESIGN.md` §28.
+- **New:** the supervisor reports it (`usb_unusable`); Environment, Navigation, admin page and Live Display say to unplug the cable for 10 seconds. No automatic resets.
+- **Install (operator):** `sudo bash tools/update_esp32_usb_message.sh`. Undo: same script with `--undo FOLDER`.
+- **Tests:** all test files pass in a separate copy, including the real main loop with an invented `/sys` and serial port.
+- **Not validated:** the real fault with the new code; it cannot be caused on purpose.

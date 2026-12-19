@@ -439,7 +439,8 @@ if (!function_exists('piratebox_display_str')) {
     function piratebox_display_environment(string $unit): array
     {
         $export = piratebox_get_esp32_public();
-        $link = piratebox_classify_esp32_link(piratebox_get_esp32_supervisor_status($export));
+        $esp32 = piratebox_get_esp32_supervisor_status($export);
+        $link = piratebox_classify_esp32_link($esp32);
         $ds = piratebox_get_ds18b20_probes($export);
         $light = piratebox_get_ambient_light_reading();
         $catalog = piratebox_history_catalog($export);
@@ -462,7 +463,7 @@ if (!function_exists('piratebox_display_str')) {
                          'history' => $series($c['signal_id'], true)];
         }
         return [
-            'link' => $link, 'unit' => $unit,
+            'link' => $link, 'usb_unusable' => $esp32['usb_unusable'], 'unit' => $unit,
             // BME280: air INSIDE the case, never outdoor weather. Pressure is
             // station pressure (no sea-level or altitude conversion).
             'climate' => $climate['installed'] ? [

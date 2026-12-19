@@ -1387,7 +1387,7 @@
         }
         cards.forEach(function (x) { add(grid, x.node); });
         add(s, grid);
-        add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', 'Sensors via the ESP32-S3 supervisor (' + (e.link === 'AVAILABLE' ? 'link OK' : 'link: ' + String(e.link).toLowerCase()) + ') · charts: last 24 h, gaps where nothing was recorded' +
+        add(s, add(el('div', 'ld-foot'), el('span', 'ld-src', 'Sensors via the ESP32-S3 supervisor (' + (e.link === 'AVAILABLE' ? 'link OK' : e.usb_unusable ? 'on USB but not usable: unplug it for 10 seconds' : 'link: ' + String(e.link).toLowerCase()) + ') · charts: last 24 h, gaps where nothing was recorded' +
             (dropped.indexOf(2) >= 0 && e.internal.value !== null ? ' · supervisor chip ' + tf(T(e.internal.value)) : '') +
             (dropped.indexOf(1) >= 0 ? ' · battery cell temperature is not measured' : ''))));
         return s;
@@ -1566,7 +1566,7 @@
         Object.keys(y.services).forEach(function (k) { add(svc, add(el('li', 'ld-svc-' + (y.services[k] === true ? 'ok' : y.services[k] === false ? 'bad' : 'unk')), el('span', 'ld-dot'), document.createTextNode(names[k] || k))); });
         add(svc, add(el('li', 'ld-svc-' + (y.oled ? 'ok' : 'unk')), el('span', 'ld-dot'), document.createTextNode('OLED display')));
         var esp = data.environment.link;
-        add(svc, add(el('li', 'ld-svc-' + (esp === 'AVAILABLE' ? 'ok' : 'bad')), el('span', 'ld-dot'), document.createTextNode('Hardware supervisor')));
+        add(svc, add(el('li', 'ld-svc-' + (esp === 'AVAILABLE' ? 'ok' : 'bad')), el('span', 'ld-dot'), document.createTextNode('Hardware supervisor' + (data.environment.usb_unusable ? ': unplug it for 10 seconds' : ''))));
         var ts = data.clock && data.clock.sources;
         if (ts) add(svc, add(el('li', 'ld-svc-clock ld-svc-' + ({ ok: 'ok', bad: 'bad' }[ts.source.tone] || 'unk')), el('span', 'ld-dot'), document.createTextNode('Clock: ' + ts.source.value + (ts.rtc.tone === 'bad' ? ' · RTC ' + ts.rtc.value.toLowerCase() : ''))));
         add(net, svc);

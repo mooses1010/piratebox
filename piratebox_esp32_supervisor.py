@@ -169,6 +169,48 @@ def _select_device_path(known_serial, exists_fn, glob_fn):
     return {"path": None, "fallback": False, "ambiguous": [], "others": others}
 
 
+def bridge_on_usb(known_serial: str, sys_root: str = "/sys") -> bool:
+    """True if our bridge answers on USB, whether or not Linux gave it a
+    serial port. Reads sysfs only; opens no device."""
+    for path in glob.glob(sys_root + "/bus/usb/devices/*/serial"):
+        try:
+            with open(path) as f:
+                if f.read().strip() != known_serial:
+                    continue
+            with open(os.path.join(os.path.dirname(path), "idVendor")) as f:
+                if f.read().strip().lower() == "1a86":
+                    return True
+        except (OSError, ValueError):
+            continue  # unplugged while reading
+    return False
+
+
+class BridgeWatch:
+    """Notices a bridge that is on USB but has no serial port. Seen
+    2026-12-18 after a loose connector: the chip came back in a wrong mode,
+    and neither a USB reset nor switching the port off helped, only
+    unplugging it (docs/ESP32-SUPERVISOR-DESIGN.md "On USB but unusable").
+    So this only reports; it never resets anything. A normal replug also
+    looks like this for a moment, hence the wait."""
+
+    CONFIRM_S = 8.0
+
+    def __init__(self, on_usb=bridge_on_usb):
+        self.on_usb, self.since, self.unusable = on_usb, None, False
+
+    def check(self, now: float, path) -> bool:
+        if path or not self.on_usb(KNOWN_BRIDGE_SERIAL):
+            self.since, unusable = None, False
+        else:
+            self.since = now if self.since is None else self.since
+            unusable = now - self.since >= self.CONFIRM_S
+        if unusable and not self.unusable:
+            log.warning("ESP32 supervisor bridge %s is on USB but has no serial port. "
+                        "Unplug its USB cable for 10 seconds; software cannot repair this.", KNOWN_BRIDGE_SERIAL)
+        self.unusable = unusable
+        return unusable
+
+
 _last_absent_log = {"key": None}
 
 
@@ -206,6 +248,7 @@ def fresh_state() -> dict:
     return {
         "connected": False,
         "stale": False,
+        "usb_unusable": False,
         "fw": None,
         "board": None,
         "mac": None,
@@ -477,6 +520,7 @@ def build_export(state: dict, now_wall: float, ds18b20_roles: dict = None, known
         "generated_at": int(now_wall),
         "connected": bool(state["connected"]),
         "stale": bool(state["stale"]),
+        "usb_unusable": bool(state.get("usb_unusable")) and not state["connected"],
         "fw_version": state.get("fw"),
         "protocol_version": state.get("protocol_version"),
         "board": state.get("board"),
@@ -582,6 +626,7 @@ def run() -> None:
         except Exception as exc:  # noqa: BLE001 - never worth the sensors
             log.warning("Voyage Computer not available: %s", exc)
 
+    bridge_watch = BridgeWatch()
     log.info("ESP32 supervisor daemon starting.")
     stopping = []
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
@@ -592,6 +637,7 @@ def run() -> None:
         if ser is None:
             if now >= next_reconnect_attempt:
                 path = find_device_path()
+                state["usb_unusable"] = bridge_watch.check(now, path)
                 if path:
                     try:
                         # exclusive=True: an advisory lock shared with the mesh
