@@ -16,11 +16,13 @@ only bus 7, the LCD's own: battery monitor, clock and OLED live on bus 1.
 """
 import argparse
 import collections
+import copy
 import json
 import logging
 import os
 import random
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -30,6 +32,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import piratebox_lcd_pages as pages  # noqa: E402
 import piratebox_lcd_scenes as scenes  # noqa: E402
+import piratebox_lcd_ui as lcd_ui  # noqa: E402
+import piratebox_touch as touch  # noqa: E402
 from piratebox_lcd_panel import (COLS, ROWS, SYMBOLS, Screen, SimPanel, centre, lines, open_bus, pinmap, rom)  # noqa: E402
 from piratebox_quips import Quips  # noqa: E402
 
@@ -37,6 +41,9 @@ log = logging.getLogger("piratebox-lcd")
 HARDWARE = "/etc/piratebox/lcd.conf"
 SETTINGS = "/var/www/html/data/lcd.json"
 STATE = "/run/piratebox-lcd/state.json"
+TRIP_ASK = "/run/piratebox-lcd/trip-request.json"
+LOCK_ASKED = "/var/www/html/data/touch-lock.json"   # the admin page's "lock" or "open"
+SILLY = "/tmp/piratebox/silly"
 ASKED = "/var/www/html/data/lcd-heart.json"      # {"at": time}: the admin page's button, or `heart`
 ASKED_FOR_S = 20.0                  # older than this is not "now" any more
 BUS = 7                             # its own wires (GPIO5/6); not a setting, so it cannot point at bus 1
@@ -52,6 +59,7 @@ HOLD_5V = (10, 1800)                # allowed "seconds of healthy 5 V before the
 HOLD_5V_MAX_S = 300.0               # repeated dips lengthen the wait, at most to this (or the setting, if longer)
 DIP_AGAIN_S = 120.0                 # a dip this soon after the light returned counts as repeated
 RESYNC_S = 600.0
+WARN_S, WARN_EVERY_S = 6.0, 30.0     # a warning over the menu: how long, how often
 
 
 # --- Settings -----------------------------------------------------------------
@@ -136,8 +144,11 @@ class Director:
     """Chooses the frame. Pure: data, settings and a clock in, a frame out; the
     daemon and the preview use the same one."""
 
-    def __init__(self, rng=None, greet=True):
+    def __init__(self, rng=None, greet=True, ui=None):
         self.rng = rng or random.Random()
+        self.ui = ui                            # the touch panel's Interface, or None
+        self.warn_until = self.warn_again = -1e9
+        self.mode = None
         self.quips = Quips(self.rng)
         self.page, self.page_until, self.turn = None, 0.0, 0
         self.shown, self.visits = {}, collections.Counter()     # page -> last turn / visits
@@ -214,7 +225,52 @@ class Director:
         for frame, seconds in steps:
             t += seconds
             ends.append((t, frame))
+        if name == "heart" and self.ui is not None:          # the OLED smiles along
+            self.ui.actions.react("heart", "", t - now, self.heart_asked)
         self.scene, self.scene_name = ends, name
+
+    def tap(self, event, now, d, usable=True):
+        """What the input service sent: a clean tap, or a touch it refused.
+        `usable`: the LCD works. A dark LCD is not used blindly: if a
+        protection or the operator keeps the light off, the buttons turn the
+        OLED's pages instead, and the light stays off."""
+        ui = self.ui
+        if not ui.opts["enabled"]:
+            return
+        b, began = event.get("tap"), pages.get(event, "t0", kind=float)
+        if b not in (1, 2, 3, 4, 5) or isinstance(b, bool) or began is None or not -0.5 <= now - began <= 5:
+            ui.lock.refused(now)
+            return
+        usable = usable and d is not None
+        dark = self.dark_because if usable else "no LCD"
+        if dark in ("switched off at the panel", "night hours") and (dark != "night hours" or ui.opts["night_wake"]):
+            if ui.lock.locked:
+                self.touch(b, began, now, d)
+            else:                                            # this tap is for the light only
+                ui.dark, ui.woken, ui.drawn = False, now, None
+        elif not dark:
+            self.touch(b, began, now, d)
+        elif ui.lock.locked:
+            opened = ui.lock.press(b, now)
+            if opened:
+                ui.touched = now
+                ui.actions.elsewhere({"locked": False})
+                ui.actions.react("happy", "Unlocked", 3.0, True)
+            elif now < ui.lock.help_until:
+                ui.actions.elsewhere({"locked": True, "code": ui.lock.code, "got": ui.lock.got})
+        else:
+            ui.touched = now
+            ui.actions.elsewhere({"nav": b})
+
+    def touch(self, b, began, now, d):
+        ui = self.ui
+        if self.scene and not ui.lock.locked:                # ends the animation, and does only that
+            if ui.drawn is None:
+                self.scene, self.page_until = None, now
+                ui.touched = now
+            return
+        screens = self._screens(d, self.page) if self.page in pages.PAGES else []
+        ui.press(b, began, now, d, self.page, (self.visits[self.page] - 1) % len(screens) if screens else 0)
 
     # light
     def _wait_5v(self, d, s, now):
@@ -246,12 +302,20 @@ class Director:
         if s["saver_5v"] and wait_5v:
             self.light_in_s = wait_5v
             return False, "5 V supply was low"
-        if s["night"] and s["backlight"] == "auto":
+        if self.ui is not None and self.ui.dark and not self.ui.lock_help(now):
+            return False, "switched off at the panel"
+        if s["night"] and s["backlight"] == "auto" and not self._awake(now):
             t = pages.hhmm(d["local"])
             a, b = s["night_from"], s["night_to"]
             if (a <= t < b) if a <= b else (t >= a or t < b):
                 return False, "night hours"
         return True, None
+
+    def _awake(self, now):
+        """In night hours the light comes on for whoever uses the buttons."""
+        ui = self.ui
+        return ui is not None and ui.opts["enabled"] and ui.opts["night_wake"] and (
+            ui.lock_help(now) or now - max(ui.woken, -1e9 if ui.lock.locked else ui.touched) < ui.opts["timeout"])
 
     # pages
     def _screens(self, d, page):
@@ -272,6 +336,8 @@ class Director:
                 return "warning"
         if d["mode"] == "emergency":
             wanted = ["emergency", "power", "weather", "network", "time"]
+        elif self.ui is not None and self.ui.held:
+            wanted = [self.ui.held]
         elif s["mode"] == "fixed":
             wanted = [s["page"]]
         else:
@@ -291,6 +357,13 @@ class Director:
         """-> (frame, backlight on, seconds to wait: never over one, so that a
         warning does not have to wait for a long greeting to end)"""
         level, rows = pages.urgent(d)
+        ui = self.ui
+        if ui is not None:
+            ui.tick(now)
+            if d["mode"] == "emergency" and self.mode != "emergency":
+                ui.close()
+                ui.held, ui.dark, ui.drawn, self.page = None, False, None, None
+            self.mode = d["mode"]
         on, self.dark_because = self.light(d, s, now, level)
         self._notice(d, now)
         calm = level is None and d["mode"] != "emergency" and pages.get(d["status"], "power", "undervoltage_now") is not True
@@ -300,24 +373,51 @@ class Director:
         elif self.heart_asked:                      # by the operator: now, whatever the personality setting
             self._play("heart", scenes.heartbeat(), now)
         self.heart_asked = False
+        if ui is not None and ui.play is not None:
+            (name, steps), ui.play = ui.play, None
+            if calm:
+                self._play(name, steps, now)
+            else:
+                ui.say(now, "Not just now.", "", "Something else", "comes first.")
         if level in ("shutdown", "critical"):
+            if ui is not None:
+                ui.interrupted()
             self.page, self.page_until = None, now
             self.warning = None
             return lines(*rows), on, 1.0
         if level == "warning":
             if self.warning is None or rows[0] != self.warning[0]:
                 self.warning_since, self.page_until, self.page = now, now, None      # new: interrupt
+                self.warn_again = now
             self.warning = rows
         else:
             if self.warning is not None and self.page == "warning":
                 self.page_until = now
             self.warning = None
+        if ui is not None and (ui.showing(now) or now < self.warn_until):
+            # Buttons never keep a warning off the screen: it comes at once, and again every half minute.
+            if self.warning and now >= self.warn_again:
+                ui.interrupted()
+                self.warn_until, self.warn_again = now + WARN_S, now + WARN_EVERY_S
+            if self.warning and now < self.warn_until:
+                ui.drawn, self.page, self.scene_name = None, None, "warning"
+                return lines(*self.warning), on, min(1.0, self.warn_until - now)
+            self.warn_until = -1e9
+        if ui is not None and ui.lock_help(now):
+            self.scene = None
         if self.scene:
+            if ui is not None:
+                ui.drawn = None
             while self.scene and now >= self.scene[0][0]:
                 self.scene.pop(0)
             if self.scene:
                 return self.scene[0][1], on, min(1.0, self.scene[0][0] - now)
             self.scene, self.page_until = None, now
+        if ui is not None:
+            rows = ui.frame(d, now)
+            if rows is not None:
+                self.page, self.scene_name = None, ui.drawn[0]
+                return lines(*rows), on, ui.next_change(now)
         if self.page is None or now >= self.page_until:
             if calm:
                 self._maybe_scene(d, s, now, on)
@@ -326,7 +426,7 @@ class Director:
             self.page = self._choose(d, s, now)
             self.shown[self.page] = self.turn
             self.visits[self.page] += 1
-            self.page_until = now + (6 if self.page == "warning" else s["durations"].get(self.page, s["seconds"]))
+            self.page_until = now + (6 if self.page == "warning" else (ui is not None and ui.seconds) or s["durations"].get(self.page, s["seconds"]))
         screens = self._screens(d, self.page)
         if not screens:                             # what it showed has just gone
             self.page = "overview"
@@ -372,6 +472,17 @@ def demo(kind="home", now=None):
                                         "commissioned": {k: {"name": n, "physical_index": i + 1} for i, (k, n) in enumerate(zip(
                                             "abcde", ("Intake air", "Exhaust air", "Battery", None, None)))}}}},
     }
+    past = {"paused": False, "top": 24.0, "up": 310.0, "down": 290.0, "hi": 702.0, "lo": 310.0, "wh": 2.1, "mesh": 14, "n": None, "kind": "trip"}
+    d |= {"trips_shown": True, "trip_panel": True, "trip_ack": None, "trip_log": {
+        "trips": [past | {"id": 41, "started": now - 3 * 86400, "dist": 41200.0, "elapsed": 4300.0, "moving": 3600.0},
+                  past | {"id": 37, "started": now - 9 * 86400, "dist": 6900.0, "elapsed": 5100.0, "moving": 4700.0, "top": 2.4}],
+        "voyages": [past | {"id": 40, "kind": "voyage", "n": 12, "started": now - 3 * 86400, "dist": 48800.0, "elapsed": 22000.0, "moving": 5100.0}],
+        "records": {"dist": {"v": 41200.0}, "moving": {"v": 4700.0}, "top": {"v": 24.0}, "up": {"v": 310.0}, "hi": {"v": 702.0}}}}
+    d["prog"] |= {"achievements": [{"earned": True, "name": f"Example medal {i + 1}", "description": "An invented achievement, so that nothing is given away here.",
+                                    "unlocked_at": now - (i + 1) * 86400} for i in range(21)],
+                  "history": [{"ts": now - 7200, "kind": "level_up", "label": "Reached level 12"}, {"ts": now - 90000, "kind": "achievement", "label": "Example medal 1"}],
+                  "traits": {"sociability": "Good company", "vigilance": "Watchful", "resilience": "Hard to sink"},
+                  "stats": {"lifetime_uptime_seconds": 4.1e6, "boots_observed": 37, "total_client_encounters": 112, "rare_events_witnessed": 9}}
     if kind == "voyage":
         meter = {"kind": "voyage", "n": 13, "dist": 67300.0, "elapsed": 7560.0, "moving": 5200.0, "top": 29.1, "up": 412.0, "down": 388.0,
                  "hi": 611.0, "lo": 12.0, "wh": 6.8, "mesh": 41, "paused": False}
@@ -431,6 +542,111 @@ def preview(what, d, s=None, seconds=120):
     return film.steps
 
 
+class Pretend(lcd_ui.Actions):
+    """The preview's actions: they change the example on the page, nothing else."""
+
+    def __init__(self, d, silly):
+        self.d, self.now, self.faces, self.log, self.is_silly, self.over = d, 0.0, [], [], silly, None
+
+    def trip(self, action):
+        self.log.append(f"would {action} a trip")
+        t, rid = self.d["trips"].get("trip"), f"{len(self.log):08x}"
+        ok = {"start": t is None}.get(action, t is not None)
+        if ok:
+            if action == "start":
+                self.d["trips"] = self.d["trips"] | {"trip": {"kind": "trip", "n": None, "dist": 0.0, "elapsed": 0.0, "moving": 0.0, "top": 0.0, "up": 0.0, "down": 0.0,
+                                                              "hi": None, "lo": None, "wh": 0.0, "mesh": None, "paused": False}}
+            elif action == "end":
+                self.d["trips"] = {k: v for k, v in self.d["trips"].items() if k != "trip"}
+            else:
+                t["paused"] = action == "pause"
+        self.d["trip_ack"] = {"id": rid, "ok": ok, "text": "Trip ended and saved." if ok else "No trip is in progress."}
+        return rid
+
+    def silly_on(self):
+        return self.is_silly
+
+    def silly(self):
+        self.is_silly = not self.is_silly
+        self.log.append("would switch Silly Mode " + ("on" if self.is_silly else "off"))
+        return self.is_silly
+
+    def status(self):
+        self.log.append("would show the status on the OLED")
+
+    def react(self, face, text="", seconds=3.0, asked=False):
+        if asked or self.is_silly:
+            self.over = ({"face": (face, text)}, self.now + seconds)
+
+    def elsewhere(self, message):
+        if message.get("locked") is True:
+            self.over = ({"locked": (message["code"], message["got"])}, self.now + 10)
+        elif "nav" in message:
+            self.log.append("the LCD is dark: the OLED turns its pages")
+
+    def oled(self):
+        return self.over[0] if self.over and self.now < self.over[1] else None
+
+
+def play_panel(request, d, s):
+    """The five buttons without a panel: everything that was done since the
+    page was opened is played again through the real filter, interface and
+    display, then a few seconds more. Keeps nothing between two questions."""
+    edges = [(e[0] / 1000, e[1], e[2]) for e in request.get("edges") or []
+             if isinstance(e, list) and len(e) == 3 and all(isinstance(v, int) for v in e) and 0 <= e[0] <= 900_000 and 1 <= e[1] <= 5 and e[2] in (0, 1)][:600]
+    edges.sort(key=lambda e: e[0])
+    until = request.get("until")
+    until = min(900.0, max(0.0, until / 1000 if isinstance(until, int) else 0.0, edges[-1][0] if edges else 0.0))
+    opts = touch.settings(request.get("panel")) | {"enabled": True}
+    s = s | {"backlight": "on", "stealth": False}           # a dark preview would help nobody
+    d = copy.deepcopy(d)
+    pretend = Pretend(d, request.get("silly") is True)
+    ui = lcd_ui.Interface(pretend, lcd_ui.Lock(), random.Random(7))
+    ui.configure(opts)
+    ui.lock.locked = request.get("locked") is True
+    base = 1000.0                                           # any clock will do
+    director = Director(random.Random(4), greet=False, ui=ui)
+    sieve = touch.Filter(base - 5, opts)
+    film, out, report, wall = Film(), [], [], d["now"]
+    now, end, todo = base - 1.5, base + until + (14.0 if request.get("ahead") is not False else 0.2), list(edges)
+    sieve.tick(now)
+    oled = {}
+    while now < end:
+        while todo and todo[0][0] + base <= now:
+            t, b, level = todo.pop(0)
+            events = sieve.edge(b - 1, level, t + base)
+            for e in events + sieve.tick(now):
+                director.tap(e, now, d)
+                report.append([round((e["t1"] - base) * 1000), e.get("tap") or e["refused"]])
+        for e in sieve.tick(now):
+            director.tap(e, now, d)
+            report.append([round((e["t1"] - base) * 1000), e.get("tap") or e["refused"]])
+        pretend.now = now
+        d["now"] = wall + now - base
+        d["local"], d["utc"] = time.localtime(d["now"]), time.gmtime(d["now"])
+        frame, light, wait = director.tick(d, s, now)
+        ui.shown(now)
+        # the filter needs a closer look while a button is held or has just been let go
+        wait = min(wait, 0.02 if sieve.busy() else 1.0, *([todo[0][0] + base - now + 1e-6] if todo else []))
+        wait = max(0.01, min(wait, end - now)) if end - now > 0.01 else 0.01
+        if now + wait > base + until:
+            film.add(frame, 0, light)
+            seen = pretend.oled()
+            key = repr(seen)
+            if seen is not None and key not in oled:
+                import piratebox_oled_panel
+                oled[key] = piratebox_oled_panel.picture(seen)
+            step = {"p": film.steps[-1]["p"], "k": ui.keys(now), "o": oled.get(key)}
+            ms = round(wait * 1000)
+            if out and {k: out[-1][k] for k in ("p", "k", "o")} == step:
+                out[-1]["ms"] += ms
+            else:
+                out.append({"ms": ms} | step)
+        now += wait
+    return {"steps": out, "log": pretend.log[-8:], "touches": report[-12:], "locked": ui.lock.locked, "silly": pretend.is_silly,
+            "code": opts["unlock"]}
+
+
 def catalogue():
     return {"rotation": "Automatic rotation", **{k: t for k, (t, _) in pages.PAGES.items()}, "emergency": "Emergency Mode",
             **{k: t for k, (t, _) in scenes.GREETINGS.items()}}
@@ -447,14 +663,23 @@ def answer(request):
         except (OSError, ValueError) as exc:
             hardware = {"approved": False, "error": str(exc)}
         fresh = st is not None and abs(time.time() - (st.get("at") or 0)) < 40
-        return {"ok": True, "daemon": st if fresh else None, "hardware": hardware}
-    if what not in catalogue():
+        try:
+            t = touch.read_hardware()
+            panel = {"approved": t.approved, "order": t.order}
+        except (OSError, ValueError) as exc:
+            panel = {"approved": False, "error": str(exc)}
+        now_is = touch.read_json(touch.STATE)
+        panel["state"] = now_is if now_is is not None and abs(time.time() - (pages.get(now_is, "at", kind=float) or 0)) < 40 else None
+        return {"ok": True, "daemon": st if fresh else None, "hardware": hardware, "touch": panel}
+    if what not in catalogue() and what != "panel":
         return {"ok": False, "error": "unknown page"}
     s = settings(request.get("settings"))
     motion = s["motion"] if request.get("motion_allowed") is True else "hide"
     d = demo(source) if source in ("home", "voyage", "emergency", "bare") else pages.gather(motion=motion)
-    return {"ok": True, "catalogue": catalogue(), "what": what, "demo": source in ("home", "voyage", "emergency", "bare"), "steps": preview(what, d, s),
-            "rom": {str(c): list(rom(c)) for c in range(32, 126)}}
+    letters = {str(c): list(rom(c)) for c in range(32, 126)}
+    if what == "panel":
+        return {"ok": True, "rom": letters} | play_panel(request, d, s)
+    return {"ok": True, "catalogue": catalogue(), "what": what, "demo": source in ("home", "voyage", "emergency", "bare"), "steps": preview(what, d, s), "rom": letters}
 
 
 # --- Daemon -------------------------------------------------------------------
@@ -480,8 +705,46 @@ def going_down():
         return False
 
 
+class PanelActions(lcd_ui.Actions):
+    """Everything the buttons can set in motion on the real box."""
+
+    def __init__(self, send=None):
+        self.opts = touch.settings(None)
+        self.send = send or touch.Sender()._send
+
+    def _oled(self, message):
+        return self.send(touch.OLED_SOCKET, message)
+
+    def trip(self, action):
+        if action not in ("start", "pause", "resume", "end"):
+            return None
+        rid = secrets.token_hex(8)
+        try:
+            touch.write_json(TRIP_ASK, {"id": rid, "action": action, "at": time.time()})
+        except OSError:
+            return None
+        return rid
+
+    def silly_on(self):
+        return pages._text(SILLY).strip().lower() == "on"
+
+    def silly(self):
+        want = not self.silly_on()
+        return want if self._oled({"silly": want}) else None
+
+    def status(self):
+        self._oled({"status": True})
+
+    def react(self, face, text="", seconds=3.0, asked=False):
+        if self.opts["enabled"] and self.opts["reply"]:
+            self._oled({"face": face, "text": text, "seconds": seconds, "asked": asked})
+
+    def elsewhere(self, message):
+        self._oled(message)
+
+
 class Daemon:
-    def __init__(self, hw, port_factory=None, clock=time.monotonic, gather=None, wait=None, sleep=time.sleep, state=None):
+    def __init__(self, hw, port_factory=None, clock=time.monotonic, gather=None, wait=None, sleep=time.sleep, state=None, actions=None, lock=None, inbox=None):
         self.hw, self.clock, self.sleep = hw, clock, sleep
         self.open = port_factory or (lambda: open_bus(BUS, hw.address))
         self.gather = gather or pages.gather
@@ -492,7 +755,10 @@ class Daemon:
         self.tries, self.retry_at = 0, 0.0
         self.errors = self.connects = 0
         self.last_error = None
-        self.director = Director()
+        self.actions = actions or PanelActions()
+        self.ui = lcd_ui.Interface(self.actions, lcd_ui.Lock(lock))
+        self.director = Director(ui=self.ui)
+        self.inbox, self.taps = inbox, []
         self.d, self.d_at, self.settings = None, -1e9, settings(None)
         self.resynced = self.stated = -1e9
         self.asked_at = None
@@ -530,6 +796,16 @@ class Daemon:
         now = self.clock()
         s = settings(pages._json(SETTINGS))
         asked = self.asked()
+        self.ui.configure(touch.settings(pages._json(touch.SETTINGS)))
+        self.actions.opts = self.ui.opts
+        if self.ui.lock.ask(pages._json(LOCK_ASKED)):
+            self.ui.close()
+        taps, self.taps = self.taps, []
+        usable = s["enabled"] and self.hw.approved and self.screen is not None
+        if not usable:
+            self.ui.tick(now)
+        for event in taps:
+            self.director.tap(event, now, self.d, usable)
         if not (s["enabled"] and self.hw.approved):
             if self.screen is not None:
                 self.close()
@@ -539,7 +815,7 @@ class Daemon:
             self.state("not connected", now)
             return min(5.0, self.retry_at - now)
         # Reports change every few seconds at most; the clock page counts seconds.
-        if self.d is None or now - self.d_at >= (0.9 if self.director.scene or self.director.page == "time" else 2.0) or s != self.settings:
+        if self.d is None or now - self.d_at >= (0.4 if self.ui.waiting() else 0.9 if self.director.scene or self.director.page == "time" else 2.0) or s != self.settings:
             self.d, self.d_at, self.settings = self.gather(motion=s["motion"]), now, s
         self.director.heart_asked = asked
         frame, light, wait = self.director.tick(self.d, s, now)
@@ -562,6 +838,7 @@ class Daemon:
                 self.resynced = now
             self.screen.backlight(light)
             self.screen.show(frame)
+            self.ui.shown(self.clock())
             if self.last_error is not None:
                 log.info("LCD is back.")
             self.tries, self.last_error = 0, None
@@ -571,7 +848,7 @@ class Daemon:
         return wait
 
     def state(self, word, now):
-        is_now = (word, self.director.dark_because)
+        is_now = (word, self.director.dark_because, self.ui.lock.locked, self.ui.opts["enabled"])
         if now - self.stated < 10 and is_now == getattr(self, "_word", None):
             return
         self.stated, self._word = now, is_now
@@ -579,6 +856,9 @@ class Daemon:
                      "dark_because": self.director.dark_because,
                      "light_at": None if self.director.light_in_s is None else time.time() + self.director.light_in_s, "error": self.last_error, "errors": self.errors,
                      "connects": self.connects, "retry_in_s": None if self.screen or word == "off" else max(0, round(self.retry_at - now)),
+                     "panel": {"enabled": self.ui.opts["enabled"], "locked": self.ui.lock.locked, "by": self.ui.lock.by, "since": self.ui.lock.since,
+                               "held": self.ui.held, "touched_s": None if self.ui.touched < 0 else round(now - self.ui.touched),
+                               "screen": self.ui.stack[-1]["name"] if self.ui.stack else None},
                      "bytes_sent": self.screen.bytes_sent if self.screen else 0}, self.state_path)
 
     def close(self, farewell=False):
@@ -604,8 +884,12 @@ class Daemon:
                 delay = self.step()
             except Exception:  # noqa: BLE001 - a strange report must not end in a restart loop
                 log.exception("LCD: this round failed")
-                delay = 30.0
-            self.wait(delay)
+                delay, self.taps = 30.0, []
+                self.ui.close()
+            if self.inbox is None:
+                self.wait(delay)
+            else:
+                self.taps = self.inbox.take(delay)
         self.close(farewell=going_down())
 
 
@@ -742,9 +1026,14 @@ def main(argv=None):
             screen.stop()
         elif a.cmd == "daemon":
             logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-            daemon = Daemon(read_hardware())
+            try:
+                inbox = touch.Inbox(touch.LCD_SOCKET)
+            except OSError as exc:
+                log.warning("The touch panel cannot reach the LCD program (%s).", exc)
+                inbox = None
+            daemon = Daemon(read_hardware(), lock=touch.LOCK_FILE, inbox=inbox)
             for sig in (signal.SIGTERM, signal.SIGINT):
-                signal.signal(sig, lambda *_: daemon.stop.set())
+                signal.signal(sig, lambda *_: (daemon.stop.set(), inbox and inbox.wake()))
             log.info("LCD service started; hardware %s.", "approved" if daemon.hw.approved else "NOT approved, the bus stays closed")
             daemon.run()
     except (ValueError, OSError) as exc:

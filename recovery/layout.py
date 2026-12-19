@@ -55,6 +55,7 @@ CONFIG = [
     (UNIT + "piratebox-fieldsync.service", "fieldsync"),
     ("etc/modules-load.d/piratebox-mesh.conf", "mesh"), (UNIT + "piratebox-mesh.service", "mesh"),
     (UNIT + "piratebox-lcd.service", "lcd"), (UNIT + "piratebox-lcd-preview.socket", "lcd"), (UNIT + "piratebox-lcd-preview@.service", "lcd"),
+    (UNIT + "piratebox-touch.service", "touch"),
 ]
 # In the project, but installed by something else or not in use:
 ELSEWHERE = {
@@ -70,6 +71,7 @@ ELSEWHERE = {
     UNIT + "piratebox-uplink.": "setup_piratebox_wifi_uplink.sh (optional, not in use)",
     "etc/tmpfiles.d/piratebox-uplink.conf": "setup_piratebox_wifi_uplink.sh (optional, not in use)",
     UNIT + "piratebox-lcd": "tools/install_lcd.sh (optional 20x4 LCD)",
+    UNIT + "piratebox-touch.service": "tools/install_touch.sh (optional touch panel)",
     UNIT + "piratebox-export.": "portable backups, switched on by hand (docs/DISASTER-RECOVERY.md)",
     "etc/system.d/": "old location, not used",
 }
@@ -78,6 +80,7 @@ SERVICES = [
     ("chrony", "core"), ("piratebox-status.timer", "core"), ("piratebox-backup.timer", "core"), ("piratebox-power-journal", "core"),
     ("piratebox-history-sample.timer", "core"), ("piratebox-oled", "oled"), ("piratebox-button", "buttons"),
     ("piratebox-esp32-supervisor", "esp32"), ("piratebox-fieldsync", "fieldsync"), ("piratebox-mesh", "mesh"),
+    # piratebox-touch.service is never switched on here either (docs/TOUCH-PANEL.md).
     # The preview only. piratebox-lcd.service, the display itself, is never
     # switched on by the installer: that needs the checklist in docs/LCD-20X4.md.
     ("piratebox-lcd-preview.socket", "lcd"),
@@ -104,13 +107,13 @@ class Choices:
         yn = "yes|no"
         allowed = {"user": r"[a-z_][a-z0-9_-]{0,31}", "wifi_adapter": "mt7612u|builtin", "ssid": r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}",
                    "channel": "[1-9]|1[0-3]", "country": "[A-Z]{2}", "battery": "waveshare-hat-d|none", "rtc": "ds3231|none",
-                   "oled": yn, "buttons": yn, "esp32": yn, "mesh": yn, "fieldsync": yn, "lcd": yn, "esp32_serial": "[A-Za-z0-9_-]*"}
+                   "oled": yn, "buttons": yn, "esp32": yn, "mesh": yn, "fieldsync": yn, "lcd": yn, "touch": yn, "esp32_serial": "[A-Za-z0-9_-]*"}
         for k in s:
             if k not in allowed:
                 raise Stop(f"install.conf: unknown setting '{k}'")
         for k, rx in allowed.items():
             v = (s.get(k) or "").strip()
-            if k == "lcd" and not v:
+            if k in ("lcd", "touch") and not v:
                 v = "no"                        # newer than some install.conf files
             if k == "battery" and not v:
                 raise Stop("install.conf: 'battery' is not answered. Write waveshare-hat-d or none, so that battery protection "
@@ -199,6 +202,11 @@ def if_absent(c):
         if not re.search(r"(?m)^approved=no$", conf):
             raise Stop("etc/piratebox/lcd.conf in the project must start with approved=no")
         out["etc/piratebox/lcd.conf"] = (conf, 0o644, "root", "root")
+    if c.has("touch"):
+        conf = source("etc/piratebox/touch.conf")
+        if not re.search(r"(?m)^approved=no$", conf):
+            raise Stop("etc/piratebox/touch.conf in the project must start with approved=no")
+        out["etc/piratebox/touch.conf"] = (conf, 0o644, "root", "root")
     if c.has("fieldsync"):
         out["var/www/html/data/fieldsync/config.json"] = (source("etc/piratebox/fieldsync-initial-config.json"), 0o644, "www-data", "www-data")
     if c.has("mesh"):
@@ -251,6 +259,8 @@ def next_steps(c):
         out.append("ESP32: a board that already carries the firmware just works; for a new one see docs/DISASTER-RECOVERY.md, part 4")
     if c.has("lcd"):
         out.append("The 20x4 LCD stays OFF. With the display in hand follow docs/LCD-20X4.md; until then /admin/lcd.php shows a preview")
+    if c.has("touch"):
+        out.append("The touch panel stays OFF. With the panel in hand follow docs/TOUCH-PANEL.md; until then /admin/panel.php shows a preview")
     if c.battery != "none":
         out.append("BATTERY PROTECTION IS OFF until you check the readings and switch it on yourself:\n"
                    "       sudo set_piratebox_ups_autoshutdown.sh status      (the voltage must match a meter)\n"

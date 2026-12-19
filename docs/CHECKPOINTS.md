@@ -2415,3 +2415,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Tests:** `test_lcd.py`, `test_lcd_web.php` pass; the web test no longer depends on this box's own LCD.
 - **Installed by the operator 2026-12-18 20:59**, web and programs `a9e5a62`; only the LCD service restarted. The new wait has not yet been seen at a real dip.
 - **Open:** the supply itself, to be dealt with during enclosure assembly (operator).
+
+## 2026-12-18 - Touch panel, onboard menus and control lock: software ready, NOT activated
+- **New:** menus for five touch buttons on the LCD, trips from the box itself, lock with an unlock sequence, OLED answers, `/admin/panel.php` (lock, live buttons, preview, settings), installer with undo. `docs/TOUCH-PANEL.md`.
+- **Nothing is live yet.** To install: `sudo bash tools/install_touch.sh install`. The input service stays off until the wiring checklist (section 4) is done.
+- **Tests (simulated):** `test_touch.py` 66, `test_touch_web.php` 47, `test_touch_js.py` 3; the LCD, OLED, trip, button and recovery tests pass.
+- **Also fixed:** the OLED's smiles were drawn upside down.
+- **Roll back to:** `6f2122a`.

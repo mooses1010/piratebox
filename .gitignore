@@ -15,6 +15,8 @@ var/www/html/data/gnss-policy.json
 var/www/html/data/travel-units.json
 var/www/html/data/lcd.json
 var/www/html/data/lcd-heart.json
+var/www/html/data/touch.json
+var/www/html/data/touch-lock.json
 var/www/html/data/trip-request.json
 var/www/html/data/travel-mode-quarantine/
 # Operator-written FieldSync settings/requests and Mesh permission/queue

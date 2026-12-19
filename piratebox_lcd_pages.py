@@ -150,6 +150,9 @@ def gather(now=None, motion="show"):
         "moving": speed is not None and speed >= MOVING_MS,
         "fix": {k: get(fix, k, kind=float) for k in ("speed_ms", "course_deg", "alt_m")} if allow[0] else {},
         "trips": trips if allow[1] else {}, "motion": allow[0],
+        # for the touch panel: finished trips, and whether the supervisor takes its commands
+        "trip_log": get(private, "trip_log", kind=dict) or {} if allow[1] else {}, "trips_shown": allow[1],
+        "trip_panel": trips.get("panel") is True, "trip_ack": trips.get("ack"),
         "alerts": _json(WEATHER_DIR + "nws_alerts_local.json"), "weather": _json(WEATHER_DIR + "nws_forecast.json"),
         "ssid": ssid[1] if ssid else None, "sys": _system(),
         "temp_unit": temp_unit, "travel": piratebox_trip.units(temp_unit),

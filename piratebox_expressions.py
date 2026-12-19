@@ -400,10 +400,12 @@ def draw_face(draw, eyes, brows, mouth: str, decoration: str = None) -> None:
         draw.arc((ax - 4, ay - 1, ax + 4, ay + 7), start=0, end=180, fill="white", width=1)
 
     my = cy + 20
+    # Angles run clockwise from 3 o'clock: 20-160 is the lower half, a smile.
+    # (Until 2026-12-18 these two drew the upper half: a frown.)
     if mouth == "smile_small":
-        draw.arc((cx - 10, my - 6, cx + 10, my + 6), start=200, end=340, fill="white", width=2)
+        draw.arc((cx - 10, my - 8, cx + 10, my + 4), start=20, end=160, fill="white", width=2)
     elif mouth == "smile_big":
-        draw.arc((cx - 16, my - 10, cx + 16, my + 8), start=200, end=340, fill="white", width=2)
+        draw.arc((cx - 16, my - 12, cx + 16, my + 6), start=20, end=160, fill="white", width=2)
     elif mouth == "o":
         draw.ellipse((cx - 6, my - 6, cx + 6, my + 6), outline="white", width=2)
     elif mouth == "o_small":

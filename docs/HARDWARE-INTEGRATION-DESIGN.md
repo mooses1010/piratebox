@@ -74,13 +74,17 @@ avoiding everything in the "never use" list above.
 | BME280 enclosure climate | none on the Pi | - | **WIRED TO THE ESP32 (2026-12-17)** | On the ESP32 supervisor's I2C bus with the BH1750, through a passive distribution board that replaced the breadboard. Wiring diagram and ESP32 GPIO map: `docs/ESP32-SUPERVISOR-DESIGN.md` §26a, §7a. |
 | GNSS receiver (RYS352A) | none on the Pi | - | **WIRED TO THE ESP32 (2026-12-17)** | ESP32 GPIO1/GPIO2 (UART1) and GPIO42 (PPS), not Pi pins. `docs/GNSS-DESIGN.md` §1. |
 | Optional 20x4 LCD, own I2C bus 7 | GPIO5 (SDA), GPIO6 (SCL) | 29, 31 | **Wired 2026-12-18**, address 0x27 | VCC on pin 17 (3.3 V), GND on pin 20, no level shifter: never move VCC to 5 V. `docs/LCD-20X4.md` "As built" |
+| Touch buttons 1-5 (top to bottom) | GPIO13, 19, 26, 16, 20 | 33, 35, 37, 36, 38 | Not wired (reserved 2026-12-18) | Five TTP223 modules, outputs **active high**, pull-down in the Pi, 3.3 V and ground from the breadboard that feeds OLED and RTC. **Never 5 V.** Keep the outputs away from pin 22. `docs/TOUCH-PANEL.md` section 4 |
 | Momentary button 1 | GPIO22 | 15 | Not wired | Cycle page (Stage 29 §2) |
 | Momentary button 2 | GPIO23 | 16 | Not wired | Wake display (Stage 29 §2) |
 | Momentary button 3 | GPIO24 | 18 | Not wired | Reserved, unassigned (Stage 29 §2) |
 | Momentary button 4 | GPIO27 | 13 | Not wired | Reserved, unassigned (Stage 29 §2) |
 | **Momentary button 5** | **GPIO25** | **22** | **WIRED, VERIFIED, IMPLEMENTED, FULL POWER-CYCLE TESTED** | Hold-for-safe-shutdown (Stage 29 §3). Other leg on **physical pin 9 (GND)**. Electrical bring-up: idle HIGH, pressed LOW, clean debounce, 4.0s hold-trigger confirmed exact and non-repeating. Persistent `systemd` service: `piratebox-button.service` / `piratebox_button_daemon.py`. Real hold-to-shutdown, on standalone wall-brick power, taken all the way through poweroff and a clean automatic reboot with the service self-arming - see `docs/OPERATIONAL-DECISIONS.md` ("Stage 29 Real-Hardware Confirmation"), which also flags that wall brick's power headroom as an open question, unrelated to the button logic itself. **2026-09-04:** the same button's short press (released before the 4.0s threshold) now also writes a temporary "show real OLED status" signal - see `docs/OPERATIONAL-DECISIONS.md` → "OLED cadence rebalance + short-press status-check override" for the full design and the mandatory long-hold/short-press mutual-exclusion guarantee; the hold-to-shutdown path itself is unchanged. **2026-09-04 (later the same day):** a double tap on this same button now toggles Silly Mode on/off, with its own gesture-discrimination window sitting alongside the single-tap/long-hold logic above - see `docs/OPERATIONAL-DECISIONS.md` → "Double-tap Silly Mode toggle (physical button)"; the shutdown and single-tap paths are both unchanged. |
 
-All buttons: input, internal pull-up, normally-open switch to GND (button
+Mechanical buttons 1-4 were never wired; the touch panel takes their place (their pins
+become free when it is accepted, `docs/TOUCH-PANEL.md` section 9).
+
+All mechanical buttons: input, internal pull-up, normally-open switch to GND (button
 press = pin reads LOW) - identical electrical pattern to the toggle
 switch, just five more of them. This keeps the wiring concept uniform:
 every switch/button on this device is "GPIO input, internal pull-up,

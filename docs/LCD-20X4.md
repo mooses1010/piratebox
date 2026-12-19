@@ -7,6 +7,9 @@ button. Either works without the other.
 **State on 2026-12-18: wired and working on the real 20x4 LCD, run entirely at
 3.3 V.** Wiring and measurements: "As built" below. What is still open: section 10.
 
+**Menus and a touch panel** (2026-12-18, off until its buttons are wired): `docs/TOUCH-PANEL.md`.
+Without the panel everything below is unchanged.
+
 Nothing in PirateBox depends on the LCD. A new installation has it off three times
 over: its service is not enabled, `/etc/piratebox/lcd.conf` says `approved=no`, and
 the switch on the admin page is off.

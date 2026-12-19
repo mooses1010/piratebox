@@ -14,6 +14,7 @@ import os
 import random
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -44,6 +45,7 @@ o.PROGRESSION_PUBLIC_FILE = d + "/no-progression-public.json"
 import piratebox_esp32_client as _c
 _c.EXPORT_FILE = d + "/no-esp32.json"; _c.GNSS_PRIVATE_FILE = d + "/no-gnss.json"
 if o.piratebox_fieldsync_oled is not None: o.piratebox_fieldsync_oled.read_status = lambda **k: {}
+if o.piratebox_oled_panel is not None: o.piratebox_oled_panel.SOCKET = d + "/touch.sock"
 o.SENSORS_PUBLIC_DIR = d; o.SENSORS_PUBLIC_FILE = d + "/sensors.json"
 o.REFRESH_SECONDS = 0.05; o.RETRY_SECONDS = 0.3
 o.read_ssh_established = lambda: False
@@ -337,6 +339,45 @@ class DaemonTests(Isolated):
     def pages(self):
         with open(self.p("pages")) as f:
             return [json.loads(x) for x in f if x.endswith("\n")]
+
+    def test_touch_panel_replies(self):
+        """docs/TOUCH-PANEL.md: faces, page turning and Silly Mode from the panel, and not one XP for it."""
+        self.put("progression.json", seeded())
+        c = self.start(boot="B1")
+        out = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.addCleanup(out.close)
+        self.wait_for(lambda: os.path.exists(self.p("touch.sock")) and self.pages())
+        tell = lambda m: out.sendto(json.dumps(m).encode(), self.p("touch.sock"))  # noqa: E731
+        count = lambda page: sum(x[0] == page for x in self.pages())  # noqa: E731
+        tell({"face": "blink", "seconds": 1})                       # Silly Mode is off: no faces unasked
+        time.sleep(0.4)
+        self.assertEqual(count("panel"), 0)
+        tell({"face": "heart", "seconds": 1, "asked": True})
+        self.wait_for(lambda: count("panel") > 2)
+        time.sleep(1.2)
+        before = count("panel")
+        for _ in range(60):
+            tell({"face": "happy", "seconds": 0.2, "asked": True})
+        self.wait_for(lambda: count("panel") > before)
+        tell({"nav": 5})
+        tell({"nav": 3})
+        self.wait_for(lambda: [x[0] for x in self.pages()[-5:]] == ["time"] * 5)
+        tell({"silly": True})
+        with_silly = lambda: open(self.p("silly")).read() == "on\n"  # noqa: E731
+        self.wait_for(with_silly)
+        tell({"silly": False})
+        self.wait_for(lambda: not with_silly())
+        self.status(nginx=False)                                    # a fault: the serious pages win
+        time.sleep(0.5)
+        before = count("panel")
+        tell({"face": "happy", "seconds": 3, "asked": True})
+        time.sleep(0.5)
+        self.assertEqual(count("panel"), before)
+        self.stop(c)
+        now = self.disk()
+        self.assertEqual(now["achievements"], seeded()["achievements"])
+        self.assertLess(now["xp"]["total"] - seeded()["xp"]["total"], 25)   # the day's own XP only
+        self.assertNotIn("Traceback", open(self.p("log")).read())
 
     def run_for(self, seconds, oled_present):
         self.put("progression.json", seeded())

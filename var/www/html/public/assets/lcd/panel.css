@@ -1,0 +1,23 @@
+/* The touch panel's preview and live diagnostics. */
+.panel-box { display: flex; gap: 1rem; align-items: center; max-width: 54rem; }
+.panel-box.flat { flex-direction: column; align-items: stretch; max-width: 46rem; }
+.panel-screens { flex: 1; min-width: 0; }
+.panel-screens canvas { display: block; width: 100%; height: auto; border-radius: 6px; background: #111; }
+.panel-screens .panel-oled { width: 45%; max-width: 16rem; margin: .6rem auto 0; image-rendering: pixelated; }
+.panel-keys { display: flex; flex-direction: column; gap: .5rem; }
+.flat .panel-keys { flex-direction: row; }
+.panel-keys button { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 6.2rem; min-height: 3.6rem; padding: .2rem; border-radius: 10px;
+    touch-action: none; user-select: none; -webkit-user-select: none; line-height: 1.2; }
+.flat .panel-keys button { flex: 1; width: auto; min-width: 0; }
+.panel-keys b { font-size: 1.15rem; }
+.panel-keys small { font-size: .72rem; overflow-wrap: anywhere; }
+.panel-keys button.down { outline: 3px solid currentColor; }
+.panel-dots { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; list-style: none; }
+.panel-dots li { min-width: 5.5rem; padding: .4rem .6rem; border: 1px solid rgba(128, 128, 128, .5); border-radius: 6px; }
+.panel-dots li.on { outline: 3px solid currentColor; }
+.panel-table { overflow-x: auto; }
+@media (max-width: 480px) {
+    .panel-box { gap: .5rem; }
+    .panel-keys button { width: 4.4rem; }
+    .flat .panel-keys { gap: .25rem; }
+}

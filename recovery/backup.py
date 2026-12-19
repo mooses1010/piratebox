@@ -70,7 +70,7 @@ GROUPS = [
                                        "device-id.json", "mode-transitions.log")] + [WEB + "public/uploads/**"], ["php8.4-fpm"]),
     Group("settings", "state", "temperature unit, travel mode, GNSS visibility, FieldSync and local information settings",
           [WEB + "data/" + f for f in ("temp-unit.json", "travel-mode.json", "travel-units.json", "content-profile.json",
-                                       "review-boundary.json", "gnss-policy.json", "lcd.json", "fieldsync/config.json",
+                                       "review-boundary.json", "gnss-policy.json", "lcd.json", "touch.json", "fieldsync/config.json",
                                        "utility/local/state/**", "travel-mode-quarantine/**")],
           ["php8.4-fpm", "piratebox-fieldsync"]),
     Group("device-history", "state", "connection, device, power and clock history",
@@ -106,7 +106,7 @@ GROUPS = [
     Group("system-config", "reference", "system configuration as it was",
           ["etc/hostapd/*.conf", "etc/dnsmasq.conf", "etc/dhcpcd.conf", "etc/nftables.conf", "etc/nginx/**", "etc/php/*/fpm/**",
            "etc/chrony/**", "etc/NetworkManager/conf.d/**", "etc/systemd/system/**", "etc/udev/rules.d/**",
-           "etc/tmpfiles.d/**", "etc/piratebox/lcd.conf", "etc/modules-load.d/**", "etc/sudoers.d/**", "etc/openwebrx/**", "etc/hostname", "etc/hosts",
+           "etc/tmpfiles.d/**", "etc/piratebox/lcd.conf", "etc/piratebox/touch.conf", "etc/modules-load.d/**", "etc/sudoers.d/**", "etc/openwebrx/**", "etc/hostname", "etc/hosts",
            "etc/fstab", "etc/adjtime", "etc/default/hostapd", "var/spool/cron/crontabs/**", "boot/firmware/config.txt", "boot/firmware/cmdline.txt",
            WEB + "includes/VERSION"], []),
 ]

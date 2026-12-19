@@ -1,5 +1,9 @@
 # Physical Control UX Design (Stage 29)
 
+**2026-12-18: the mechanical buttons 1-4 planned here were never built. Five touch
+buttons with menus take their place: `docs/TOUCH-PANEL.md`. Section 3 (hold to shut
+down, GPIO25) describes what is installed until that panel is accepted.**
+
 **Status: DESIGN ONLY for the still-unassigned buttons (§2) - the OLED
 page state machine (§1) is now implemented.** **§3's hold-for-safe-
 shutdown flow has been implemented and physically verified** on

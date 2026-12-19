@@ -417,6 +417,11 @@ from piratebox_quips import Quips, facts as quip_facts
 # Reads /var/www/html/data/temp-unit.json, the SAME file the admin
 # page's settings form writes - see that module's own header.
 import piratebox_temp_unit
+try:
+    import piratebox_oled_panel       # answers the touch panel; docs/TOUCH-PANEL.md
+    import piratebox_touch
+except Exception:  # noqa: BLE001 - optional, like the panel itself
+    piratebox_oled_panel = None
 # FieldSync view (2026-12-04, docs/FIELDSYNC-DESIGN.md §11). Optional: if the
 # module is missing or broken the display behaves exactly as before.
 try:
@@ -2014,6 +2019,8 @@ def build_frame(
         render_mode_transition(draw, font_big, extra["new_mode"])
     elif page == "status_check_banner":
         render_status_check_banner(draw, font_big)
+    elif page == "panel":
+        piratebox_oled_panel.render(draw, font, font_small, extra)
     elif page == "silly_toggle_banner":
         render_silly_toggle_banner(draw, font, font_big, extra["new_state"])
     elif page == "glance":
@@ -2023,6 +2030,34 @@ def build_frame(
             extra["page_id"], extra["metrics"],
         )
     return img
+
+
+def write_silly_switch(on: bool) -> bool:
+    """The touch panel's Silly Mode entry: the same one switch the button and
+    `piratebox-silly` use."""
+    try:
+        with open(SILLY_FILE, "r+") as f:
+            f.write("on\n" if on else "off\n")
+            f.truncate()
+        return True
+    except OSError as exc:
+        log.warning("Could not switch Silly Mode (%s).", exc)
+        return False
+
+
+def open_panel(stopping):
+    """The touch panel's socket, or None: everything below works without it."""
+    if piratebox_oled_panel is None:
+        return None
+    try:
+        panel = piratebox_oled_panel.Panel(piratebox_touch.Inbox(piratebox_oled_panel.SOCKET))
+    except OSError as exc:
+        log.warning("No touch panel replies on the OLED (%s).", exc)
+        return None
+    for sig in (signal.SIGTERM, signal.SIGINT):      # a signal ends the panel's wait too
+        before = signal.getsignal(sig)
+        signal.signal(sig, lambda n, f, before=before: (before(n, f), panel.inbox.wake()))
+    return panel
 
 
 def display_frame(device, new_img, old_img=None, transition: bool = False) -> None:
@@ -2428,6 +2463,9 @@ def main() -> int:
             log.info("Progression %s on stop: %s XP.", "saved" if saved else "NOT SAVED",
                      progression_state["xp"]["total"])
 
+    panel = open_panel(stopping)
+    panel_silly_changed = False
+
     atexit.register(finish)       # an orderly stop or an unhandled error alike
 
     while not stopping.is_set():
@@ -2540,6 +2578,9 @@ def main() -> int:
             oled_contrast = new_contrast
 
         silly_preference.observe()
+        if panel is not None and panel.silly is not None:     # came while the OLED was away
+            panel_silly_changed |= panel.silly != read_silly_enabled() and write_silly_switch(panel.silly)
+            panel.silly = None
         silly_enabled = read_silly_enabled()
         p_hardware = {}
         world, fs_st = None, None
@@ -2561,7 +2602,7 @@ def main() -> int:
                 log.warning("Admin certificate view failed (%s) - continuing without it.", exc)
         fs_rotation = page_rotation(fs_view, cert_view)
         ssh_active = read_ssh_established()
-        status_check_active = read_status_check_active(now)
+        status_check_active = read_status_check_active(now) or (panel is not None and panel.status_active())
         status_check_just_started = status_check_active and not status_check_was_active
         status_check_was_active = status_check_active
         preview_active = read_preview_active(now)
@@ -2581,7 +2622,8 @@ def main() -> int:
         # single tick, even during Emergency/fault (see the branch below
         # for why): a toggle that happens mid-Emergency must never queue
         # up a delayed, surprising banner once Emergency later clears.
-        silly_toggle_just_happened = read_silly_toggle_edge(silly_toggle_markers)
+        silly_toggle_just_happened = read_silly_toggle_edge(silly_toggle_markers) or panel_silly_changed
+        panel_silly_changed = False
         transition_wipe = False
 
         # Idle/sleep tracking - always computed now (not just when
@@ -2675,7 +2717,10 @@ def main() -> int:
             log.warning("Sensor export publish failed (%s) - continuing without it.", exc)
 
         if device is None:
-            stopping.wait(REFRESH_SECONDS)
+            if panel is None:
+                stopping.wait(REFRESH_SECONDS)
+            else:
+                panel.wait(stopping, REFRESH_SECONDS, lambda: None)
             continue
 
         if mode_transition is not None:
@@ -3044,19 +3089,44 @@ def main() -> int:
                         render = final_render
                 page, extra = "silly", {"render": render, "tier": tier}
 
-        if page == "fieldsync":
-            extra = {"view": fs_view}
-        elif page == "admin_cert":
-            extra = {"view": cert_view}
-        try:
-            new_image = build_frame(
-                device, page, font, font_small, font_big, status, stale, mode,
-                alive_on=alive_on, pulse=pulse_now, extra=extra,
+        def show(wipe=False):
+            """Draws this tick's page, or the touch panel's answer over it."""
+            the_page, the_extra = page, extra
+            if panel is not None:
+                panel.pages = fs_rotation
+                over = panel.page(page, tier, silly_enabled)
+                if over is not None:
+                    (the_page, the_extra), wipe = over, False
+            if the_page == "fieldsync":
+                the_extra = {"view": fs_view}
+            elif the_page == "admin_cert":
+                the_extra = {"view": cert_view}
+            image = build_frame(
+                device, the_page, font, font_small, font_big, status, stale, mode,
+                alive_on=alive_on, pulse=pulse_now, extra=the_extra,
                 hardware_warning_text=hardware_warning_text,
                 temp_unit=current_temp_unit,
             )
-            display_frame(device, new_image, old_img=last_image, transition=transition_wipe)
-            last_image = new_image
+            display_frame(device, image, old_img=last_image, transition=wipe)
+            return image
+
+        def show_again():
+            """A button was touched: do not wait for the next tick."""
+            nonlocal device, last_image, next_oled_attempt, panel_silly_changed
+            if panel.silly is not None:
+                panel_silly_changed |= panel.silly != read_silly_enabled() and write_silly_switch(panel.silly)
+                panel.silly = None
+            if device is None:
+                return
+            try:
+                last_image = show()
+            except Exception as exc:  # noqa: BLE001 - as below
+                log.warning("Lost contact with OLED (%s) - will retry.", exc)
+                device, last_image = None, None
+                next_oled_attempt = time.monotonic() + RETRY_SECONDS
+
+        try:
+            last_image = show(transition_wipe)
         except Exception as exc:
             # A real write/communication failure - the display was
             # likely unplugged mid-run. Drop back to the retry-init
@@ -3067,7 +3137,14 @@ def main() -> int:
             last_image = None
             next_oled_attempt = time.monotonic() + RETRY_SECONDS
 
-        stopping.wait(REFRESH_SECONDS)
+        if panel is None:
+            stopping.wait(REFRESH_SECONDS)
+        else:
+            try:
+                panel.wait(stopping, REFRESH_SECONDS, show_again)
+            except Exception as exc:  # noqa: BLE001 - the display goes on without it
+                log.warning("Touch panel replies stopped (%s).", exc)
+                panel = None
         seconds_on_current_page += REFRESH_SECONDS
         if seconds_on_current_page >= PAGE_SECONDS:
             page_index = (page_index + 1) % len(fs_rotation)

@@ -1,0 +1,46 @@
+# Five capacitive touch buttons (docs/TOUCH-PANEL.md). Installed but NOT enabled:
+# tools/install_touch.sh activate, after the wiring checklist.
+#
+# Reads five GPIO inputs and passes button numbers on. Deliberately not the
+# piratebox-gpio account: that one may run `systemctl poweroff` for the old
+# button. This one is created for the running service only and may do nothing.
+[Unit]
+Description=PirateBox touch panel input
+After=local-fs.target
+ConditionPathExists=/etc/piratebox/touch.conf
+StartLimitIntervalSec=600
+StartLimitBurst=4
+
+[Service]
+Type=simple
+DynamicUser=yes
+SupplementaryGroups=gpio
+ExecStart=/usr/bin/python3 -I /usr/local/bin/piratebox_touch.py daemon
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=5
+
+RuntimeDirectory=piratebox-touch
+RuntimeDirectoryMode=0755
+WorkingDirectory=/tmp
+
+MemoryMax=32M
+CPUQuota=10%
+TasksMax=8
+
+DevicePolicy=closed
+DeviceAllow=/dev/gpiochip0 rw
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+SystemCallFilter=~@privileged @mount @reboot @swap
+
+[Install]
+WantedBy=multi-user.target

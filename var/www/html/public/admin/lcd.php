@@ -62,7 +62,9 @@ $options = static function (string $name, array $all) use ($s, $h): void {
     <link rel="stylesheet" href="/assets/styles.css">
     <link rel="stylesheet" href="/assets/lcd/lcd.css">
     <script src="/assets/scripts.js"></script>
+    <link rel="stylesheet" href="/assets/lcd/panel.css">
     <script src="/assets/lcd/lcd.js" defer></script>
+    <script src="/assets/lcd/panel.js" defer></script>
 </head>
 
 <body>
@@ -104,6 +106,10 @@ $options = static function (string $name, array $all) use ($s, $h): void {
         <p class="muted">Drawn from the same bytes a real LCD would get. No LCD needed.</p>
         <div id="lcd-preview" data-fetch="/admin/lcd.php?fetch=preview"></div>
         <noscript><p>The preview needs JavaScript.</p></noscript>
+
+        <h2>With the five buttons <span class="section-tag">changes nothing</span></h2>
+        <p class="muted">The menus as they work with the <a href="/admin/panel.php">touch panel</a>, with example data.</p>
+        <div id="panel-preview" data-fetch="/admin/panel.php?fetch=preview" data-token="<?= $h($_SESSION['csrf_token']) ?>"></div>
 
         <h2>Settings</h2>
         <form method="post" class="lcd-form">

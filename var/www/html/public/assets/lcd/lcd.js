@@ -4,13 +4,35 @@
  * preview) or from the address in data-fetch (the admin page). */
 (function () {
     'use strict';
-    var root = document.getElementById('lcd-preview');
-    if (!root) return;
-    var bundle = window.PIRATEBOX_LCD || null, url = root.getAttribute('data-fetch');
     var LOOKS = {
         blue: { name: 'White on blue', on: '#eef6ff', off: '#2340c4', back: '#1b35b0', darkOn: '#26305c', darkOff: '#10162f', darkBack: '#0d1228' },
         green: { name: 'Black on green', on: '#1d2a10', off: '#9dbb3c', back: '#a7c544', darkOn: '#1a2210', darkOff: '#5c6b34', darkBack: '#616f39' }
     };
+    /* One picture onto a canvas; also used by panel.js. */
+    function paint(canvas, p, rom, look) {
+        var L = LOOKS[look], dot = 6, gap = 1, pad = 5;
+        // 5x8 dots per character, and one dot of space between characters as on a real panel
+        var w = (20 * 6 - 1 + 2 * pad) * dot, h = (4 * 9 - 1 + 2 * pad) * dot;
+        if (canvas.width !== w) { canvas.width = w; canvas.height = h; }
+        var c = canvas.getContext('2d'), text = '';
+        c.fillStyle = p.light ? L.back : L.darkBack;
+        c.fillRect(0, 0, w, h);
+        for (var i = 0; i < 80; i++) {
+            var code = p.cells[i], dots = code < 16 ? p.cgram[code & 7] : rom[code];
+            text += code < 16 ? ' ' : String.fromCharCode(code);
+            if (i % 20 === 19) text += '. ';
+            for (var y = 0; y < 8; y++) for (var x = 0; x < 5; x++) {
+                var on = dots && (dots[y] >> (4 - x) & 1);
+                c.fillStyle = on ? (p.light ? L.on : L.darkOn) : (p.light ? L.off : L.darkOff);
+                c.fillRect((pad + (i % 20) * 6 + x) * dot, (pad + Math.floor(i / 20) * 9 + y) * dot, dot - gap, dot - gap);
+            }
+        }
+        canvas.setAttribute('aria-label', 'LCD shows: ' + text.replace(/\s+/g, ' ').trim());
+    }
+    window.PirateBoxLcd = { draw: paint };
+    var root = document.getElementById('lcd-preview');
+    if (!root) return;
+    var bundle = window.PIRATEBOX_LCD || null, url = root.getAttribute('data-fetch');
     function el(tag, attrs, parent) {
         var e = document.createElement(tag);
         Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); });
@@ -45,24 +67,8 @@
     function draw() {
         var step = film[at];
         if (!step) return;
-        var p = step.p, L = LOOKS[look.value], dot = 6, gap = 1, pad = 5;
-        // 5x8 dots per character, and one dot of space between characters as on a real panel
-        var w = (20 * 6 - 1 + 2 * pad) * dot, h = (4 * 9 - 1 + 2 * pad) * dot;
-        if (canvas.width !== w) { canvas.width = w; canvas.height = h; }
-        var c = canvas.getContext('2d'), text = '';
-        c.fillStyle = p.light ? L.back : L.darkBack;
-        c.fillRect(0, 0, w, h);
-        for (var i = 0; i < 80; i++) {
-            var code = p.cells[i], dots = code < 16 ? p.cgram[code & 7] : rom[code];
-            text += code < 16 ? ' ' : String.fromCharCode(code);
-            if (i % 20 === 19) text += '. ';
-            for (var y = 0; y < 8; y++) for (var x = 0; x < 5; x++) {
-                var on = dots && (dots[y] >> (4 - x) & 1);
-                c.fillStyle = on ? (p.light ? L.on : L.darkOn) : (p.light ? L.off : L.darkOff);
-                c.fillRect((pad + (i % 20) * 6 + x) * dot, (pad + Math.floor(i / 20) * 9 + y) * dot, dot - gap, dot - gap);
-            }
-        }
-        canvas.setAttribute('aria-label', 'LCD shows: ' + text.replace(/\s+/g, ' ').trim());
+        var p = step.p;
+        paint(canvas, p, rom, look.value);
         note.textContent = 'Picture ' + (at + 1) + ' of ' + film.length + ', ' + (step.ms / 1000).toFixed(2) + ' s' + (p.light ? '' : ' (backlight off)') + (root.getAttribute('data-kind') === 'demo' ? ' - invented example data' : '');
     }
     function go(n) {

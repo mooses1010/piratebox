@@ -10,49 +10,98 @@
     "function": "OLED SDA",
     "bcm": "GPIO2",
     "physical_pin": "3",
-    "status": "Not wired",
-    "notes": "Fixed I2C1 function, not reassignable - reserved, do not use for anything else"
+    "status": "Wired, in use",
+    "notes": "I2C bus 1, shared with the hardware clock and the battery monitor. Fixed function, do not use for anything else"
   },
   {
     "function": "OLED SCL",
     "bcm": "GPIO3",
     "physical_pin": "5",
-    "status": "Not wired",
-    "notes": "Fixed I2C1 function, not reassignable - reserved, do not use for anything else"
+    "status": "Wired, in use",
+    "notes": "I2C bus 1, shared with the hardware clock and the battery monitor. Fixed function, do not use for anything else"
   },
   {
     "function": "Momentary button 1",
     "bcm": "GPIO22",
     "physical_pin": "15",
     "status": "Not wired",
-    "notes": "Cycle page (planned)"
+    "notes": "Was reserved for a mechanical button; free once the touch panel is accepted"
   },
   {
     "function": "Momentary button 2",
     "bcm": "GPIO23",
     "physical_pin": "16",
     "status": "Not wired",
-    "notes": "Wake display (planned)"
+    "notes": "Was reserved for a mechanical button; free once the touch panel is accepted"
   },
   {
     "function": "Momentary button 3",
     "bcm": "GPIO24",
     "physical_pin": "18",
     "status": "Not wired",
-    "notes": "Reserved, unassigned"
+    "notes": "Was reserved for a mechanical button; free once the touch panel is accepted"
   },
   {
     "function": "Momentary button 4",
     "bcm": "GPIO27",
     "physical_pin": "13",
     "status": "Not wired",
-    "notes": "Reserved, unassigned"
+    "notes": "Was reserved for a mechanical button; free once the touch panel is accepted"
   },
   {
     "function": "Shutdown button",
     "bcm": "GPIO25",
     "physical_pin": "22",
     "status": "Wired, verified, real power-cycle tested",
-    "notes": "Other leg on physical pin 9 (GND). piratebox-button.service / piratebox_button_daemon.py. 50ms debounce, 4.0s hold-to-trigger, no short-press path."
+    "notes": "Other leg on physical pin 9 (GND). piratebox-button.service. Stays until the touch panel is accepted (docs/TOUCH-PANEL.md, section 9)"
+  },
+  {
+    "function": "LCD SDA",
+    "bcm": "GPIO5",
+    "physical_pin": "29",
+    "status": "Wired, in use",
+    "notes": "The 20x4 LCD's own I2C bus 7, at 3.3 V"
+  },
+  {
+    "function": "LCD SCL",
+    "bcm": "GPIO6",
+    "physical_pin": "31",
+    "status": "Wired, in use",
+    "notes": "The 20x4 LCD's own I2C bus 7, at 3.3 V"
+  },
+  {
+    "function": "Touch button 1 (Up)",
+    "bcm": "GPIO13",
+    "physical_pin": "33",
+    "status": "Not wired",
+    "notes": "Reserved for the touch panel. Input, pull-down, active high, module at 3.3 V (never 5 V)"
+  },
+  {
+    "function": "Touch button 2 (Select)",
+    "bcm": "GPIO19",
+    "physical_pin": "35",
+    "status": "Not wired",
+    "notes": "Reserved for the touch panel. Input, pull-down, active high, module at 3.3 V (never 5 V)"
+  },
+  {
+    "function": "Touch button 3 (Down)",
+    "bcm": "GPIO26",
+    "physical_pin": "37",
+    "status": "Not wired",
+    "notes": "Reserved for the touch panel. Input, pull-down, active high, module at 3.3 V (never 5 V)"
+  },
+  {
+    "function": "Touch button 4 (Back)",
+    "bcm": "GPIO16",
+    "physical_pin": "36",
+    "status": "Not wired",
+    "notes": "Reserved for the touch panel. Input, pull-down, active high, module at 3.3 V (never 5 V)"
+  },
+  {
+    "function": "Touch button 5 (Menu)",
+    "bcm": "GPIO20",
+    "physical_pin": "38",
+    "status": "Not wired",
+    "notes": "Reserved for the touch panel. Input, pull-down, active high, module at 3.3 V (never 5 V)"
   }
 ]

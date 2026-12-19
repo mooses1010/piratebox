@@ -6,6 +6,18 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Touch panel, onboard menus, control lock (2026-12-18)
+
+- Full account: `docs/TOUCH-PANEL.md`.
+- **No shutdown, restart or Emergency Mode on the panel**, and nothing that deletes. Capacitive buttons can react to water.
+- **Questions are answered with 1 and 2, not with OK**, so that a double tap cannot confirm.
+- **The unlock is a sequence of single taps, not a hold.** TTP223 modules readjust under a resting finger, and two held buttons are what the filter must refuse.
+- **The input service has its own temporary account**, not `piratebox-gpio`: that one may power the box off for the old button.
+- **Trips: the supervisor takes four commands from the panel**, for ten seconds each. A second file beside the admin page's, so that neither can overwrite the other.
+- **A dark LCD is not used blindly, and a touch does not light it against a protection.** The buttons then turn the OLED's pages.
+- **The old button stays** until the panel is accepted. Retiring it leaves SSH as the only way to switch off properly; that is the operator's decision.
+- **OLED smiles corrected:** the arcs of both smiling mouths had been upside down since the expressions were made.
+
 ## Disaster recovery: portable backups and a new installer (2026-12-18)
 
 - Full account: `docs/DISASTER-RECOVERY.md`.

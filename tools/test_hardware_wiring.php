@@ -55,11 +55,15 @@ hw_assert_eq('Real data file has at least one row', count($wiring ?? []) > 0, tr
 $byFunction = [];
 foreach ($wiring ?? [] as $r) { $byFunction[$r['function']] = $r; }
 hw_assert_eq('Shutdown button row exists', array_key_exists('Shutdown button', $byFunction), true);
-hw_assert_eq('Shutdown button is the one row marked wired (matches capability_state.php\'s real shutdown_button=AVAILABLE)', str_contains($byFunction['Shutdown button']['status'] ?? '', 'Wired'), true);
+hw_assert_eq('Shutdown button is marked wired (matches capability_state.php\'s real shutdown_button=AVAILABLE)', str_contains($byFunction['Shutdown button']['status'] ?? '', 'Wired'), true);
 hw_assert_eq('Shutdown button BCM matches the documented pin (docs/HARDWARE-INTEGRATION-DESIGN.md §2)', $byFunction['Shutdown button']['bcm'] ?? null, 'GPIO25');
 
 foreach ($wiring ?? [] as $r) {
     if ($r['function'] === 'Shutdown button') continue;
+    if (preg_match('/^(OLED|LCD) /', $r['function'])) {          // both displays are in use
+        hw_assert_eq("{$r['function']} is wired", $r['status'], 'Wired, in use');
+        continue;
+    }
     hw_assert_eq("Every other row ({$r['function']}) is honestly 'Not wired', matching live gpioinfo (no consumer on those pins)", $r['status'], 'Not wired');
 }
 

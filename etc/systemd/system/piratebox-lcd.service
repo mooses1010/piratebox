@@ -20,11 +20,15 @@ TimeoutStopSec=8
 
 RuntimeDirectory=piratebox-lcd
 RuntimeDirectoryMode=0755
+# whether the touch panel is locked, kept over restarts
+StateDirectory=piratebox-panel
+StateDirectoryMode=0755
 WorkingDirectory=/tmp
 
 Nice=10
 MemoryMax=48M
-CPUQuota=15%
+# a cap, not its use (about 1 %): sending a whole new picture after a touch takes some 45 ms
+CPUQuota=40%
 TasksMax=8
 
 DevicePolicy=closed

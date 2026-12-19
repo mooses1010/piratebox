@@ -252,6 +252,15 @@ class Install(unittest.TestCase):
         self.assertFalse({"piratebox-lcd", "piratebox-lcd.service"} & set(sum(s.cmds, ())))
         self.assertNotIn("i2c-gpio", s.text("boot/firmware/config.txt"))
 
+    def test_touch_panel_is_optional_and_never_switched_on(self):
+        self.assertFalse(choices().has("touch"))
+        self.assertNotIn("etc/systemd/system/piratebox-touch.service", L.expected(choices()))
+        s = Stage(self, lcd="yes", touch="yes")
+        s.go()
+        self.assertIn("approved=no", s.text("etc/piratebox/touch.conf").splitlines())
+        self.assertTrue(os.path.exists(s.root + "/etc/systemd/system/piratebox-touch.service"))
+        self.assertFalse({"piratebox-touch", "piratebox-touch.service"} & set(sum(s.cmds, ())))
+
     def test_small_box(self):
         s = Stage(self, wifi_adapter="builtin", battery="none", rtc="none", oled="no", buttons="no", esp32="no", mesh="no", fieldsync="no")
         _, out = s.go()

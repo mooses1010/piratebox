@@ -23,6 +23,8 @@ import re
 
 STATE_FILE = "/var/lib/piratebox-esp32/trips.json"
 REQUEST_FILE = "/var/www/html/data/trip-request.json"        # written by the admin page
+PANEL_FILE = "/run/piratebox-lcd/trip-request.json"          # written by the LCD program for its touch panel
+PANEL_ACTIONS = ("start", "pause", "resume", "end")          # never "reset" or "clear"
 VOYAGE_FILE = "/run/piratebox-sensors/voyage.json"           # written by the OLED daemon
 STATUS_FILE = "/run/piratebox/status.json"                   # power, every 30 s
 COUNTS_FILE = "/run/piratebox/progression-public.json"       # mesh node counts, every 30 s
@@ -131,10 +133,11 @@ def valid(s):
 
 
 class Computer:
-    def __init__(self, boot, mono, wall, path=STATE_FILE, request=REQUEST_FILE, voyage=VOYAGE_FILE, status=STATUS_FILE, counts=COUNTS_FILE):
+    def __init__(self, boot, mono, wall, path=STATE_FILE, request=REQUEST_FILE, voyage=VOYAGE_FILE, status=STATUS_FILE, counts=COUNTS_FILE, panel=PANEL_FILE):
         self.path, self.boot = path, boot
         self.request, self.voyage_file = _Watched(request), _Watched(voyage)
         self.status, self.counts = _Watched(status), _Watched(counts)
+        self.panel, self.panel_last = _Watched(panel), None
         self.ack = None
         self.warm_at = None                # altitude extremes wait for a steady reading
         self._power_at = None              # generated_at of the last power reading used
@@ -273,6 +276,25 @@ class Computer:
         return True, answer
 
     def _requests(self, mono, wall):
+        return self._panel_request(mono, wall) | self._web_request(mono, wall)
+
+    def _panel_request(self, mono, wall):
+        """From the buttons on the box. The LCD program waits eight seconds for
+        the answer, so anything older than ten is not carried out any more."""
+        if not self.panel.changed() or not self.panel.data:
+            return False
+        r = self.panel.data
+        rid, action = r.get("id"), r.get("action")
+        if not (isinstance(rid, str) and re.fullmatch(r"[0-9a-f]{8,32}", rid)) or rid == self.panel_last:
+            return False
+        if not _num(r.get("at")) or abs(wall - r["at"]) > 10:
+            return False
+        self.panel_last = rid
+        ok, text = self.command(action, mono, wall) if action in PANEL_ACTIONS else (False, "Not from this panel.")
+        self.ack = {"id": rid, "ok": ok, "text": text}
+        return True
+
+    def _web_request(self, mono, wall):
         if not self.request.changed() or not self.request.data:
             return False
         r = self.request.data
@@ -400,7 +422,7 @@ class Computer:
         """For gnss-private.json, together with log_json()."""
         s = self.state
         tidy = lambda m: None if m is None else {k: (round(v, 1) if isinstance(v, float) else v) for k, v in m.items()}  # noqa: E731
-        return {"trip": tidy(s["trip"]), "voyage": tidy(s["voyage"]), "life": tidy(s["life"]), "ack": self.ack,
+        return {"trip": tidy(s["trip"]), "voyage": tidy(s["voyage"]), "life": tidy(s["life"]), "ack": self.ack, "panel": True,
                 "saved_at": (s["last"] or {}).get("wall")}
 
     def log_json(self):
