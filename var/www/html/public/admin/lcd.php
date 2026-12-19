@@ -1,0 +1,147 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/../../includes/admin_channel.php';
+piratebox_admin_session_start();
+
+// Operator page for the optional 20x4 LCD (docs/LCD-20X4.md): settings,
+// preview and read-only diagnostics. The preview works without an LCD.
+
+require_once __DIR__ . '/../../includes/mesh.php';
+require_once __DIR__ . '/../../includes/lcd.php';
+
+header('Cache-Control: no-store');
+header('X-Robots-Tag: noindex');
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+$s = piratebox_lcd_settings();
+if (($_GET['fetch'] ?? '') === 'preview') {
+    $text = static fn(string $k): string => is_string($_GET[$k] ?? null) ? substr($_GET[$k], 0, 40) : '';
+    // Speed and trips follow the GNSS page's rule: not over the open visitor Wi-Fi.
+    $q = ['what' => $text('what'), 'data' => $text('data'), 'settings' => ['durations' => (object) $s['durations']] + $s,
+          'motion_allowed' => piratebox_mesh_operator_net_ok(piratebox_mesh_policy())];
+    session_write_close();
+    header('Content-Type: application/json');
+    echo piratebox_lcd_ask($q) ?? '{"ok":false,"error":"the preview service is not installed or did not answer"}';
+    exit;
+}
+$result = $_SESSION['lcd_result'] ?? null;
+unset($_SESSION['lcd_result']);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!is_string($_POST['csrf_token'] ?? null) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
+        http_response_code(403);
+        exit('Invalid CSRF token.');
+    }
+    $_SESSION['lcd_result'] = piratebox_lcd_save(piratebox_lcd_from_post($_POST)) ? [true, 'Saved.'] : [false, 'Could not be saved - nothing was changed.'];
+    header('Location: /admin/lcd.php', true, 303);
+    exit;
+}
+$state = json_decode(piratebox_lcd_ask(['what' => 'state']) ?? 'null', true);
+$hw = $state['hardware'] ?? null;
+$run = $state['daemon'] ?? null;
+$h = static fn($v): string => htmlspecialchars((string) $v);
+$tick = static fn(string $k): string => $s[$k] ? ' checked' : '';
+$options = static function (string $name, array $all) use ($s, $h): void {
+    echo '<select name="' . $name . '" id="lcd-' . $name . '">';
+    foreach ($all as $k => $label) echo '<option value="' . $h($k) . '"' . ($s[$name] === $k ? ' selected' : '') . '>' . $h($label) . '</option>';
+    echo '</select>';
+};
+?>
+<!DOCTYPE html>
+<html lang="en"<?php require_once __DIR__ . '/../../includes/season.php'; echo piratebox_season_html_attr(); ?>>
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LCD - PirateBox Admin</title>
+    <link rel="stylesheet" href="/assets/styles.css">
+    <link rel="stylesheet" href="/assets/lcd/lcd.css">
+    <script src="/assets/scripts.js"></script>
+    <script src="/assets/lcd/lcd.js" defer></script>
+</head>
+
+<body>
+    <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
+    <div class="radio-page">
+        <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; LCD</p>
+        <h1>20x4 LCD <span class="section-tag">operator only</span></h1>
+        <?= piratebox_admin_channel_banner() ?>
+        <?php if ($result !== null): ?><p><strong class="<?= $result[0] ? 'status-ok' : 'status-bad' ?>"><?= $h($result[1]) ?></strong></p><?php endif; ?>
+
+        <h2>Connection <span class="section-tag">read-only</span></h2>
+        <?php if ($state === null): ?>
+        <p>The LCD software is not installed, so there is no preview either. See docs/LCD-20X4.md.</p>
+        <?php else: ?>
+        <p><strong><?php
+            if (isset($hw['error'])) echo 'The hardware file has an error: ' . $h($hw['error']);
+            elseif (!$hw['approved']) echo 'No LCD is approved on this PirateBox. The display stays off, whatever is chosen below.';
+            elseif ($run === null) echo 'An LCD is approved, but its service is not running.';
+            else echo $h(['off' => 'Ready, switched off below.', 'showing' => 'Connected and showing.', 'not connected' => 'The LCD does not answer. PirateBox works without it and keeps trying.'][$run['state']] ?? $run['state']);
+        ?></strong></p>
+        <?php if ($run !== null): ?>
+        <ul>
+            <li>Showing: <?= $h($run['page'] ?? 'nothing yet') ?><?= !empty($run['dark_because']) ? ' (backlight off: ' . $h($run['dark_because']) . ')' : '' ?></li>
+            <li>Address <?= $h($hw['address']) ?> on its own bus <?= $h($hw['bus']) ?>, wiring pattern <?= $h($hw['pinmap']) ?></li>
+            <li>Connected <?= (int) $run['connects'] ?> time(s), <?= (int) $run['errors'] ?> error(s)<?= !empty($run['error']) ? ', last: ' . $h($run['error']) : '' ?><?= isset($run['retry_in_s']) ? ', next try in ' . (int) $run['retry_in_s'] . ' s' : '' ?></li>
+        </ul>
+        <?php endif; ?>
+        <?php endif; ?>
+
+        <h2>Preview</h2>
+        <p class="muted">Drawn from the same bytes a real LCD would get. No LCD needed.</p>
+        <div id="lcd-preview" data-fetch="/admin/lcd.php?fetch=preview"></div>
+        <noscript><p>The preview needs JavaScript.</p></noscript>
+
+        <h2>Settings</h2>
+        <form method="post" class="lcd-form">
+            <input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>">
+            <fieldset>
+                <legend>Display</legend>
+                <p><label><input type="checkbox" name="enabled" value="1"<?= $tick('enabled') ?>> Use the LCD</label> <span class="muted">(only has an effect once the hardware is approved)</span></p>
+                <p><label for="lcd-mode">Pages</label> <?php $options('mode', PIRATEBOX_LCD_CHOICES['mode']); ?></p>
+                <p><label for="lcd-page">The one page</label> <?php $options('page', PIRATEBOX_LCD_PAGES); ?></p>
+                <p><label for="lcd-seconds">Seconds per page</label> <input type="number" id="lcd-seconds" name="seconds" min="4" max="120" value="<?= (int) $s['seconds'] ?>"></p>
+            </fieldset>
+            <fieldset>
+                <legend>Pages in the rotation</legend>
+                <p class="muted">A page with nothing to report is skipped. Climate, health, time and power come up more often while PirateBox stands still; voyage, trip and navigation while it moves.</p>
+                <div class="lcd-pages">
+                    <div aria-hidden="true"><span>Page</span><span>Place</span><span>Seconds</span></div>
+                    <?php
+                    $place = array_flip($s['pages']);
+                    $all = array_merge($s['pages'], array_values(array_diff(array_keys(PIRATEBOX_LCD_PAGES), $s['pages'])));
+                    foreach ($all as $i => $p): ?>
+                    <div>
+                        <label><input type="checkbox" name="p[<?= $p ?>][on]" value="1"<?= isset($place[$p]) ? ' checked' : '' ?>> <?= $h(PIRATEBOX_LCD_PAGES[$p]) ?></label>
+                        <input type="number" name="p[<?= $p ?>][order]" min="1" max="99" value="<?= $i + 1 ?>" aria-label="<?= $h(PIRATEBOX_LCD_PAGES[$p]) ?>: place">
+                        <input type="number" name="p[<?= $p ?>][seconds]" min="4" max="120" value="<?= $h($s['durations'][$p] ?? '') ?>" placeholder="same" aria-label="<?= $h(PIRATEBOX_LCD_PAGES[$p]) ?>: seconds">
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>Personality</legend>
+                <p><label><input type="checkbox" name="personality" value="1"<?= $tick('personality') ?>> Heart, greetings and short messages</label></p>
+                <p><label for="lcd-heart">The heart</label> <?php $options('heart', PIRATEBOX_LCD_CHOICES['heart']); ?></p>
+                <p class="muted">Warnings and emergencies always cut these short.</p>
+            </fieldset>
+            <fieldset>
+                <legend>Light</legend>
+                <p><label for="lcd-backlight">Backlight</label> <?php $options('backlight', PIRATEBOX_LCD_CHOICES['backlight']); ?></p>
+                <p><label><input type="checkbox" name="night" value="1"<?= $tick('night') ?>> Night hours</label>
+                    from <input type="time" name="night_from" value="<?= $h($s['night_from']) ?>" aria-label="Night hours from"> to <input type="time" name="night_to" value="<?= $h($s['night_to']) ?>" aria-label="Night hours to"></p>
+                <p><label><input type="checkbox" name="saver" value="1"<?= $tick('saver') ?>> Light off while the battery is low, and for 10 minutes after the 5 V supply was low</label></p>
+                <p><label><input type="checkbox" name="stealth" value="1"<?= $tick('stealth') ?>> Stealth: no light at all, not even for warnings</label></p>
+                <p class="muted">The usual backpack can only switch the light on and off, not dim it.</p>
+            </fieldset>
+            <fieldset>
+                <legend>Privacy</legend>
+                <p><label for="lcd-motion">Speed, course, height and trips</label> <?php $options('motion', PIRATEBOX_LCD_CHOICES['motion']); ?></p>
+                <p class="muted">Anyone near the display can read it. Coordinates, messages and names of other stations are never shown.</p>
+            </fieldset>
+            <button type="submit">Save</button>
+        </form>
+    </div>
+</body>
+
+</html>

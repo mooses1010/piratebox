@@ -1,0 +1,42 @@
+# Optional 20x4 LCD (docs/LCD-20X4.md). Not enabled by default. Nothing depends
+# on it, and it can only open /dev/i2c-7: the battery monitor, clock and OLED
+# on bus 1 are out of its reach.
+[Unit]
+Description=PirateBox optional 20x4 LCD
+After=local-fs.target
+ConditionPathExists=/etc/piratebox/lcd.conf
+StartLimitIntervalSec=600
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=piratebox-gpio
+Group=gpio
+SupplementaryGroups=i2c www-data
+ExecStart=/usr/bin/python3 -I /usr/local/bin/piratebox_lcd.py daemon
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=8
+
+RuntimeDirectory=piratebox-lcd
+RuntimeDirectoryMode=0755
+WorkingDirectory=/tmp
+
+Nice=10
+MemoryMax=48M
+CPUQuota=15%
+TasksMax=8
+
+DevicePolicy=closed
+DeviceAllow=/dev/i2c-7 rw
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+BindReadOnlyPaths=-/tmp/piratebox:/tmp/piratebox
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

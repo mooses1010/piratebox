@@ -54,6 +54,7 @@ CONFIG = [
     (UNIT + "piratebox-esp32-supervisor.service", "esp32"),
     (UNIT + "piratebox-fieldsync.service", "fieldsync"),
     ("etc/modules-load.d/piratebox-mesh.conf", "mesh"), (UNIT + "piratebox-mesh.service", "mesh"),
+    (UNIT + "piratebox-lcd.service", "lcd"), (UNIT + "piratebox-lcd-preview.socket", "lcd"), (UNIT + "piratebox-lcd-preview@.service", "lcd"),
 ]
 # In the project, but installed by something else or not in use:
 ELSEWHERE = {
@@ -68,6 +69,7 @@ ELSEWHERE = {
     UNIT + "piratebox-fieldsync-firewall.": "tools/fieldsync_firewall_apply.sh (optional, not in use)",
     UNIT + "piratebox-uplink.": "setup_piratebox_wifi_uplink.sh (optional, not in use)",
     "etc/tmpfiles.d/piratebox-uplink.conf": "setup_piratebox_wifi_uplink.sh (optional, not in use)",
+    UNIT + "piratebox-lcd": "tools/install_lcd.sh (optional 20x4 LCD)",
     UNIT + "piratebox-export.": "portable backups, switched on by hand (docs/DISASTER-RECOVERY.md)",
     "etc/system.d/": "old location, not used",
 }
@@ -76,6 +78,9 @@ SERVICES = [
     ("chrony", "core"), ("piratebox-status.timer", "core"), ("piratebox-backup.timer", "core"), ("piratebox-power-journal", "core"),
     ("piratebox-history-sample.timer", "core"), ("piratebox-oled", "oled"), ("piratebox-button", "buttons"),
     ("piratebox-esp32-supervisor", "esp32"), ("piratebox-fieldsync", "fieldsync"), ("piratebox-mesh", "mesh"),
+    # The preview only. piratebox-lcd.service, the display itself, is never
+    # switched on by the installer: that needs the checklist in docs/LCD-20X4.md.
+    ("piratebox-lcd-preview.socket", "lcd"),
 ]
 ACCOUNTS = ["piratebox-gpio", "piratebox-fieldsync", "piratebox-mesh"]
 # Same list as piratebox_deploy.sh: never copied over.
@@ -99,12 +104,14 @@ class Choices:
         yn = "yes|no"
         allowed = {"user": r"[a-z_][a-z0-9_-]{0,31}", "wifi_adapter": "mt7612u|builtin", "ssid": r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}",
                    "channel": "[1-9]|1[0-3]", "country": "[A-Z]{2}", "battery": "waveshare-hat-d|none", "rtc": "ds3231|none",
-                   "oled": yn, "buttons": yn, "esp32": yn, "mesh": yn, "fieldsync": yn, "esp32_serial": "[A-Za-z0-9_-]*"}
+                   "oled": yn, "buttons": yn, "esp32": yn, "mesh": yn, "fieldsync": yn, "lcd": yn, "esp32_serial": "[A-Za-z0-9_-]*"}
         for k in s:
             if k not in allowed:
                 raise Stop(f"install.conf: unknown setting '{k}'")
         for k, rx in allowed.items():
             v = (s.get(k) or "").strip()
+            if k == "lcd" and not v:
+                v = "no"                        # newer than some install.conf files
             if k == "battery" and not v:
                 raise Stop("install.conf: 'battery' is not answered. Write waveshare-hat-d or none, so that battery protection "
                            "is never left out by accident.")
@@ -154,14 +161,16 @@ def source(rel):
         return f.read()
 
 
-def programs():
+def programs(c=None):
     top = [os.path.basename(p) for p in glob.glob(os.path.join(REPO, "piratebox_*.py"))]
+    if c is not None and not c.has("lcd"):
+        top = [n for n in top if not n.startswith("piratebox_lcd")]
     return sorted(set(top) - NOT_PROGRAMS) + PROGRAMS
 
 
 def expected(c, project=REPO):
     """{path on the system: (bytes, mode, user, group)} for all program and configuration files."""
-    out = {"usr/local/bin/" + n: (render(n, source(n), c, project).encode(), 0o755, "root", "root") for n in programs()}
+    out = {"usr/local/bin/" + n: (render(n, source(n), c, project).encode(), 0o755, "root", "root") for n in programs(c)}
     for rel, part in CONFIG:
         if c.has(part):
             out[rel] = (render(rel, source(rel), c, project).encode(), 0o440 if "sudoers.d" in rel else 0o644, "root", "root")
@@ -185,6 +194,11 @@ def if_absent(c):
         out["etc/piratebox/ups-autoshutdown.conf"] = (conf, 0o644, "root", "root")
     if c.esp32_serial:
         out["etc/piratebox/hardware.conf"] = (f"# from recovery/install.conf\nesp32_bridge_serial={c.esp32_serial}\n", 0o644, "root", "root")
+    if c.has("lcd"):
+        conf = source("etc/piratebox/lcd.conf")
+        if not re.search(r"(?m)^approved=no$", conf):
+            raise Stop("etc/piratebox/lcd.conf in the project must start with approved=no")
+        out["etc/piratebox/lcd.conf"] = (conf, 0o644, "root", "root")
     if c.has("fieldsync"):
         out["var/www/html/data/fieldsync/config.json"] = (source("etc/piratebox/fieldsync-initial-config.json"), 0o644, "www-data", "www-data")
     if c.has("mesh"):
@@ -235,6 +249,8 @@ def next_steps(c):
            f"sudo PIRATEBOX_USER={c.user} ./setup_piratebox_admin_tls.sh install      (keeps restored certificates)"]
     if c.has("esp32"):
         out.append("ESP32: a board that already carries the firmware just works; for a new one see docs/DISASTER-RECOVERY.md, part 4")
+    if c.has("lcd"):
+        out.append("The 20x4 LCD stays OFF. With the display in hand follow docs/LCD-20X4.md; until then /admin/lcd.php shows a preview")
     if c.battery != "none":
         out.append("BATTERY PROTECTION IS OFF until you check the readings and switch it on yourself:\n"
                    "       sudo set_piratebox_ups_autoshutdown.sh status      (the voltage must match a meter)\n"

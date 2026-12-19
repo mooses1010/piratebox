@@ -240,6 +240,18 @@ class Install(unittest.TestCase):
         (bad, _), _ = quiet(check.compare, new.c, new.root, False)
         self.assertEqual(bad, ["BATTERY PROTECTION IS NOT ON (mode: dry-run)"])
 
+    def test_lcd_is_optional_and_never_switched_on(self):
+        self.assertFalse(choices().has("lcd"))                          # also when install.conf is older than the LCD
+        self.assertFalse(any("lcd" in r for r in L.expected(choices())))
+        s = Stage(self, lcd="yes")
+        s.go()
+        self.assertIn("approved=no", s.text("etc/piratebox/lcd.conf").splitlines())
+        self.assertTrue(os.path.exists(s.root + "/usr/local/bin/piratebox_lcd.py"))
+        enable = next(x for x in s.cmds if x[:2] == ("systemctl", "enable"))
+        self.assertIn("piratebox-lcd-preview.socket", enable)
+        self.assertFalse({"piratebox-lcd", "piratebox-lcd.service"} & set(sum(s.cmds, ())))
+        self.assertNotIn("i2c-gpio", s.text("boot/firmware/config.txt"))
+
     def test_small_box(self):
         s = Stage(self, wifi_adapter="builtin", battery="none", rtc="none", oled="no", buttons="no", esp32="no", mesh="no", fieldsync="no")
         _, out = s.go()

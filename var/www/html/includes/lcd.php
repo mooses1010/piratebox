@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+// Optional 20x4 LCD, web side (docs/LCD-20X4.md). PHP stores the operator's
+// choices and passes questions to the LCD program over a local socket; it
+// never draws a page itself and cannot reach the hardware settings
+// (/etc/piratebox/lcd.conf) or any I2C bus.
+
+if (!defined('PIRATEBOX_LCD_FILE')) {
+    define('PIRATEBOX_LCD_FILE', __DIR__ . '/../data/lcd.json');
+}
+if (!defined('PIRATEBOX_LCD_SOCKET')) {
+    define('PIRATEBOX_LCD_SOCKET', '/run/piratebox-lcd-preview.sock');
+}
+// The same pages, limits and defaults as piratebox_lcd.py; test_lcd_web.php compares them.
+const PIRATEBOX_LCD_PAGES = [
+    'overview' => 'System overview', 'time' => 'Time and date', 'power' => 'Power and endurance', 'environment' => 'Climate and light',
+    'probes' => 'Temperature probes', 'navigation' => 'Navigation', 'voyage' => 'Voyage Computer', 'trip' => 'Manual trip', 'mesh' => 'Mesh',
+    'network' => 'Network', 'health' => 'System health', 'captain' => "Captain's Log and orders", 'weather' => 'Weather and alerts',
+];
+const PIRATEBOX_LCD_CHOICES = [
+    'mode' => ['auto' => 'Change pages automatically', 'fixed' => 'Stay on one page'],
+    'heart' => ['rare' => 'Rarely: every 3 to 6 hours', 'sometimes' => 'Sometimes: every 45 to 100 minutes', 'often' => 'Often: every 15 to 30 minutes', 'off' => 'Only at milestones'],
+    'backlight' => ['auto' => 'On, except in night hours', 'on' => 'On, also at night', 'off' => 'Always off'],
+    'motion' => ['show' => 'Show, as on the OLED', 'visitors' => 'Only what website visitors may see (GNSS page)', 'hide' => 'Hide'],
+];
+const PIRATEBOX_LCD_SWITCHES = ['enabled', 'personality', 'saver', 'stealth', 'night'];
+const PIRATEBOX_LCD_DEFAULTS = [
+    'enabled' => false, 'mode' => 'auto', 'page' => 'overview', 'seconds' => 8, 'durations' => [], 'personality' => true, 'heart' => 'sometimes',
+    'backlight' => 'auto', 'saver' => true, 'stealth' => false, 'night' => false, 'night_from' => '22:00', 'night_to' => '07:00', 'motion' => 'show',
+];
+
+if (!function_exists('piratebox_lcd_settings')) {
+    /** Stored or posted values -> a complete, valid set. Anything odd becomes the default. */
+    function piratebox_lcd_clean(array $raw): array
+    {
+        $s = PIRATEBOX_LCD_DEFAULTS + ['pages' => array_keys(PIRATEBOX_LCD_PAGES)];
+        foreach (PIRATEBOX_LCD_SWITCHES as $k) {
+            if (is_bool($raw[$k] ?? null)) $s[$k] = $raw[$k];
+        }
+        foreach (PIRATEBOX_LCD_CHOICES + ['page' => PIRATEBOX_LCD_PAGES] as $k => $allowed) {
+            if (is_string($raw[$k] ?? null) && isset($allowed[$raw[$k]])) $s[$k] = $raw[$k];
+        }
+        foreach (['night_from', 'night_to'] as $k) {
+            if (is_string($raw[$k] ?? null) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $raw[$k])) $s[$k] = $raw[$k];
+        }
+        $sec = static fn($v): bool => is_int($v) && $v >= 4 && $v <= 120;
+        if ($sec($raw['seconds'] ?? null)) $s['seconds'] = $raw['seconds'];
+        foreach (is_array($raw['durations'] ?? null) ? $raw['durations'] : [] as $k => $v) {
+            if (isset(PIRATEBOX_LCD_PAGES[$k]) && $sec($v)) $s['durations'][$k] = $v;
+        }
+        if (is_array($raw['pages'] ?? null)) {
+            $s['pages'] = array_values(array_unique(array_filter($raw['pages'], static fn($p): bool => is_string($p) && isset(PIRATEBOX_LCD_PAGES[$p])))) ?: ['overview'];
+        }
+        return $s;
+    }
+
+    function piratebox_lcd_settings(): array
+    {
+        $raw = json_decode((string) @file_get_contents(PIRATEBOX_LCD_FILE), true);
+        return piratebox_lcd_clean(is_array($raw) ? $raw : []);
+    }
+
+    /** The admin form -> settings. */
+    function piratebox_lcd_from_post(array $post): array
+    {
+        $raw = ['durations' => [], 'pages' => []];
+        foreach (PIRATEBOX_LCD_SWITCHES as $k) $raw[$k] = isset($post[$k]);
+        foreach (['mode', 'heart', 'backlight', 'motion', 'page', 'night_from', 'night_to'] as $k) $raw[$k] = $post[$k] ?? null;
+        $int = static fn($v): ?int => is_string($v) && preg_match('/^\d{1,3}$/D', $v) ? (int) $v : null;
+        $raw['seconds'] = $int($post['seconds'] ?? null);
+        $order = [];
+        foreach (array_keys(PIRATEBOX_LCD_PAGES) as $i => $p) {
+            $row = is_array($post['p'][$p] ?? null) ? $post['p'][$p] : [];
+            if (isset($row['on'])) $order[$p] = [$int($row['order'] ?? null) ?? 99, $i];
+            if (($v = $int($row['seconds'] ?? null)) !== null) $raw['durations'][$p] = $v;
+        }
+        asort($order);
+        $raw['pages'] = array_keys($order);
+        return piratebox_lcd_clean($raw);
+    }
+
+    function piratebox_lcd_save(array $s): bool
+    {
+        $s = piratebox_lcd_clean($s);
+        $s['durations'] = (object) $s['durations'];
+        $tmp = PIRATEBOX_LCD_FILE . '.tmp.' . getmypid();
+        if (@file_put_contents($tmp, json_encode($s, JSON_PRETTY_PRINT)) === false || !@rename($tmp, PIRATEBOX_LCD_FILE)) {
+            @unlink($tmp);
+            return false;
+        }
+        return true;
+    }
+
+    /** One question to the LCD program (piratebox-lcd-preview.socket), or null. */
+    function piratebox_lcd_ask(array $question): ?string
+    {
+        $s = @stream_socket_client('unix://' . PIRATEBOX_LCD_SOCKET, $e, $m, 2);
+        if ($s === false) return null;
+        stream_set_timeout($s, 12);
+        fwrite($s, json_encode($question) . "\n");
+        $got = stream_get_contents($s, 4_000_000);
+        $late = stream_get_meta_data($s)['timed_out'];
+        fclose($s);
+        return $late || !is_string($got) || !is_array(json_decode($got, true)) ? null : $got;
+    }
+}

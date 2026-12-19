@@ -1485,8 +1485,13 @@ if __name__ == "__main__":
     # the OLED daemon through the same file.
     try:
         with open("/run/piratebox-mesh/public.json", "rb") as _f:
-            _summary["mesh_counts"] = rpg.mesh_counts(json.loads(_f.read(4 * 1024 * 1024)))
+            _pub = json.loads(_f.read(4 * 1024 * 1024))
+        _summary["mesh_counts"] = rpg.mesh_counts(_pub)
         _summary["mesh_counts_at"] = os.path.getmtime("/run/piratebox-mesh/public.json")
+        # Three more visitor-safe facts, for the optional 20x4 LCD.
+        _summary["mesh_radio"] = {"state": (_pub.get("connection") or {}).get("state"),
+                                  "channel_util": (_pub.get("radio") or {}).get("channel_util"),
+                                  "packets_1h": (_pub.get("activity") or {}).get("packets_1h")}
     except Exception:  # noqa: BLE001 - no mesh service, or not running
         pass
     # How many different stations were heard since each running trip or voyage

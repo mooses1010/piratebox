@@ -153,6 +153,7 @@ error by itself, just a prompt to do the same file-level check.
 | ESP32-S3 hardware/sensor supervisor (firmware, Pi<->ESP32 protocol, device discovery, failure behavior, deployment) | **`docs/ESP32-SUPERVISOR-DESIGN.md`** - start here before touching `esp32-firmware/`, `piratebox_esp32_supervisor.py`, or `piratebox_esp32_client.py`. Commissioning history/evidence: `docs/OPERATIONAL-DECISIONS.md`. |
 | GNSS receiver: wiring, states, privacy switches, distance | **`docs/GNSS-DESIGN.md`** - position is private; never print or log it |
 | Voyage Computer: trips, movement filter, altitude, trip privacy | **`docs/VOYAGE-COMPUTER.md`** - read before changing `piratebox_trip.py` or `Odometer` |
+| Optional 20x4 LCD (software ready, hardware not yet here, off by default) | **`docs/LCD-20X4.md`** - never on I2C bus 1, never without the level shifter; section 8 is the only way to switch it on |
 | Progression (XP, achievements, history): saving, recovery, backup, Silly Mode preference | **`docs/PROGRESSION-RELIABILITY.md`** - read before restarting or replacing the OLED daemon |
 | Voyages, standing orders, quips, XP balance | **`docs/VOYAGES-AND-ORDERS.md`** (no spoilers in docs, pages or reports) |
 | Physical buttons / toggle / OLED UX design | `docs/PHYSICAL-CONTROL-UX-DESIGN.md` |

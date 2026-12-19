@@ -1,0 +1,715 @@
+#!/usr/bin/env python3
+"""Optional 20x4 character LCD: a second, glanceable instrument panel next to
+the OLED. Design, wiring and activation: docs/LCD-20X4.md.
+
+OFF BY DEFAULT, three times over: piratebox-lcd.service is not enabled, the
+hardware file /etc/piratebox/lcd.conf says approved=no, and the admin page's
+switch is off. Only `daemon`, `identify` and `trial` ever open an I2C bus, and
+only bus 7, the LCD's own: battery monitor, clock and OLED live on bus 1.
+
+  piratebox_lcd.py show [page|scene|all] [--demo home|voyage|emergency|bare]
+  piratebox_lcd.py html FILE          a preview page to open in any browser
+  piratebox_lcd.py check              is the hardware file valid? (opens nothing)
+  piratebox_lcd.py identify|trial     with the LCD wired, see the guide
+  piratebox_lcd.py daemon | answer    used by systemd
+"""
+import argparse
+import collections
+import json
+import logging
+import os
+import random
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import piratebox_lcd_pages as pages  # noqa: E402
+import piratebox_lcd_scenes as scenes  # noqa: E402
+from piratebox_lcd_panel import (COLS, ROWS, SYMBOLS, Screen, SimPanel, centre, lines, open_bus, pinmap, rom)  # noqa: E402
+from piratebox_quips import Quips  # noqa: E402
+
+log = logging.getLogger("piratebox-lcd")
+HARDWARE = "/etc/piratebox/lcd.conf"
+SETTINGS = "/var/www/html/data/lcd.json"
+STATE = "/run/piratebox-lcd/state.json"
+BUS = 7                             # its own wires (GPIO5/6); not a setting, so it cannot point at bus 1
+ADDRESSES = tuple(range(0x20, 0x28)) + tuple(range(0x38, 0x40))     # PCF8574, PCF8574A
+RETRY_S = (5, 10, 30, 60, 120, 300)
+STILL_FIRST = ("environment", "health", "time", "power")
+MOVING_FIRST = ("voyage", "trip", "navigation")
+MOVING_HOLD_S = 180.0               # a red light is not the end of the journey
+HEART_EVERY = {"rare": (3 * 3600, 6 * 3600), "sometimes": (45 * 60, 100 * 60), "often": (15 * 60, 30 * 60)}
+QUIP_EVERY = (35 * 60, 80 * 60)
+EVENT_KEEP_S = 1800.0
+LOW_5V_HOLD_S = 600.0
+RESYNC_S = 600.0
+
+
+# --- Settings -----------------------------------------------------------------
+
+DEFAULTS = {
+    "enabled": False, "mode": "auto", "page": "overview", "pages": list(pages.PAGES), "seconds": 8, "durations": {},
+    "personality": True, "heart": "sometimes", "backlight": "auto", "saver": True, "stealth": False,
+    "night": False, "night_from": "22:00", "night_to": "07:00", "motion": "show",
+}
+
+
+def settings(raw):
+    """The admin page's file, every value checked again; anything odd becomes
+    the default. A missing or broken file means: off."""
+    raw = raw if isinstance(raw, dict) else {}
+    s = dict(DEFAULTS)
+    for k in ("enabled", "personality", "saver", "stealth", "night"):
+        if isinstance(raw.get(k), bool):
+            s[k] = raw[k]
+    for k, allowed in (("mode", ("auto", "fixed")), ("page", pages.PAGES), ("heart", (*HEART_EVERY, "off")),
+                       ("backlight", ("auto", "on", "off")), ("motion", ("show", "visitors", "hide"))):
+        if isinstance(raw.get(k), str) and raw[k] in allowed:
+            s[k] = raw[k]
+    for k in ("night_from", "night_to"):
+        if isinstance(raw.get(k), str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", raw[k]):
+            s[k] = raw[k]
+    sec = lambda v: isinstance(v, int) and not isinstance(v, bool) and 4 <= v <= 120  # noqa: E731
+    if sec(raw.get("seconds")):
+        s["seconds"] = raw["seconds"]
+    if isinstance(raw.get("durations"), dict):
+        s["durations"] = {k: v for k, v in raw["durations"].items() if k in pages.PAGES and sec(v)}
+    if isinstance(raw.get("pages"), list):
+        s["pages"] = list(dict.fromkeys(p for p in raw["pages"] if isinstance(p, str) and p in pages.PAGES)) or ["overview"]
+    return s
+
+
+class Hardware:
+    """/etc/piratebox/lcd.conf, owned by root: what is wired, and whether the
+    operator approved it. The website can not change any of this."""
+
+    def __init__(self, text):
+        v = {"approved": "no", "address": "0x27", "pinmap": "common", "backlight_active": "high"}
+        for line in text.splitlines():
+            line = line.split("#")[0].strip()
+            if not line:
+                continue
+            k, eq, val = (p.strip() for p in line.partition("="))
+            if not eq or k not in v:
+                raise ValueError(f"lcd.conf: cannot use '{line}'")
+            v[k] = val
+        self.approved = v["approved"] == "yes"
+        try:
+            self.address = int(v["address"], 16)
+        except ValueError:
+            raise ValueError("lcd.conf: the address looks like 0x27") from None
+        self.pins, self.pin_name = pinmap(v["pinmap"]), v["pinmap"]
+        if v["approved"] not in ("yes", "no") or v["backlight_active"] not in ("high", "low"):
+            raise ValueError("lcd.conf: approved is yes or no, backlight_active is high or low")
+        self.bl_high = v["backlight_active"] == "high"
+        check_address(self.address)
+
+
+def check_address(address):
+    if address not in ADDRESSES:
+        raise ValueError(f"address 0x{address:02x} cannot be an LCD backpack (0x20-0x27 or 0x38-0x3f)")
+
+
+def read_hardware(path=None):
+    try:
+        with open(path or HARDWARE) as f:
+            return Hardware(f.read())
+    except FileNotFoundError:
+        return Hardware("")
+
+
+# --- What is on the screen ----------------------------------------------------
+
+class Director:
+    """Chooses the frame. Pure: data, settings and a clock in, a frame out; the
+    daemon and the preview use the same one."""
+
+    def __init__(self, rng=None, greet=True):
+        self.rng = rng or random.Random()
+        self.quips = Quips(self.rng)
+        self.page, self.page_until, self.turn = None, 0.0, 0
+        self.shown, self.visits = {}, collections.Counter()     # page -> last turn / visits
+        self.scene, self.events = None, collections.deque(maxlen=4)
+        self.scene_name = None
+        self.warning, self.warning_since = None, 0.0
+        self.moved_at = None
+        self.greet = greet
+        self.seen_ts = self.voyage = None
+        self.baseline = False
+        self.next_heart = self.next_quip = None
+        self.heart_setting = None
+        self.low_5v_at = None
+        self.dark_because = None
+
+    # moments worth marking
+    def _notice(self, d, now):
+        prog = d["prog"]
+        if prog is None:
+            return
+        history = [h for h in prog.get("history") or [] if isinstance(h, dict) and isinstance(h.get("ts"), (int, float))]
+        newest = max((h["ts"] for h in history), default=0)
+        voyage = pages.get(prog, "ship", "voyage", "n")
+        if not self.baseline:                       # what happened before we looked is no news
+            self.baseline, self.seen_ts, self.voyage = True, newest, voyage
+            return
+        for h in history:
+            if h["ts"] <= self.seen_ts:
+                continue
+            kind, label = h.get("kind"), str(h.get("label") or "")
+            if kind == "level_up":
+                self.events.append((now, "level-up", lambda d: scenes.level_up(d)))
+            elif kind == "achievement":
+                self.events.append((now, "achievement", lambda d, x=label: scenes.milestone("♪ ACHIEVEMENT ♪", x)))
+            elif kind == "order":
+                self.events.append((now, "order", lambda d, x=label.removeprefix("Order carried out: "): scenes.milestone("ORDER CARRIED OUT", x)))
+        self.seen_ts = max(self.seen_ts, newest)
+        if voyage != self.voyage:
+            n, begins = (voyage, True) if voyage is not None else (self.voyage, False)
+            self.events.append((now, "voyage", lambda d, n=n, b=begins: (scenes.voyage_begins if b else scenes.voyage_ends)(d, n)))
+            self.voyage = voyage
+
+    def _soon(self, now, span):
+        return now + self.rng.uniform(*span)
+
+    def _maybe_scene(self, d, s, now, light):
+        """At a page change only, so no page is torn away for a pleasantry."""
+        while self.events and now - self.events[0][0] > EVENT_KEEP_S:
+            self.events.popleft()
+        if s["heart"] != self.heart_setting:
+            self.heart_setting = s["heart"]
+            self.next_heart = self._soon(now, HEART_EVERY[s["heart"]]) if s["heart"] in HEART_EVERY else None
+        if self.next_quip is None:
+            self.next_quip = self._soon(now, QUIP_EVERY)
+        if not s["personality"] or not light:
+            self.greet = False
+            return
+        if self.greet:
+            self.greet = False
+            self._play("hello", scenes.hello(d), now)
+        elif self.events:
+            _, name, make = self.events.popleft()
+            self._play(name, make(d), now)
+        elif self.next_heart is not None and now >= self.next_heart:
+            self.next_heart = self._soon(now, HEART_EVERY[s["heart"]])
+            self._play("heart", scenes.heartbeat(), now)
+        elif now >= self.next_quip:
+            self.next_quip = self._soon(now, QUIP_EVERY)
+            self._play("quip", scenes.quip(d, self.quips), now)
+
+    def _play(self, name, steps, now):
+        ends, t = [], now
+        for frame, seconds in steps:
+            t += seconds
+            ends.append((t, frame))
+        self.scene, self.scene_name = ends, name
+
+    # light
+    def light(self, d, s, now, level):
+        """(on, why not). Stealth means no light whatever happens."""
+        if pages.get(d["status"], "power", "undervoltage_now") is True:
+            self.low_5v_at = now
+        if s["stealth"]:
+            return False, "stealth"
+        if s["backlight"] == "off":
+            return False, "switched off"
+        if level in ("shutdown", "critical") or d["mode"] == "emergency":
+            return True, None
+        if s["saver"]:
+            if self.low_5v_at is not None and now - self.low_5v_at < LOW_5V_HOLD_S:
+                return False, "5 V supply was low"
+            if pages.get(d["status"], "ups", "alert", "level") == "low":
+                return False, "battery low"
+        if s["night"] and s["backlight"] == "auto":
+            t = pages.hhmm(d["local"])
+            a, b = s["night_from"], s["night_to"]
+            if (a <= t < b) if a <= b else (t >= a or t < b):
+                return False, "night hours"
+        return True, None
+
+    # pages
+    def _screens(self, d, page):
+        if page == "emergency":
+            return [pages.emergency_page(d)]
+        if page == "warning":
+            return [self.warning] if self.warning else []
+        return pages.PAGES[page][1](d)
+
+    def _choose(self, d, s, now):
+        if d["moving"]:
+            self.moved_at = now
+        moving = self.moved_at is not None and now - self.moved_at < MOVING_HOLD_S
+        self.turn += 1
+        if self.warning and self.page != "warning":
+            # Every other turn at first; after ten minutes every fourth.
+            if now - self.warning_since < 600 or self.turn - self.shown.get("warning", 0) >= 4:
+                return "warning"
+        if d["mode"] == "emergency":
+            wanted = ["emergency", "power", "weather", "network", "time"]
+        elif s["mode"] == "fixed":
+            wanted = [s["page"]]
+        else:
+            wanted = s["pages"]
+        able = [p for p in wanted if self._screens(d, p)] or ["overview"]
+        first = ("emergency",) if d["mode"] == "emergency" else MOVING_FIRST if moving else STILL_FIRST
+        waited = lambda p: (self.turn - self.shown.get(p, -len(able) + able.index(p))) * (2.0 if p in first else 1.0)  # noqa: E731
+        others = [p for p in able if p != self.page] or able
+        # Longest wait wins, pages that matter now count double, ties go by order.
+        return max(others, key=lambda p: (waited(p), -able.index(p)))
+
+    def next_page(self, now):
+        """For a future shared button: leave the page at the next tick."""
+        self.page_until, self.scene = now, None
+
+    def tick(self, d, s, now):
+        """-> (frame, backlight on, seconds to wait: never over one, so that a
+        warning does not have to wait for a long greeting to end)"""
+        level, rows = pages.urgent(d)
+        on, self.dark_because = self.light(d, s, now, level)
+        self._notice(d, now)
+        calm = level is None and d["mode"] != "emergency" and pages.get(d["status"], "power", "undervoltage_now") is not True
+        if not calm:
+            self.scene = None                       # at once, mid-beat if need be
+            self.greet = False
+        if level in ("shutdown", "critical"):
+            self.page, self.page_until = None, now
+            self.warning = None
+            return lines(*rows), on, 1.0
+        if level == "warning":
+            if self.warning is None or rows[0] != self.warning[0]:
+                self.warning_since, self.page_until, self.page = now, now, None      # new: interrupt
+            self.warning = rows
+        else:
+            if self.warning is not None and self.page == "warning":
+                self.page_until = now
+            self.warning = None
+        if self.scene:
+            while self.scene and now >= self.scene[0][0]:
+                self.scene.pop(0)
+            if self.scene:
+                return self.scene[0][1], on, min(1.0, self.scene[0][0] - now)
+            self.scene, self.page_until = None, now
+        if self.page is None or now >= self.page_until:
+            if calm:
+                self._maybe_scene(d, s, now, on)
+                if self.scene:
+                    return self.scene[0][1], on, min(1.0, self.scene[0][0] - now)
+            self.page = self._choose(d, s, now)
+            self.shown[self.page] = self.turn
+            self.visits[self.page] += 1
+            self.page_until = now + (6 if self.page == "warning" else s["durations"].get(self.page, s["seconds"]))
+        screens = self._screens(d, self.page)
+        if not screens:                             # what it showed has just gone
+            self.page = "overview"
+            screens = self._screens(d, "overview")
+        self.scene_name = None
+        return lines(*screens[(self.visits[self.page] - 1) % len(screens)]), on, min(1.0, max(0.05, self.page_until - now))
+
+
+# --- Preview: the same frames through the same bytes -----------------------------
+
+def demo(kind="home", now=None):
+    """Invented data for layouts, marked as such wherever it is offered."""
+    now = time.time() if now is None else now
+    d = {
+        "now": now, "local": time.localtime(now), "utc": time.gmtime(now), "zone": time.strftime("%Z", time.localtime(now)),
+        "status_known": True, "mode": "normal", "moving": False, "fix": {"speed_ms": 0.1, "course_deg": 12.0, "alt_m": 98.0}, "trips": {}, "motion": True, "ssid": "PirateBox",
+        "temp_unit": "F", "travel": "imperial", "probe_roms": ("a", "b", "c", "d", "e"),
+        "sys": {"uptime_s": 190000, "cpu_c": 52.1, "mem_used": 0.48, "disk_free": 0.8, "disk_free_gb": 91.0},
+        "status": {"generated_at": now, "wifi_clients": 2, "services": {"hostapd": True, "nginx": True},
+                   "power": {"undervoltage_now": False, "undervoltage_since_boot": False},
+                   "connections": {"current_hour_peak": 3}, "ap_health": {"state": "ok", "confirmed_by_client": True},
+                   "time_source": {"clock": {"source": "network", "since_verified_s": 0}},
+                   "ups": {"monitor": "AVAILABLE", "measured": {"battery_voltage_v": 4.05}, "derived": {"battery_power_w": 3.1},
+                           "inferred": {"flow": "charging", "power_source": "external"},
+                           "estimated": {"percent": 83, "runtime_range_hours": None}, "alert": {"level": "normal"},
+                           "autoshutdown": {"mode": "enabled", "state": "monitoring", "dry_run": False, "threshold_v": 3.4}}},
+        "prog": {"device": {"name": "Example Gull"}, "title": "Quartermaster", "history": [],
+                 "xp": {"total": 3101, "level": 12, "next_level_at": 3197, "progress_fraction": 0.74},
+                 "achievements": [{"earned": True}] * 21, "mesh_counts": {"heard_1h": 12, "heard_24h": 99}, "mesh_counts_at": now,
+                 "mesh_radio": {"state": "connected", "channel_util": 12.4, "packets_1h": 67},
+                 "ship": {"voyage": None, "orders": [{"name": "The Long Haul", "text": "Put in 120 healthy hours.", "unit": "h", "done": 40, "target": 120}]}},
+        "field": {"uplink": {"state": "internet", "kind": "ethernet", "carrier": True},
+                  "providers": {"nws_alerts_local": {"enabled": True, "last_success": now - 120}}},
+        "alerts": {"items": [{"event": "Wind Advisory", "severity": "Moderate", "expires": now + 9 * 3600, "published": now}]},
+        "weather": {"updated": now - 1800, "observation": {"at": now - 1500, "temp_c": 11, "text": "Mostly Cloudy"},
+                    "periods": [{"name": "Tonight", "end": now + 30000, "temp": 42, "unit": "F", "pop": 70}]},
+        "esp": {"connected": True, "stale": False, "usb_unusable": False, "capabilities": ["bh1750", "bme280", "ds18b20", "gnss"],
+                "known_capabilities": ["bh1750", "bme280", "gnss"],
+                "sensors": {"bh1750": {"ok": True, "value": 120.0},
+                            "bme280": {"ok": True, "temp_c": 27.6, "humidity_pct": 52.0, "pressure_hpa": 1013.2, "dew_point_c": 16.9},
+                            "gnss": {"ok": True, "state": "fix", "dim": 3, "used": 13, "in_view": 29, "err_h_m": 4.2},
+                            "ds18b20": {"bus_ok": True, "probes": {k: {"ok": True, "value": v} for k, v in zip("abcde", (24.5, 31.0, 38.2, 22.1, 27.9))},
+                                        "commissioned": {k: {"name": n, "physical_index": i + 1} for i, (k, n) in enumerate(zip(
+                                            "abcde", ("Intake air", "Exhaust air", "Battery", None, None)))}}}},
+    }
+    if kind == "voyage":
+        meter = {"kind": "voyage", "n": 13, "dist": 67300.0, "elapsed": 7560.0, "moving": 5200.0, "top": 29.1, "up": 412.0, "down": 388.0,
+                 "hi": 611.0, "lo": 12.0, "wh": 6.8, "mesh": 41, "paused": False}
+        d |= {"moving": True, "fix": {"speed_ms": 24.1, "course_deg": 47.0, "alt_m": 376.0},
+              "trips": {"voyage": meter, "trip": meter | {"kind": "trip", "n": None, "dist": 18200.0, "elapsed": 1500.0, "moving": 1390.0, "wh": 1.4, "mesh": 9}}}
+        d["status"]["ups"] |= {"inferred": {"flow": "discharging", "power_source": "battery"}, "measured": {"battery_voltage_v": 3.82},
+                               "derived": {"battery_power_w": -3.4}, "estimated": {"percent": 64, "runtime_range_hours": [4.5, 6.5]}}
+        d["field"]["uplink"] = {"state": "no_link", "kind": "ethernet", "carrier": False}
+        d["status"]["time_source"]["clock"]["source"] = "satellite"
+        d["prog"]["ship"]["voyage"] = {"n": 13}
+    elif kind == "emergency":
+        d["mode"] = "emergency"
+        d["alerts"]["items"] = [{"event": "Tornado Warning", "severity": "Extreme", "expires": now + 2400, "published": now}]
+    elif kind == "bare":
+        d |= {"status": None, "prog": None, "field": None, "alerts": None, "weather": None, "sys": {}, "ssid": None, "probe_roms": (),
+              "esp": {"connected": False, "stale": True, "reason": "no_export", "sensors": {}, "capabilities": []}}
+    return d
+
+
+class Film:
+    """Plays frames into a simulated panel and keeps the pictures."""
+
+    def __init__(self):
+        self.panel = SimPanel()
+        self.screen = Screen(self.panel, sleep=self.panel.sleep)
+        self.screen.start()
+        self.steps = []
+
+    def add(self, frame, seconds, light=True):
+        self.screen.backlight(light)
+        self.screen.show(frame)
+        pic = self.panel.picture()
+        if self.steps and self.steps[-1]["p"] == pic:
+            self.steps[-1]["ms"] += round(seconds * 1000)
+        else:
+            self.steps.append({"ms": round(seconds * 1000), "p": pic})
+
+
+def preview(what, d, s=None, seconds=120):
+    """-> list of {"ms", "p": picture}: a page, a scene, "rotation" or "warning"."""
+    film, quips = Film(), Quips(random.Random())
+    if what in pages.PAGES or what == "emergency":
+        for rows in ([pages.emergency_page(d)] if what == "emergency" else pages.PAGES[what][1](d)) or [["", centre("Page not shown now:"), centre("nothing to report")]]:
+            film.add(lines(*rows), 5.0)
+    elif what == "rotation":
+        director, now, end = Director(random.Random(4)), 1000.0, 1000.0 + min(300, seconds)
+        while now < end:
+            frame, light, wait = director.tick(d, s or settings({}), now)
+            wait = min(max(0.05, wait), end - now)
+            film.add(frame, wait, light)
+            now += wait
+    elif what in scenes.GREETINGS:
+        for frame, sec in scenes.GREETINGS[what][1](d, quips):
+            film.add(frame, sec)
+    else:
+        raise ValueError("unknown preview")
+    return film.steps
+
+
+def catalogue():
+    return {"rotation": "Automatic rotation", **{k: t for k, (t, _) in pages.PAGES.items()}, "emergency": "Emergency Mode",
+            **{k: t for k, (t, _) in scenes.GREETINGS.items()}}
+
+
+def answer(request):
+    """One question from the admin page. Reads reports; opens no bus."""
+    what, source = request.get("what"), request.get("data")
+    if what == "state":
+        st = pages._json(STATE)
+        try:
+            hw = read_hardware()
+            hardware = {"approved": hw.approved, "bus": BUS, "address": f"0x{hw.address:02x}", "pinmap": hw.pin_name, "present": os.path.exists(HARDWARE)}
+        except (OSError, ValueError) as exc:
+            hardware = {"approved": False, "error": str(exc)}
+        fresh = st is not None and abs(time.time() - (st.get("at") or 0)) < 40
+        return {"ok": True, "daemon": st if fresh else None, "hardware": hardware}
+    if what not in catalogue():
+        return {"ok": False, "error": "unknown page"}
+    s = settings(request.get("settings"))
+    motion = s["motion"] if request.get("motion_allowed") is True else "hide"
+    d = demo(source) if source in ("home", "voyage", "emergency", "bare") else pages.gather(motion=motion)
+    return {"ok": True, "catalogue": catalogue(), "what": what, "demo": source in ("home", "voyage", "emergency", "bare"), "steps": preview(what, d, s),
+            "rom": {str(c): list(rom(c)) for c in range(32, 126)}}
+
+
+# --- Daemon -------------------------------------------------------------------
+
+def write_state(state, path=None):
+    path = path or STATE
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(state, f)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def going_down():
+    """Is the whole system shutting down, not just this service?"""
+    try:
+        r = subprocess.run(["systemctl", "is-system-running"], capture_output=True, text=True, timeout=1)
+        return r.stdout.strip() == "stopping"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+class Daemon:
+    def __init__(self, hw, port_factory=None, clock=time.monotonic, gather=None, wait=None, sleep=time.sleep, state=None):
+        self.hw, self.clock, self.sleep = hw, clock, sleep
+        self.open = port_factory or (lambda: open_bus(BUS, hw.address))
+        self.gather = gather or pages.gather
+        self.stop = threading.Event()
+        self.wait = wait or self.stop.wait
+        self.state_path = state
+        self.port = self.screen = None
+        self.tries, self.retry_at = 0, 0.0
+        self.errors = self.connects = 0
+        self.last_error = None
+        self.director = Director()
+        self.d, self.d_at, self.settings = None, -1e9, settings(None)
+        self.checked = self.resynced = self.stated = -1e9
+
+    def drop(self, why, now):
+        if self.last_error != str(why):
+            log.warning("LCD not usable (%s). PirateBox does not need it; trying again, less and less often.", why)
+        self.last_error, self.errors = str(why), self.errors + 1
+        if self.port is not None:
+            try:
+                self.port.close()
+            except (OSError, AttributeError):
+                pass
+        self.port = self.screen = None
+        self.retry_at = now + RETRY_S[min(self.tries, len(RETRY_S) - 1)]
+        self.tries += 1
+
+    def connect(self, now):
+        self.port = self.open()
+        self.screen = Screen(self.port, self.hw.pins, self.hw.bl_high, sleep=self.sleep)
+        self.screen.start(light=False)
+        self.connects += 1
+        self.checked = self.resynced = now
+        self.mismatches = 0
+        log.info("LCD ready on bus %d, address 0x%02x.", BUS, self.hw.address)
+
+    def step(self):
+        """One round; returns the seconds to wait."""
+        now = self.clock()
+        s = settings(pages._json(SETTINGS))
+        if not (s["enabled"] and self.hw.approved):
+            if self.screen is not None:
+                self.close()
+            self.state("off", now)
+            return 5.0
+        if self.screen is None and now < self.retry_at:
+            self.state("not connected", now)
+            return min(5.0, self.retry_at - now)
+        # Reports change every few seconds at most; the clock page counts seconds.
+        if self.d is None or now - self.d_at >= (0.9 if self.director.scene or self.director.page == "time" else 2.0) or s != self.settings:
+            self.d, self.d_at, self.settings = self.gather(motion=s["motion"]), now, s
+        frame, light, wait = self.director.tick(self.d, s, now)
+        try:
+            if self.screen is None:
+                self.connect(now)
+            elif now - self.checked >= 5:
+                self.checked = now
+                if not self.screen.in_step():
+                    # The expander lost power for a moment, and the LCD with it.
+                    self.mismatches += 1
+                    if self.mismatches >= 3:
+                        self.screen.can_verify = False     # a board that cannot be read back
+                        log.info("LCD backpack does not read back; it is refreshed every %d minutes only.", RESYNC_S // 60)
+                    self.screen.start(light=light)
+                    self.resynced = now
+                else:
+                    self.mismatches = 0
+            if now - self.resynced >= RESYNC_S and not self.director.scene:
+                self.screen.start(light=light, clear=False)
+                self.resynced = now
+            self.screen.backlight(light)
+            self.screen.show(frame)
+            if self.last_error is not None:
+                log.info("LCD is back.")
+            self.tries, self.last_error = 0, None
+        except OSError as exc:
+            self.drop(exc, now)
+        self.state("showing" if self.screen else "not connected", now)
+        return wait
+
+    def state(self, word, now):
+        if now - self.stated < 10 and word == getattr(self, "_word", None):
+            return
+        self.stated, self._word = now, word
+        write_state({"at": time.time(), "state": word, "page": self.director.scene_name or self.director.page,
+                     "dark_because": self.director.dark_because, "error": self.last_error, "errors": self.errors,
+                     "connects": self.connects, "retry_in_s": None if self.screen or word == "off" else max(0, round(self.retry_at - now)),
+                     "bytes_sent": self.screen.bytes_sent if self.screen else 0}, self.state_path)
+
+    def close(self, farewell=False):
+        try:
+            if self.screen is not None and self.screen.ready:
+                if farewell and self.d is not None and self.screen.light and self.settings["personality"]:
+                    for frame, seconds in scenes.farewell(self.d):
+                        self.screen.show(frame)
+                        self.sleep(seconds)
+                self.screen.stop()
+        except OSError:
+            pass
+        if self.port is not None:
+            try:
+                self.port.close()
+            except (OSError, AttributeError):
+                pass
+        self.port = self.screen = None
+
+    def run(self):
+        while not self.stop.is_set():
+            try:
+                delay = self.step()
+            except Exception:  # noqa: BLE001 - a strange report must not end in a restart loop
+                log.exception("LCD: this round failed")
+                delay = 30.0
+            self.wait(delay)
+        self.close(farewell=going_down())
+
+
+# --- Operator's commands ----------------------------------------------------------
+
+def picture_text(p):
+    """A picture as dots, for a terminal or a document: two dot rows per line."""
+    out = []
+    for r in range(ROWS):
+        grid = [[0] * (COLS * 6 - 1) for _ in range(8)]
+        for c in range(COLS):
+            code = p["cells"][r * COLS + c]
+            dots = p["cgram"][code & 7] if code < 16 else rom(code)
+            for y in range(8):
+                for x in range(5):
+                    grid[y][c * 6 + x] = dots[y] >> (4 - x) & 1
+        grid.append([0] * len(grid[0]))
+        out += grid
+    out = out[:-1] + [[0] * len(out[0])] * (len(out) % 2 == 0)
+    return ["".join(" ▀▄█"[a + 2 * b] for a, b in zip(out[i], out[i + 1])).rstrip() for i in range(0, len(out) - 1, 2)]
+
+
+HTML = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PirateBox 20x4 LCD preview</title><style>
+body{margin:0;padding:1rem;font:16px/1.5 system-ui,sans-serif;background:#f3efe6;color:#26211a}main{max-width:60rem;margin:auto}
+select,button{font:inherit;padding:.5rem;max-width:100%%}@media(prefers-color-scheme:dark){body{background:#17140f;color:#eee5d5}}
+%s</style></head><body><main><h1>PirateBox 20x4 LCD preview</h1>
+<p><strong>Invented example data.</strong> Every picture was made by the LCD program itself: its bytes went through a simulated
+display controller, and this page only draws the resulting dots. A real panel differs in colour, contrast and speed of response.</p>
+<div id="lcd-preview"></div></main><script>window.PIRATEBOX_LCD = %s;</script><script>%s</script></body></html>
+"""
+
+
+def html(path):
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "var/www/html/public/assets/lcd/")
+    if not os.path.isdir(base):
+        base = "/var/www/html/public/assets/lcd/"
+    now = time.mktime((2026, 12, 18, 17, 16, 42, 0, 0, -1))
+    kinds = {"home": "In port", "voyage": "Under way", "emergency": "Emergency", "bare": "Nothing available"}
+    films = {f"{k}/{w}": preview(w, demo(k, now)) for k in kinds for w in (catalogue() if k in ("home", "voyage") else ("rotation", "overview"))}
+    data = {"what": catalogue(), "kinds": kinds, "films": films, "rom": {str(c): list(rom(c)) for c in range(32, 126)}}
+    with open(base + "lcd.css") as c, open(base + "lcd.js") as j, open(path, "w") as f:
+        f.write(HTML % (c.read(), json.dumps(data, separators=(",", ":")).replace("</", "<\\/"), j.read()))
+
+
+def operator_bus(wired):
+    if not wired:
+        raise ValueError("this talks to the LCD's bus: finish the checks in docs/LCD-20X4.md first, then add --wired")
+    if not os.path.exists(f"/dev/i2c-{BUS}"):
+        raise ValueError(f"/dev/i2c-{BUS} does not exist: the LCD's own bus is not set up yet")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="PirateBox 20x4 LCD (docs/LCD-20X4.md)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("show")
+    p.add_argument("what", nargs="?", default="all")
+    p.add_argument("--demo", choices=("home", "voyage", "emergency", "bare"))
+    p.add_argument("--dots", action="store_true")
+    sub.add_parser("html").add_argument("file")
+    for name in ("daemon", "answer", "check"):
+        sub.add_parser(name)
+    for name in ("identify", "trial"):
+        p = sub.add_parser(name)
+        p.add_argument("--wired", action="store_true")
+        if name == "trial":
+            p.add_argument("--address", type=lambda v: int(v, 16), required=True)
+            p.add_argument("--pinmap", default="common")
+            p.add_argument("--backlight-active", choices=("high", "low"), default="high")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "show":
+            d = demo(a.demo) if a.demo else pages.gather()
+            names = [k for k in catalogue() if k != "rotation"] if a.what == "all" else [a.what]
+            for name in names:
+                for i, step in enumerate(preview(name, d)):
+                    print(f"{name} {i + 1}  ({step['ms']} ms)")
+                    if a.dots:
+                        print("\n".join(picture_text(step["p"])))
+                    else:
+                        own = {tuple(v): k for k, v in SYMBOLS.items()}
+                        row = "".join(own.get(tuple(step["p"]["cgram"][c & 7]), "#") if c < 16 else chr(c) for c in step["p"]["cells"])
+                        print("\n".join(f"  |{row[r * COLS:(r + 1) * COLS]}|" for r in range(ROWS)))
+        elif a.cmd == "html":
+            html(a.file)
+            print(f"Written: {a.file}")
+        elif a.cmd == "answer":
+            try:
+                reply = answer(json.loads(sys.stdin.buffer.readline(65536)))
+            except Exception as exc:  # noqa: BLE001 - always one line of JSON
+                reply = {"ok": False, "error": type(exc).__name__}
+            sys.stdout.write(json.dumps(reply, separators=(",", ":")) + "\n")
+            sys.stdout.flush()
+        elif a.cmd == "check":
+            hw = read_hardware()
+            print(f"bus {BUS}, address 0x{hw.address:02x}, pinmap {hw.pin_name}, approved: {'yes' if hw.approved else 'NO'}")
+            return 0 if hw.approved else 3
+        elif a.cmd == "identify":
+            operator_bus(a.wired)
+            found = []
+            for address in ADDRESSES:
+                port = open_bus(BUS, address)
+                try:
+                    found.append((address, port.read()))
+                except OSError:
+                    pass
+                finally:
+                    port.close()
+            for address, v in found:
+                print(f"0x{address:02x}: {'PCF8574' if address < 0x30 else 'PCF8574A'} (pins read 0x{v:02x})")
+            print(f"{len(found)} found on bus {BUS}." + ("" if found else " Check power, ground, SDA/SCL and the level shifter."))
+        elif a.cmd == "trial":
+            operator_bus(a.wired)
+            check_address(a.address)
+            screen = Screen(open_bus(BUS, a.address), pinmap(a.pinmap), a.backlight_active == "high")
+            screen.start()
+            screen.show(lines("Row 1: PirateBox LCD", "Row 2: " + a.pinmap[:13], "Row 3: °♥⚓▲▼⚡", "Row 4: 0123456789abc"))
+            print("Read the four rows now. The light goes off and on, then the heart beats.")
+            time.sleep(8)
+            screen.backlight(False)
+            time.sleep(2)
+            screen.backlight(True)
+            time.sleep(1)
+            for frame, seconds in scenes.heartbeat():
+                screen.show(frame)
+                time.sleep(seconds)
+            screen.stop()
+        elif a.cmd == "daemon":
+            logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+            daemon = Daemon(read_hardware())
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(sig, lambda *_: daemon.stop.set())
+            log.info("LCD service started; hardware %s.", "approved" if daemon.hw.approved else "NOT approved, the bus stays closed")
+            daemon.run()
+    except (ValueError, OSError) as exc:
+        print(f"LCD: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

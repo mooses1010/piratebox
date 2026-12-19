@@ -1,0 +1,27 @@
+[Unit]
+Description=PirateBox LCD preview request
+CollectMode=inactive-or-failed
+
+[Service]
+User=piratebox-gpio
+Group=gpio
+SupplementaryGroups=www-data
+ExecStart=-/usr/bin/python3 -I /usr/local/bin/piratebox_lcd.py answer
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=15
+
+Nice=10
+MemoryMax=64M
+CPUQuota=60%
+TasksMax=4
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+BindReadOnlyPaths=-/tmp/piratebox:/tmp/piratebox
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=

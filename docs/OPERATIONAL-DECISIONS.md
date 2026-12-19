@@ -28,6 +28,16 @@ date and the reasoning; if you're going to reverse one, update this file too.
 - **No clock control on the web.** The web server has no right to it, and none is needed.
 - **"Local" on Time & Date is the PirateBox's zone everywhere**; PHP's own default (UTC) is no longer used there.
 
+## Optional 20x4 LCD (2026-12-18)
+
+- Full account: `docs/LCD-20X4.md`.
+- **The Pi drives it on an I2C bus of its own** (GPIO5/6, bus 7), not on bus 1 and not through the ESP32: a stuck LCD must not blind the battery monitor or the sensors. The bus is fixed in the program and in the service's permissions.
+- **A level shifter is required.** A 5 V backpack is never connected to the Pi directly.
+- **Three locks:** service not enabled, `approved=no` in a root-owned file, switch off on the admin page. The website cannot change the hardware file.
+- **The preview shows the real bytes**, decoded by a simulated controller. Nothing is drawn twice.
+- **Warnings follow the OLED's order**; a test compares the two programs. Neither display knows the other.
+- **The progression report carries three more visitor-safe mesh figures** (link state, channel use, packets in an hour), so the LCD needs no access to the mesh service's private files.
+
 ## Live Display refinements (2026-12-18)
 
 - Full account: `docs/LIVE-DISPLAY-DESIGN.md` §17.

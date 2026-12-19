@@ -2384,9 +2384,17 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Not validated:** a real installation, a restore of real data, replacement hardware, a real NAS. Acceptance list: guide, part 10.
 - **Rollback:** revert the commit; the live system does not use any of it.
 
-## 2026-12-18 - Message for an ESP32 that is on USB but unusable (not installed yet)
+## 2026-12-18 - Message for an ESP32 that is on USB but unusable (installed)
 - **Cause found:** a loose splitter left the USB bridge chip in a wrong mode; only unplugging it helped. Account: `docs/ESP32-SUPERVISOR-DESIGN.md` §28.
 - **New:** the supervisor reports it (`usb_unusable`); Environment, Navigation, admin page and Live Display say to unplug the cable for 10 seconds. No automatic resets.
-- **Install (operator):** `sudo bash tools/update_esp32_usb_message.sh`. Undo: same script with `--undo FOLDER`.
+- **Installed by the operator 2026-12-18 17:11**, web `4373027`. Undo: `sudo bash tools/update_esp32_usb_message.sh --undo /var/lib/piratebox-esp32/update-20261218-171136`.
 - **Tests:** all test files pass in a separate copy, including the real main loop with an invented `/sys` and serial port.
 - **Not validated:** the real fault with the new code; it cannot be caused on purpose.
+
+## 2026-12-18 - Optional 20x4 LCD: software, preview, guide (repository only)
+- **Live:** nothing. No deployment, installation, restart or I2C access; the hardware has not arrived. Account: `docs/LCD-20X4.md`.
+- **New:** `piratebox_lcd*.py`, `/admin/lcd.php`, `piratebox-lcd.service` (not enabled), `piratebox-lcd-preview.socket`, `tools/install_lcd.sh`, `docs/lcd-preview.html`. `piratebox_progression.py` passes on three more visitor-safe mesh figures. Recovery: `lcd = no` by default.
+- **Install later (operator):** `sudo bash tools/install_lcd.sh preview` (no display needed); everything else after the acceptance checklist.
+- **Tests:** all test files pass in a separate copy; new `test_lcd.py`, `test_lcd_web.php`. Simulated display only.
+- **Not validated:** anything electrical, the I2C overlay, the installer script and units as root, the look of the real glass.
+- **Rollback:** revert the commit; the live system does not use any of it.

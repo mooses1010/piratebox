@@ -27,6 +27,9 @@ buttons = yes
 esp32 = yes
 mesh = yes
 fieldsync = yes
+# Optional 20x4 LCD: software and preview only, the display itself stays off
+# until docs/LCD-20X4.md has been followed.
+lcd = no
 
 # USB serial number of the ESP32 board's "COM" connector. Leave empty for the
 # original board; find a new one with: python3 recovery/check.py hardware

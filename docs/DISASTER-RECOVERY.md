@@ -302,6 +302,7 @@ and, after a restore, the same identity.
 - [ ] **Admin:** old password, HTTPS without a new certificate on a known device
 - [ ] **Sensors:** every probe with its right name, BME280, light; histories continue
 - [ ] **OLED:** all pages, button (short, double, hold = shutdown)
+- [ ] **20x4 LCD** (if there is one): `lcd = yes` installs software and preview only; switch it on with `docs/LCD-20X4.md`, section 8
 - [ ] **ESP32:** connected, unplug and plug; on a spare board: flash from empty
 - [ ] **UPS:** voltage against a meter, charging and discharging
 - [ ] **Battery protection:** off after installing; `dry-run` trigger on battery; then enabled; real shutdown once, watched

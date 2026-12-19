@@ -1,0 +1,15 @@
+# Answers the admin page's LCD preview (docs/LCD-20X4.md). Uses no memory
+# while nobody asks; needs and touches no display.
+[Unit]
+Description=PirateBox LCD preview (admin page)
+
+[Socket]
+ListenStream=/run/piratebox-lcd-preview.sock
+SocketUser=root
+SocketGroup=www-data
+SocketMode=0660
+Accept=yes
+MaxConnections=2
+
+[Install]
+WantedBy=sockets.target

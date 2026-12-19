@@ -115,7 +115,9 @@ metric, imperial or nautical. A Live Display's own unit setting wins there.
 
 ## A future 20x4 character display
 
-None is installed and no driver exists. When there is one:
+Since 2026-12-18 the optional LCD has its own program and pages
+(`docs/LCD-20X4.md`); the hardware is not here yet. It reads the same figures with
+`read_trips()`. The older one-screen form remains available:
 
 ```python
 import piratebox_esp32_client, piratebox_trip

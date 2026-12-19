@@ -1,0 +1,17 @@
+/* Preview of the 20x4 LCD. The dots come from the LCD program; nothing is laid out here. */
+.lcd-stage { max-width: 46rem; margin: 1rem 0; }
+.lcd-stage canvas { display: block; width: 100%; height: auto; border-radius: 6px; background: #111; }
+.lcd-controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .5rem 0; }
+.lcd-controls label { display: flex; flex-direction: column; font-size: .9rem; min-width: 0; }
+.lcd-controls select { max-width: 100%; }
+.lcd-note { min-height: 1.5em; }
+.lcd-pages { display: grid; gap: .25rem .75rem; max-width: 34rem; }
+.lcd-pages > div { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem 5.5rem; gap: .5rem; align-items: center; }
+.lcd-pages input[type="number"] { width: 100%; box-sizing: border-box; }
+.lcd-form fieldset { margin: 1rem 0; min-width: 0; border: 1px solid rgba(128, 128, 128, .45); border-radius: 6px; }
+.lcd-form p { margin: .5rem 0; }
+@media (max-width: 640px) {
+    .lcd-pages > div { grid-template-columns: 1fr 1fr; }
+    .lcd-pages > div > :first-child { grid-column: 1 / -1; margin-top: .5rem; }
+    .lcd-pages > div[aria-hidden] > :first-child { display: none; }
+}
