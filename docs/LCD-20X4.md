@@ -4,13 +4,40 @@ A second display next to the OLED: a larger instrument panel to read in passing.
 The OLED stays the display with the face, the pages you step through and the
 button. Either works without the other.
 
-**State on 2026-12-18: software complete, hardware not yet here. Nothing is
-installed or running.** Everything below was tested with a simulated display.
-What only the real one can show is listed in section 10.
+**State on 2026-12-18: wired and working on the real 20x4 LCD, run entirely at
+3.3 V.** Wiring and measurements: "As built" below. What is still open: section 10.
 
-Nothing in PirateBox depends on the LCD. It is off three times over: its service
-is not enabled, `/etc/piratebox/lcd.conf` says `approved=no`, and the switch on
-the admin page is off.
+Nothing in PirateBox depends on the LCD. A new installation has it off three times
+over: its service is not enabled, `/etc/piratebox/lcd.conf` says `approved=no`, and
+the switch on the admin page is off.
+
+### As built (2026-12-18)
+
+A blue 2004A with a PCF8574T backpack, **without level shifter, everything at 3.3 V**:
+
+| Wire | LCD backpack | Raspberry Pi |
+|---|---|---|
+| white | VCC | pin 17, **3.3 V** |
+| black | GND | pin 20 |
+| purple | SDA | pin 29, GPIO5 |
+| grey | SCL | pin 31, GPIO6 |
+
+With VCC at 3.3 V the backpack's pull-ups go to 3.3 V, so reasons 1 and 2 of
+section 2 do not apply. Reason 3 did not hold for this panel: after setting the
+contrast screw the operator found text and symbols clearly readable.
+**Never move VCC to 5 V while SDA and SCL go straight to the Pi.** Another panel may
+need the 5 V wiring of section 2.
+
+| Checked on the real one | Result |
+|---|---|
+| Address | 0x27, the only device on bus 7; pin pattern `common`, light `high` |
+| Pull-ups | both wires stay high against the Pi's pull-down |
+| Link | 1920 write-and-read pairs, 0 bus errors, all data bits right |
+| Heart, 3 times | 116 pictures, 0 errors, slowest change 26 ms |
+| Pages with live values, then the service's own loop for a minute | 0 errors, no needless set-up |
+| Light's pin | reads low whatever was sent; the check for a power dip ignores it |
+| Undervoltage | two dips of 4 s while three test programs ran at once on battery; none during the display tests. Up to 195 a day were logged before the LCD existed, so its share is unknown |
+| **Not measured** | current of the LCD and its light, the 3.3 V rail under load, behaviour in heat and cold (contrast shifts with temperature) |
 
 ## 1. How it is connected, and why
 
@@ -403,6 +430,10 @@ New levels, achievements, finished orders and voyages are taken from the Captain
 Log as it already exists; the LCD keeps no progression of its own. Short messages
 come from the OLED's collection, every 35 to 80 minutes.
 
+**To see it now on the LCD:** the button "Show the heart on the LCD now" on
+`/admin/lcd.php`, or `sudo python3 /usr/local/bin/piratebox_lcd.py heart`. It works
+whatever the personality setting says; a warning still goes first.
+
 ## 6. Preview and settings
 
 **Now, without installing anything:** open `docs/lcd-preview.html` in any browser
@@ -452,7 +483,7 @@ off at low supply, stealth, and privacy for speed and trips.
 - **Missing LCD:** asked again after 5, 10, 30, 60, 120, then every 300 seconds. One
   log line, no bus resets, no restarts.
 - **Short power dip:** the backpack would go on answering while the LCD shows
-  nonsense. Every 5 seconds the last byte is read back; if it is gone, the LCD is
+  nonsense. Before every change the last byte is read back; if it is gone, the LCD is
   set up afresh. Every 10 minutes it is put back in step without blanking.
 - **Shutdown:** a short farewell, then empty and dark. Otherwise the last text would
   stay for as long as the battery board supplies 5 V.
@@ -472,7 +503,8 @@ Step 1 can be done at any time. Steps 2 to 6 need the LCD and the checklist belo
    `sudo bash tools/install_lcd.sh preview`
    This also puts in a new `piratebox_progression.py`, whose half-minute report gains
    three mesh figures for the LCD. The running OLED service is not restarted.
-2. **The LCD's own bus**, then a reboot at a moment that suits you:
+2. *To test first without a reboot:* `sudo bash tools/install_lcd.sh bus-now` (until the
+   next restart, only for an LCD wired with the power off). **The LCD's own bus**, then a reboot at a moment that suits you:
    `sudo bash tools/install_lcd.sh bus`, later `sudo reboot`
    It adds `dtoverlay=i2c-gpio,bus=7,i2c_gpio_sda=5,i2c_gpio_scl=6,i2c_gpio_delay_us=2`
    to `/boot/firmware/config.txt`, after keeping a copy.
@@ -507,7 +539,7 @@ Before connecting:
 Connected:
 
 - [ ] `identify` finds exactly one address: 0x____
-- [ ] `trial`: four rows in the right order, `° heart anchor arrows` readable, light switches, heart beats
+- [ ] `trial` (`--hold 120` while turning the contrast screw): four rows in the right order, `° heart anchor arrows` readable, light switches, heart beats
 - [ ] 5 V at the Pi with the light on: ____ V; no new undervoltage warning in an hour
 - [ ] Battery voltage, clock, OLED, sensors and GNSS as before (`/admin/`, Environment)
 
@@ -547,13 +579,10 @@ returning, short power dips; settings, privacy and the admin page under the real
 web server's restrictions; the preview at 1280 and 360 pixels. `tools/test_lcd.py`,
 `tools/test_lcd_web.php`.
 
-**Not tested, needs the real LCD:** the electrical side (current, levels, effect on
-undervoltage), address and pin pattern, the overlay on this Pi, contrast, viewing
-angle, how the heartbeat looks with the glass's real speed, the letters of its ROM,
-real unplugging, the farewell at a real shutdown.
+**Tested on the real LCD:** see "As built" at the top.
 
-**Not run yet:** `tools/install_lcd.sh` and the service files on a PirateBox. They
-need root; the files were only checked for errors.
+**Still open:** current and the 3.3 V rail (needs a meter), the LCD's effect on
+undervoltage, heat and cold, real unplugging, the farewell at a real shutdown.
 
 Sources: PCF8574 data sheet (TI SCPS068: V_IH = 0.7 x V_CC);
 `/boot/firmware/overlays/README` (i2c-gpio). Dot and character sizes (0.55 mm,

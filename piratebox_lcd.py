@@ -475,7 +475,7 @@ class Daemon:
         self.last_error = None
         self.director = Director()
         self.d, self.d_at, self.settings = None, -1e9, settings(None)
-        self.checked = self.resynced = self.stated = -1e9
+        self.resynced = self.stated = -1e9
         self.asked_at = None
 
     def drop(self, why, now):
@@ -496,7 +496,7 @@ class Daemon:
         self.screen = Screen(self.port, self.hw.pins, self.hw.bl_high, sleep=self.sleep)
         self.screen.start(light=False)
         self.connects += 1
-        self.checked = self.resynced = now
+        self.resynced = now
         self.mismatches = 0
         log.info("LCD ready on bus %d, address 0x%02x.", BUS, self.hw.address)
 
@@ -527,8 +527,7 @@ class Daemon:
         try:
             if self.screen is None:
                 self.connect(now)
-            elif now - self.checked >= 5:
-                self.checked = now
+            else:                                  # every round: the next write would hide the loss
                 if not self.screen.in_step():
                     # The expander lost power for a moment, and the LCD with it.
                     self.mismatches += 1

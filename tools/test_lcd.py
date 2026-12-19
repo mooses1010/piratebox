@@ -598,6 +598,22 @@ class Service(unittest.TestCase):
         self.assertEqual(d.errors, 0)
         self.assertEqual(self.sim.faults, [])
 
+    def test_the_light_pin_reads_low(self):
+        """The real backpack (2026-12-18): sent 0x08, read 0x00."""
+        self.put(enabled=True, personality=False)
+        self.sim.light_reads_low = True
+        d = self.daemon()
+        starts = []
+        self.spin(d, 3)
+        start = d.screen.start
+        d.screen.start = lambda **k: (starts.append(k), start(**k))
+        self.spin(d, 60)
+        self.assertEqual((starts, d.screen.can_verify), ([], True))     # nothing was set up again
+        self.sim.power_on()
+        self.spin(d, 8)
+        self.assertEqual(len(starts), 1)                                # a real loss of power still shows
+        self.assertTrue(self.sim.display)
+
     def test_a_board_that_cannot_be_read_back(self):
         self.put(enabled=True, personality=False)
         self.sim.read = lambda: 0x5A

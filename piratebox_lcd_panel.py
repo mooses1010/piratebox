@@ -243,7 +243,10 @@ class Screen:
 
     def in_step(self):
         """Does the expander still hold the last byte? After a loss of power it
-        reads 0xFF, although it answers as if nothing had happened."""
+        reads 0xFF, although it answers as if nothing had happened. The light's
+        pin does not count: its transistor holds it low whatever was sent
+        (measured on the real backpack). E and RW, low after every byte of
+        ours, still tell a restart."""
         if not self.ready or not self.can_verify:
             return self.ready
         try:
@@ -251,7 +254,7 @@ class Screen:
         except OSError:
             self._forget()
             raise
-        return got is None or got == self.latch
+        return got is None or not (got ^ self.latch) & ~(1 << self.pins["bl"])
 
     # frames
     def _assign(self, frame):
@@ -356,6 +359,7 @@ class SimPanel:
         self.byte_us = 9e6 / bus_hz
         self.now_us, self.faults = 0.0, []
         self.fail = False                    # unplugged
+        self.light_reads_low = False         # as the real backpack does
         self.power_on()
 
     def power_on(self):
@@ -386,7 +390,7 @@ class SimPanel:
     def read(self):
         if self.fail:
             raise OSError(121, "Remote I/O error")
-        return self.port
+        return self.port & ~(self.light_reads_low << self.p["bl"])
 
     @property
     def backlight(self):
