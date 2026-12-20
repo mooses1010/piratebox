@@ -242,7 +242,7 @@ class Install(unittest.TestCase):
 
     def test_lcd_is_optional_and_never_switched_on(self):
         self.assertFalse(choices().has("lcd"))                          # also when install.conf is older than the LCD
-        self.assertFalse(any("lcd" in r for r in L.expected(choices())))
+        self.assertFalse(any("lcd" in r for r in L.expected(choices()) if not r.startswith("usr/local/bin/")))   # only modules the OLED reads reports with
         s = Stage(self, lcd="yes")
         s.go()
         self.assertIn("approved=no", s.text("etc/piratebox/lcd.conf").splitlines())

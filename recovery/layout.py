@@ -49,7 +49,7 @@ CONFIG = [
     (UNIT + "piratebox-power-journal.service", "core"),
     ("etc/sudoers.d/piratebox-claude", "core"),
     (UNIT + "piratebox-history-sample.service", "core"), (UNIT + "piratebox-history-sample.timer", "core"),
-    (UNIT + "piratebox-oled.service", "oled"),
+    (UNIT + "piratebox-oled.service", "oled"), (UNIT + "piratebox-oled-preview.socket", "oled"), (UNIT + "piratebox-oled-preview@.service", "oled"),
     ("etc/sudoers.d/piratebox-button", "buttons"), (UNIT + "piratebox-button.service", "buttons"),
     (UNIT + "piratebox-esp32-supervisor.service", "esp32"),
     (UNIT + "piratebox-fieldsync.service", "fieldsync"),
@@ -78,7 +78,7 @@ ELSEWHERE = {
 SERVICES = [
     ("dhcpcd", "core"), ("dnsmasq", "core"), ("hostapd", "core"), ("nginx", "core"), ("php8.4-fpm", "core"), ("nftables", "core"),
     ("chrony", "core"), ("piratebox-status.timer", "core"), ("piratebox-backup.timer", "core"), ("piratebox-power-journal", "core"),
-    ("piratebox-history-sample.timer", "core"), ("piratebox-oled", "oled"), ("piratebox-button", "buttons"),
+    ("piratebox-history-sample.timer", "core"), ("piratebox-oled", "oled"), ("piratebox-oled-preview.socket", "oled"), ("piratebox-button", "buttons"),
     ("piratebox-esp32-supervisor", "esp32"), ("piratebox-fieldsync", "fieldsync"), ("piratebox-mesh", "mesh"),
     # piratebox-touch.service is never switched on here either (docs/TOUCH-PANEL.md).
     # The preview only. piratebox-lcd.service, the display itself, is never
@@ -166,7 +166,7 @@ def source(rel):
 
 def programs(c=None):
     top = [os.path.basename(p) for p in glob.glob(os.path.join(REPO, "piratebox_*.py"))]
-    if c is not None and not c.has("lcd"):
+    if c is not None and not c.has("lcd") and not c.has("oled"):       # the OLED reads its reports with the LCD's modules
         top = [n for n in top if not n.startswith("piratebox_lcd")]
     return sorted(set(top) - NOT_PROGRAMS) + PROGRAMS
 

@@ -214,6 +214,15 @@ class Actions:
     def flair(self, choice):
         """Keep the onboard choice of presentation."""
 
+    def duet(self, name):
+        """A Flair show begins; the OLED may answer with a scene of its own."""
+
+    def oled_flair(self):
+        """{"level", "often", "facts"} of the OLED's own Flair (docs/OLED-FLAIR.md), or None."""
+
+    def oled_tell(self, message):
+        """{"flair": {...}} or {"play": key} for the OLED. -> was it sent?"""
+
     def elsewhere(self, message):
         """For the OLED while the LCD cannot be used: {"nav": b} or {"locked": ...}."""
 
@@ -480,7 +489,33 @@ def menu_group(group):
     return items
 
 
+def menu_oled(d, ui):
+    f = ui.actions.oled_flair()
+    status = [("oled", "Status on the OLED", "", ("do", "oled"))]
+    if f is None:
+        return status + [("away", "No Flair to set", "", ("back",))]
+    often = f.get("often") if f.get("often") in OFTEN else "sometimes"
+    return [("level-" + k, LEVELS[k], "*" if f.get("level") == k else "", ("do", "oledflair", "level", k)) for k in LEVELS] + [
+        ("often", "Shows", often, ("do", "oledflair", "often", OFTEN[(OFTEN.index(often) + 1) % len(OFTEN)])),
+        ("acts", "Play: antics", "", ("menu", "oled-act")), ("scenes", "Play: scenes", "", ("menu", "oled-scene"))] + status
+
+
+def menu_oled_play(group):
+    """What is unlocked, by its own level; the OLED checks again."""
+    def items(d, ui):
+        try:
+            import piratebox_oled_flair as oled
+        except Exception:  # noqa: BLE001 - older or no OLED software
+            return []
+        known = oled.NOTHING | {k: v for k, v in ((ui.actions.oled_flair() or {}).get("facts") or {}).items() if k in oled.NOTHING}
+        return [(k, shorter(i.title, COLS - 2), "", ("do", "oledplay", f"{group}:{k}")) for k, i in oled.SHELVES[group].items() if oled.free(i.need, known)]
+    return items
+
+
 MENUS = {
+    "oled": ("THE OLED", menu_oled),
+    "oled-act": ("OLED ANTICS", menu_oled_play("act")),
+    "oled-scene": ("OLED SCENES", menu_oled_play("scene")),
     "flair": ("PRESENTATION", menu_flair),
     "shows": ("ANIMATIONS", menu_shows),
     **{"shows-" + k: (shorter(g.upper(), 16), menu_group(g)) for k, g in GROUPS.items()},
@@ -503,6 +538,7 @@ MENUS = {
     "talk": ("TALK TO ME", menu_talk),
     "display": ("DISPLAY", lambda d, ui: [("hold", "Turn pages again", "", ("do", "release")) if ui.held else ("hold", "Keep one page", "", ("menu", "hold")),
                                          ("flair", "Flair", LEVELS[(ui.flair | ui.choice)["flair"]].split()[0], ("menu", "flair")),
+                                         ("small", "OLED", LEVELS.get((ui.actions.oled_flair() or {}).get("level"), "").split(" ")[0], ("menu", "oled")),
                                          ("pace", "Page time", f"{ui.seconds}s" if ui.seconds else "normal", ("do", "pace")),
                                          ("dark", "Light off", "", ("do", "dark")), ("oled", "Status on the OLED", "", ("do", "oled"))]),
     "hold": ("KEEP ON SCREEN", lambda d, ui: [(k, SHORT[k], "", ("hold", k)) for k in ui.able(d)]),
@@ -900,6 +936,14 @@ class Interface:
         if key == "flair":
             self.say(now, LEVELS[value], "", *{"normal": ("Calm and clear.",), "flair": ("Pages come alive.",), "max": ("Hold on to your hat!",)}[value])
             self.actions.face({"normal": "content", "flair": "happy", "max": "excited"}[value], LEVELS[value])
+
+    def do_oledflair(self, now, d, key="level", value="normal"):
+        sent = self.actions.oled_tell({"flair": {key: value}})
+        if key == "level":
+            self.say(now, *(("On the OLED:", LEVELS[value]) if sent else ("That did not work.",)))
+
+    def do_oledplay(self, now, d, key="act:hats"):
+        self.say(now, *(("Look at the OLED!",) if self.actions.oled_tell({"play": key}) else ("That did not work.",)))
 
     def do_silly(self, now, d):
         on = self.actions.silly()

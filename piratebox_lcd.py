@@ -52,6 +52,7 @@ LOCK_ASKED = "/var/www/html/data/touch-lock.json"   # the admin page's "lock" or
 SILLY = "/tmp/piratebox/silly"
 ASKED = "/var/www/html/data/lcd-heart.json"      # {"at": time, "show": name or absent = heart}: the admin page's buttons, or `heart`
 FLAIR_FILE = "/var/lib/piratebox-panel/flair.json"  # chosen in the onboard menu; holds until the admin page is saved again
+OLED_STATE = "/run/piratebox-sensors/oled-flair.json"
 ASKED_FOR_S = 20.0                  # older than this is not "now" any more
 BUS = 7                             # its own wires (GPIO5/6); not a setting, so it cannot point at bus 1
 ADDRESSES = tuple(range(0x20, 0x28)) + tuple(range(0x38, 0x40))     # PCF8574, PCF8574A
@@ -266,6 +267,8 @@ class Director:
         self.by_hand = by_hand
         if not isinstance(steps, list):                      # a Flair show: made picture by picture
             self.scene, self.scene_name = flair.Reel(steps, self.flair.composer, now, self._face), name
+            if self.flair_faces and self.ui is not None:
+                self.ui.actions.duet(name)                  # the OLED may have a part of its own in it
             return
         ends, t = [], now
         for frame, seconds in steps:
@@ -716,6 +719,7 @@ class Pretend(lcd_ui.Actions):
 
     def __init__(self, d, silly):
         self.d, self.now, self.faces, self.log, self.is_silly, self.over = d, 0.0, [], [], silly, None
+        self.small = {"level": "normal", "often": "sometimes", "facts": {"level": 5}}
 
     def trip(self, action):
         self.log.append(f"would {action} a trip")
@@ -745,6 +749,14 @@ class Pretend(lcd_ui.Actions):
 
     def flair(self, choice):
         self.log.append("would keep this display choice")
+
+    def oled_flair(self):
+        return self.small
+
+    def oled_tell(self, message):
+        self.small = self.small | message.get("flair", {})
+        self.log.append("would play it on the OLED" if "play" in message else "would keep this choice for the OLED")
+        return True
 
     def face(self, face, text="", seconds=3.0):
         self.over = ({"face": (face, text)}, self.now + seconds)
@@ -898,6 +910,7 @@ class PanelActions(lcd_ui.Actions):
     def __init__(self, send=None):
         self.opts = touch.settings(None)
         self.flair_at = ""
+        self.oled_said, self.oled_said_at = {}, -1e9
         self.send = send or touch.Sender()._send
 
     def _oled(self, message):
@@ -928,7 +941,22 @@ class PanelActions(lcd_ui.Actions):
             self._oled({"face": face, "text": text, "seconds": seconds, "asked": asked})
 
     def face(self, face, text="", seconds=3.0):
-        self._oled({"face": face, "text": text, "seconds": max(0.2, min(15, seconds)), "asked": True})
+        self._oled({"face": face, "text": text, "seconds": max(0.2, min(15, seconds)), "asked": True, "from": "show"})
+
+    def duet(self, name):
+        self._oled({"duet": name})
+
+    def oled_flair(self):
+        """What the OLED reports about its own presentation, or None."""
+        st = pages._json(OLED_STATE)
+        if st is None or abs(time.time() - (pages.get(st, "at", kind=float) or 0)) > 40:
+            return None
+        return st | (self.oled_said if time.monotonic() - self.oled_said_at < 12 else {})
+
+    def oled_tell(self, message):
+        if isinstance(message.get("flair"), dict):
+            self.oled_said, self.oled_said_at = self.oled_said | message["flair"], time.monotonic()
+        return self._oled(message)
 
     def flair(self, choice):
         """Kept over restarts, until the admin page is saved again."""

@@ -87,7 +87,7 @@ MENU            2/10      title, position
 | Ship's systems | overview, health, services, hardware |
 | Captain's Log | rank and XP, standing orders, achievements, personality, latest entries, so far |
 | Talk to me ♥ | section 5 |
-| Display | keep one page, presentation (`docs/LCD-FLAIR.md`), page time, light off, status on the OLED |
+| Display | keep one page, presentation (`docs/LCD-FLAIR.md`), page time, light off, the OLED: its presentation (`docs/OLED-FLAIR.md`), play one item, status |
 | Lock controls | section 3 |
 | How to use this | four screens of help |
 

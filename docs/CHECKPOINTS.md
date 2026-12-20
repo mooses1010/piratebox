@@ -2433,15 +2433,21 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Verified in simulation:** Normal gives the same 36,400 pictures as `7813d3c` in four example situations; every animation fits the eight characters; load in section 7 of the guide. **Not seen on the real glass yet.**
 - **Roll back to:** `7813d3c`.
 
-## 2026-12-19 - Twelve-key touch keypad (MPR121): software ready, NOT installed
+## 2026-12-19 - Twelve-key touch keypad (MPR121): software
 - **Flair was installed the same day at 17:47**; the LCD has run on it since without transfer errors.
 - **New:** `piratebox_mpr121.py`, menus, lock and preview for twelve keys, guided measurement, live figures and thresholds on `/admin/panel.php`, labels on `/admin/panel-labels.php`, `tools/update_lcd.sh` (then `install_keypad.sh`) with undo. `docs/TOUCH-PANEL.md`.
-- **Nothing is live and nothing is wired.** To install: `sudo bash tools/update_lcd.sh install` (restarts only `piratebox-lcd`; reads no keypad).
+- **Software installed 2026-12-19 at 20:39; nothing is wired**, no keypad is read.
 - **Verified in simulation only:** driver against a simulated chip; five-button sessions give the same pictures as `a3dc05c`.
 - **Roll back to:** `a3dc05c`.
 
-## 2026-12-19 - LCD: modes for a weak 5 V supply, ready, NOT installed
+## 2026-12-19 - LCD: modes for a weak 5 V supply
 - **New:** Adaptive (default), Strict (as before), Disabled; figures on `/admin/lcd.php`; `piratebox_lcd_power.py`. `docs/LCD-20X4.md` "Weak 5 V supply".
-- **Not live yet.** To install, together with the keypad software that was waiting: `sudo bash tools/update_lcd.sh install` (restarts only `piratebox-lcd`).
+- **Installed the same day at 20:39**, together with the keypad software.
 - **Verified:** rules against simulated supplies and a recorded day of real dips; the sensor file and the cost on the real Pi. The light itself not yet.
 - **Roll back to:** `85b4849`.
+
+## 2026-12-20 - Flair for the OLED: ready, NOT installed
+- **New:** Normal, Flair, Maximum Flair; 53 activities, 29 scenes, 58 expressions, illustrated pages, 13 page turns, parts in 35 LCD animations, `/admin/oled.php` with live picture, preview and gallery, OLED menu on the LCD, `tools/install_oled_flair.sh` with undo, `tools/oled_sim.py`. `docs/OLED-FLAIR.md`.
+- **Not live yet.** To install: `sudo bash tools/install_oled_flair.sh install` (restarts `piratebox-oled` and `piratebox-lcd`; stays Normal).
+- **Verified in simulation:** Normal gives the same pictures, XP and dice as `c68e0c3` through warnings, emergency, fault and button presses; the real program for hours on a simulated display; the installer with two kinds of failure. On the real OLED only the speed of the bus.
+- **Roll back to:** `c68e0c3`.

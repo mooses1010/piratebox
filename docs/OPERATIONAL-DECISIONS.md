@@ -6,6 +6,16 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Flair for the OLED (2026-12-20)
+
+- Full account: `docs/OLED-FLAIR.md`.
+- **The old program still decides, Flair only draws.** Every rule for emergencies, warnings, pages and Silly Mode stays in one place, and Normal takes the old path.
+- **Plain pages for anything serious.** Emergency, fault and low battery are never illustrated.
+- **More character, same dice.** Seeing the character longer must not mean more rare finds or XP, so rolls are rationed to Normal's rate.
+- **Changed parts in small pieces** instead of whole pictures: faster, and the battery monitor on the same bus waits less than before.
+- **The LCD sends the name of its animation**, and the OLED has its own drawing for it. Copied pictures would look poor on either.
+- **Most of it is unlocked from the start.** Locked items open from history that already exists.
+
 ## A weak 5 V supply and the LCD's light (2026-12-19)
 
 - Full account: `docs/LCD-20X4.md`, "Weak 5 V supply".

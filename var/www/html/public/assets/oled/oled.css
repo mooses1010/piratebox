@@ -1,0 +1,14 @@
+/* Preview of the 128x64 OLED. The dots come from the display's own program. */
+.oled-stage { max-width: 40rem; margin: 1rem 0; padding: .75rem; background: #050608; border-radius: 8px; }
+.oled-stage canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.oled-controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .5rem 0; }
+.oled-controls label { display: flex; flex-direction: column; font-size: .9rem; min-width: 0; }
+.oled-controls select { max-width: 100%; }
+.oled-note { min-height: 1.5em; }
+#oled-gallery summary { cursor: pointer; padding: .4rem 0; }
+#oled-gallery h4 { margin: .6rem 0 .2rem; }
+#oled-gallery button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }
+#oled-gallery button[disabled] { opacity: .55; cursor: not-allowed; }
+.oled-form fieldset { margin: 1rem 0; min-width: 0; border: 1px solid rgba(128, 128, 128, .45); border-radius: 6px; }
+.oled-form p { margin: .5rem 0; }
+.oled-form select { max-width: 100%; }

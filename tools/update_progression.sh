@@ -74,7 +74,8 @@ UNIT=/etc/systemd/system/piratebox-oled.service
 TMPFILES=/etc/tmpfiles.d/piratebox-tmp.conf
 FILES=(piratebox_rpg.py piratebox_quips.py piratebox_progression.py piratebox_oled_daemon.py piratebox_expressions.py
        piratebox_glance.py piratebox_bh1750.py piratebox_fieldsync_oled.py piratebox_admin_tls_oled.py
-       piratebox_touch.py piratebox_oled_panel.py)
+       piratebox_touch.py piratebox_oled_panel.py piratebox_oled_screen.py piratebox_oled_art.py piratebox_oled_acts.py
+       piratebox_oled_pages.py piratebox_oled_flair.py)
 
 python3 -c 'import ast,sys
 for f in sys.argv[1:]: ast.parse(open(f).read(), f)' "${FILES[@]/#/$REPO_ROOT/}"

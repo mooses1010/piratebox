@@ -422,6 +422,10 @@ try:
     import piratebox_touch
 except Exception:  # noqa: BLE001 - optional, like the panel itself
     piratebox_oled_panel = None
+try:
+    import piratebox_oled_flair       # animated presentation, off by default; docs/OLED-FLAIR.md
+except Exception:  # noqa: BLE001 - optional: without it the display is Normal
+    piratebox_oled_flair = None
 # FieldSync view (2026-12-04, docs/FIELDSYNC-DESIGN.md §11). Optional: if the
 # module is missing or broken the display behaves exactly as before.
 try:
@@ -2127,6 +2131,32 @@ def play_animation_burst(device, anim_id: str, tier: str, quip, font, font_small
     return frame_specs[-1]["render"], hold_ticks
 
 
+def flair_view(status, stale, mode, pulse, warning, temp_unit, facts):
+    """What the pictured pages (piratebox_oled_pages.py) may show: the figures
+    of the plain pages above, from the same functions. Read once per tick; only
+    the clock is read for every picture. -> view(page, extra)"""
+    base = {}
+
+    def view(page, extra=None):
+        if not base:
+            fresh = not stale and isinstance(status, dict)
+            free, total = read_disk_free_total()
+            temp = piratebox_temp_unit.convert_c(read_cpu_temp_c(), temp_unit)
+            ts = status.get("time_source") if fresh else None
+            low = fresh and (status.get("power") or {}).get("undervoltage_now") is True
+            base.update(
+                mode=mode, ssid=read_ssid(), clients=status.get("wifi_clients") if fresh else None, pulse=pulse,
+                clock_source="Source: unknown" if ts is None else time_source_text(ts), ip=AP_IP_ADDRESS,
+                services=(status.get("services") or {}) if fresh else None, uptime=format_duration(read_uptime_seconds()),
+                disk_used=1.0 - free / total if total > 0 else 0.0, cpu_text="unknown" if temp is None else f"{temp:.0f}{temp_unit}",
+                emergency=format_duration(read_emergency_runtime_seconds()), warning="POWER: UNDERVOLTAGE" if low else warning,
+                ups_line=format_ups_line(status, stale), moon=facts.get("moon"), flow=facts.get("flow"),
+                sun={k: facts.get(k) for k in ("sunrise", "sunset")})
+        now = time.time()
+        return base | {"now": now, "local": time.localtime(now), "utc": time.gmtime(now)} | ((extra or {}).get("metrics") or {})
+    return view
+
+
 def load_fonts():
     """Three sizes of the same face - not a new dependency, just three
     ImageFont objects from the font already used everywhere. 11pt for
@@ -2464,6 +2494,40 @@ def main() -> int:
                      progression_state["xp"]["total"])
 
     panel = open_panel(stopping)
+    # Flair (docs/OLED-FLAIR.md): only how things look. While its level is
+    # "normal" (the default) everything below is drawn as it always was.
+    stage, stage_on, roll_bank = None, False, 0.0
+    if piratebox_oled_flair is not None:
+        try:
+            stage = piratebox_oled_flair.Stage()
+            atexit.register(stage.keep, True)
+            if panel is not None:
+                panel.other = stage.hear
+        except Exception as exc:  # noqa: BLE001 - cosmetic
+            log.warning("OLED Flair unavailable (%s).", exc)
+
+    def may_roll():
+        """Flair gives the character more time, not more chances: the dice of
+        the progression keep the rate they have in Normal."""
+        nonlocal roll_bank
+        if not stage_on:
+            return True
+        turn = REFRESH_SECONDS * 1.08       # in Normal, sending the picture comes on top of each tick
+        if roll_bank < turn:
+            return False
+        roll_bank -= turn
+        return True
+
+    def burst(render):
+        """The quick series of faces of Normal, or its end for Flair to animate."""
+        if not stage_on:
+            return play_animation_burst(device, render["anim"], tier, render.get("quip"), font, font_small, font_big, mode)
+        specs, _, hold = resolve_animation_frames(render["anim"], tier, quip=render.get("quip"))
+        return (None, None) if specs is None else (specs[-1]["render"] | {"anim": render["anim"]}, hold)
+
+    def special(render):
+        """Tells a one-time moment from the everyday cycle of faces."""
+        return render | {"special": True} if stage_on else render
     panel_silly_changed = False
 
     atexit.register(finish)       # an orderly stop or an unhandled error alike
@@ -2480,6 +2544,8 @@ def main() -> int:
             if device is not None:
                 log.info("OLED initialized successfully.")
             last_image = None  # nothing to transition from after a reconnect
+            if stage is not None:
+                stage.attach(device)
             # A freshly (re)connected physical display starts at its own
             # hardware power-on contrast (SSD1306 default, not
             # necessarily OLED_MAX_CONTRAST) - reset our tracked value
@@ -2569,6 +2635,8 @@ def main() -> int:
             target_contrast = OLED_MAX_CONTRAST
         else:
             target_contrast = compute_target_contrast(read_current_ambient_lux(bh1750_module))
+            if stage is not None:
+                target_contrast = stage.contrast(target_contrast, tier)
         new_contrast = slew_contrast(oled_contrast, target_contrast)
         if new_contrast != oled_contrast and device is not None:
             try:
@@ -2716,6 +2784,20 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001 - optional export, never fatal
             log.warning("Sensor export publish failed (%s) - continuing without it.", exc)
 
+        stage_was_on, stage_on = stage_on, False
+        if stage is not None and device is not None:
+            try:
+                stage_on = stage.tick(
+                    tier, silly_enabled, silly_sleeping, alert=ups_warning_text is not None,
+                    level=progression_state["xp"]["level"] if progression_state is not None else None,
+                    traits=progression_state.get("weights") if progression_state is not None else None,
+                    lux=read_current_ambient_lux(bh1750_module), guests=current_clients)
+            except Exception as exc:  # noqa: BLE001 - then this tick is Normal
+                log.warning("OLED Flair failed (%s) - showing Normal.", exc)
+            if stage_was_on and not stage_on:
+                stage.clear()
+        cadence = (lambda phase: stage.pace(REFRESH_SECONDS, phase)) if stage_on else (lambda phase: REFRESH_SECONDS)
+
         if device is None:
             if panel is None:
                 stopping.wait(REFRESH_SECONDS)
@@ -2806,10 +2888,18 @@ def main() -> int:
             # already IS the real status rotation - so it's deliberately
             # not specially detected in this branch; see status_check_
             # active below for where it actually changes anything.)
-            offline_glance_phase, offline_glance_seconds_remaining = advance_offline_glance_cadence(
-                offline_glance_phase, offline_glance_seconds_remaining, REFRESH_SECONDS,
-            )
-            if offline_glance_phase == "glance":
+            phase_before, character = offline_glance_phase, stage_on and stage.interlude(False)
+            if not character:
+                offline_glance_phase, offline_glance_seconds_remaining = advance_offline_glance_cadence(
+                    offline_glance_phase, offline_glance_seconds_remaining, cadence(offline_glance_phase),
+                )
+                character = stage_on and phase_before == "glance" and offline_glance_phase == "rotation" and stage.interlude(True)
+            if character:
+                # Flair only: the character has a turn too, without jokes and
+                # without the progression's dice. Never in Normal.
+                offline_glance_was_active = False
+                page, extra = "silly", {"render": {"expression": "sleeping" if silly_sleeping else "idle"}, "tier": tier}
+            elif offline_glance_phase == "glance":
                 if not offline_glance_was_active:
                     # Fresh entry into this glance slot - pick a page and
                     # read its metrics ONCE, then hold both for the whole
@@ -2895,8 +2985,9 @@ def main() -> int:
             # interruption pauses it rather than losing time (see the
             # state's own initialization comment above).
             silly_cadence_phase, silly_cadence_seconds_remaining = advance_silly_cadence(
-                silly_cadence_phase, silly_cadence_seconds_remaining, REFRESH_SECONDS,
+                silly_cadence_phase, silly_cadence_seconds_remaining, cadence(silly_cadence_phase),
             )
+            roll_bank = min(8 * REFRESH_SECONDS, roll_bank + tick_dt * SILLY_CADENCE_PERSONALITY_SECONDS / sum(_SILLY_CADENCE_DURATIONS.values()))
 
             if event is not None:
                 # The rarity engine gets first say on how a freshly-
@@ -2923,17 +3014,14 @@ def main() -> int:
                     # rare reaction upgraded from a plain static face) -
                     # flash it now, then hold its settle frame exactly
                     # like a plain one-shot reaction already would.
-                    final_render, anim_hold_ticks = play_animation_burst(
-                        device, render["anim"], tier, render.get("quip"),
-                        font, font_small, font_big, mode,
-                    )
+                    final_render, anim_hold_ticks = burst(render)
                     if final_render is not None:
                         render, hold_ticks = final_render, anim_hold_ticks
                     else:
                         render, hold_ticks = {"expression": event}, SILLY_ONE_SHOT_HOLD_TICKS
                 else:
                     hold_ticks = SILLY_ONE_SHOT_HOLD_TICKS
-                silly_hold_render, silly_hold_remaining = render, hold_ticks
+                silly_hold_render, silly_hold_remaining = special(render), hold_ticks
 
             if pending_reveals and not in_special_state:
                 kind, payload = pending_reveals.pop(0)
@@ -2942,7 +3030,7 @@ def main() -> int:
                 page, extra = "silly", {"render": {"expression": "sleeping"}, "tier": tier}
                 slot_before = sleep_index
                 sleep_index, sleep_seconds_remaining = advance_sleep_cadence(
-                    sleep_index, sleep_seconds_remaining, REFRESH_SECONDS)
+                    sleep_index, sleep_seconds_remaining, cadence("sleep"))
                 slot = SLEEP_CYCLE[sleep_index][0]
                 if slot == "sleep":
                     sleep_page = None
@@ -2957,7 +3045,7 @@ def main() -> int:
                         except Exception:  # noqa: BLE001
                             variant = None
                     if variant is not None:
-                        silly_hold_render = dict(variant["render"])
+                        silly_hold_render = special(dict(variant["render"]))
                         silly_hold_remaining = SILLY_ONE_SHOT_HOLD_TICKS - 1
                         page, extra = "silly", {"render": silly_hold_render, "tier": tier}
                 elif slot_before != sleep_index:
@@ -2976,6 +3064,8 @@ def main() -> int:
             elif silly_hold_remaining > 0:
                 render = silly_hold_render
                 silly_hold_remaining -= 1
+                if silly_cadence_phase == "personality":
+                    may_roll()              # a reaction takes the turn of a roll, as in Normal
                 page, extra = "silly", {"render": render, "tier": tier}
             elif silly_cadence_phase == "glance":
                 # One large-format, at-a-distance page (Distance/Glance
@@ -3033,7 +3123,7 @@ def main() -> int:
                 if expression == "pirate_flourish":
                     family = "flourish"
                     variant = None
-                    if progression is not None:
+                    if progression is not None and may_roll():
                         try:
                             variant = progression.roll_event(family, progression_state, {
                                 "now": now, "idle_seconds": idle_seconds, "ssh_active": ssh_active,
@@ -3060,7 +3150,8 @@ def main() -> int:
                                 contexts, values = (), {}
                         render = dict(render)
                         render["quip"] = quips.choose(contexts, values)
-                elif progression is not None:
+                    render = special(render)
+                elif progression is not None and may_roll():
                     # Rare/secret ambient texture, layered opportunistically
                     # on top of the plain ambient cycle - almost always a
                     # no-op (see EVENT_FAMILIES["ambient"]'s own header note).
@@ -3070,7 +3161,7 @@ def main() -> int:
                             "current_clients": current_clients, "hardware": p_hardware,
                         }, progression_rng)
                         if variant is not None:
-                            render = dict(variant["render"])
+                            render = special(dict(variant["render"]))
                     except Exception:  # noqa: BLE001
                         pass
 
@@ -3080,14 +3171,48 @@ def main() -> int:
                     # ordinary hold mechanism, exactly like an animated
                     # event reaction does above, so it stays visible for
                     # more than the one tick a plain flourish gets.
-                    final_render, anim_hold_ticks = play_animation_burst(
-                        device, render["anim"], tier, render.get("quip"),
-                        font, font_small, font_big, mode,
-                    )
+                    final_render, anim_hold_ticks = burst(render)
                     if final_render is not None:
-                        silly_hold_render, silly_hold_remaining = final_render, anim_hold_ticks
-                        render = final_render
+                        render = special(final_render)
+                        silly_hold_render, silly_hold_remaining = render, anim_hold_ticks
                 page, extra = "silly", {"render": render, "tier": tier}
+
+        def plain(the_page, the_extra):
+            """The familiar picture of a page: what Normal shows, and Flair where it has nothing better."""
+            if the_page == "fieldsync":
+                the_extra = {"view": fs_view}
+            elif the_page == "admin_cert":
+                the_extra = {"view": cert_view}
+            return build_frame(
+                device, the_page, font, font_small, font_big, status, stale, mode,
+                alive_on=alive_on, pulse=pulse_now, extra=the_extra,
+                hardware_warning_text=hardware_warning_text,
+                temp_unit=current_temp_unit,
+            )
+
+        def now_wanted():
+            """For Flair: this tick's page or the touch panel's answer, and whether somebody asked for it."""
+            if panel is not None:
+                panel.pages = fs_rotation
+                over = panel.page(page, tier, silly_enabled)
+                if over is not None:
+                    return *over, True
+            return page, extra, status_check_active or preview_active or glance_preview_active
+
+        def urgent():
+            """Between two pictures: has something come up that must not wait for the tick?"""
+            if read_mode() != mode:
+                return True
+            new_status, new_stale = read_status_json()
+            return compute_display_tier(mode, new_status, new_stale, compute_ups_warning_text(new_status, new_stale) or hardware_warning_text) != tier
+
+        def silly_asked():
+            nonlocal panel_silly_changed
+            if panel.silly is None:
+                return False
+            panel_silly_changed |= panel.silly != read_silly_enabled() and write_silly_switch(panel.silly)
+            panel.silly = None
+            return True
 
         def show(wipe=False):
             """Draws this tick's page, or the touch panel's answer over it."""
@@ -3097,16 +3222,7 @@ def main() -> int:
                 over = panel.page(page, tier, silly_enabled)
                 if over is not None:
                     (the_page, the_extra), wipe = over, False
-            if the_page == "fieldsync":
-                the_extra = {"view": fs_view}
-            elif the_page == "admin_cert":
-                the_extra = {"view": cert_view}
-            image = build_frame(
-                device, the_page, font, font_small, font_big, status, stale, mode,
-                alive_on=alive_on, pulse=pulse_now, extra=the_extra,
-                hardware_warning_text=hardware_warning_text,
-                temp_unit=current_temp_unit,
-            )
+            image = plain(the_page, the_extra)
             display_frame(device, image, old_img=last_image, transition=wipe)
             return image
 
@@ -3126,7 +3242,17 @@ def main() -> int:
                 next_oled_attempt = time.monotonic() + RETRY_SECONDS
 
         try:
-            last_image = show(transition_wipe)
+            if stage_on:
+                if not stage_was_on:
+                    stage.glass.forget()
+                stage.perform(REFRESH_SECONDS, stopping, panel, now_wanted, plain,
+                              flair_view(status, stale, mode, pulse_now, hardware_warning_text, current_temp_unit, stage.f), urgent, silly_asked)
+                last_image = stage.image
+            else:
+                last_image = show(transition_wipe)
+                if stage is not None:
+                    stage.mirror(time.monotonic(), last_image)
+                    stage.report(time.monotonic())
         except Exception as exc:
             # A real write/communication failure - the display was
             # likely unplugged mid-run. Drop back to the retry-init
@@ -3137,7 +3263,9 @@ def main() -> int:
             last_image = None
             next_oled_attempt = time.monotonic() + RETRY_SECONDS
 
-        if panel is None:
+        if stage_on and device is not None:
+            pass                        # the tick has been spent drawing
+        elif panel is None:
             stopping.wait(REFRESH_SECONDS)
         else:
             try:

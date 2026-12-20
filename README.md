@@ -35,7 +35,7 @@ This configuration has been tested on a Raspberry Pi Zero 2 W running Raspberry 
 - **Themes** - 19 themes including Midnight Sakura, The Wired, Mariner,
   Neo Tokyo, Cascadia, MAGI and the seasonal Christmas Harbor.
 - **Hardware** - UPS HAT battery telemetry (calibration still unverified),
-  ESP32-S3 sensor supervisor with five temperature probes, OLED status pages.
+  ESP32-S3 sensor supervisor with five temperature probes, OLED status pages with an optional animated character (`docs/OLED-FLAIR.md`).
 
 Design notes: `docs/FIELDSYNC-DESIGN.md`, `docs/LIVE-DISPLAY-DESIGN.md`,
 `docs/MESH-DESIGN.md`, `docs/PROJECT-REVIEW-2026-12.md`.

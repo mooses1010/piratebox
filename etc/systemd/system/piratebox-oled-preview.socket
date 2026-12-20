@@ -1,0 +1,15 @@
+# Answers the admin page's OLED preview and gallery (docs/OLED-FLAIR.md). Uses no memory
+# while nobody asks; needs and touches no display.
+[Unit]
+Description=PirateBox OLED preview (admin page)
+
+[Socket]
+ListenStream=/run/piratebox-oled-preview.sock
+SocketUser=root
+SocketGroup=www-data
+SocketMode=0660
+Accept=yes
+MaxConnections=2
+
+[Install]
+WantedBy=sockets.target

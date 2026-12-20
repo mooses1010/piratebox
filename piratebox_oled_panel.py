@@ -9,6 +9,7 @@ Messages on the socket, from the LCD program or the input service:
   {"nav": 1-5}                           a button, while the LCD cannot be used
   {"locked": true, "code", "got"}        a touch on locked controls, LCD not in use
   {"silly": true|false}, {"status": true}
+  {"flair": {...}}, {"play": key}, {"duet": name, "seconds"}   for Flair (docs/OLED-FLAIR.md)
 """
 import time
 
@@ -63,11 +64,13 @@ class Panel:
     def __init__(self, inbox, clock=time.monotonic):
         self.inbox, self.clock = inbox, clock
         self.face = None             # (face, text, until, asked)
+        self.face_show = False       # it goes with an animation on the LCD, nobody pressed anything
         self.nav = None              # (position, until)
         self.lock = None             # (code, got, until)
         self.status_until = -1e9
         self.silly = None            # wanted state, for the daemon to write
         self.pages = ["status"]
+        self.other = None            # takes messages that are not for the panel (piratebox_oled_flair.py)
 
     def hear(self, m):
         """One message -> True if the picture may change."""
@@ -77,6 +80,7 @@ class Panel:
             text = m.get("text") if isinstance(m.get("text"), str) else ""
             seconds = m["seconds"] if num(m.get("seconds"), 0.2, 15) else 3.0
             self.face = (m["face"], text[:22], now + seconds, m.get("asked") is True)
+            self.face_show = m.get("from") == "show"
             self.nav = None          # the LCD is back in use
         elif m.get("nav") in (1, 2, 3, 4, 5) and num(m["nav"], 1, 5):
             self._turn(int(m["nav"]), now)
@@ -90,7 +94,7 @@ class Panel:
         elif m.get("status") is True:
             self.status_until = now + STATUS_S
         else:
-            return False
+            return bool(self.other and self.other(m))
         return True
 
     def _turn(self, b, now):
@@ -116,7 +120,7 @@ class Panel:
         if self.nav and now < self.nav[1]:           # only pages of the serious rotation: they carry every warning
             return self.pages[self.nav[0] % len(self.pages)], None
         if self.face and now < self.face[2] and tier not in ("emergency", "fault") and (silly_on or self.face[3]):
-            return "panel", {"face": self.face[:2], "warning": tier == "warning"}
+            return "panel", {"face": self.face[:2], "warning": tier == "warning", "show": self.face_show}
         return None
 
     def wait(self, stopping, seconds, show):
