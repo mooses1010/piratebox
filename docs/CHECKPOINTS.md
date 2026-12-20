@@ -2449,5 +2449,5 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 ## 2026-12-20 - Flair for the OLED: ready, NOT installed
 - **New:** Normal, Flair, Maximum Flair; 53 activities, 29 scenes, 58 expressions, illustrated pages, 13 page turns, parts in 35 LCD animations, `/admin/oled.php` with live picture, preview and gallery, OLED menu on the LCD, `tools/install_oled_flair.sh` with undo, `tools/oled_sim.py`. `docs/OLED-FLAIR.md`.
 - **Not live yet.** To install: `sudo bash tools/install_oled_flair.sh install` (restarts `piratebox-oled` and `piratebox-lcd`; stays Normal).
-- **Verified in simulation:** Normal gives the same pictures, XP and dice as `c68e0c3` through warnings, emergency, fault and button presses; the real program for hours on a simulated display; the installer with two kinds of failure. On the real OLED only the speed of the bus.
+- **Verified in simulation:** Normal gives the same pictures, XP and dice as `c68e0c3` through warnings, emergency, fault and button presses; the real program for hours on a simulated display; the installer with two kinds of failure. 92 of 93 other test files pass; `test_fieldsync_firewall_netns.py` fails the same two checks on `c68e0c3`. On the real OLED only the speed of the bus.
 - **Roll back to:** `c68e0c3`.
