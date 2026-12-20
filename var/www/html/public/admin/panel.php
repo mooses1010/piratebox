@@ -137,6 +137,7 @@ $number = static function (string $k, string $label, string $unit) use ($s, $h):
                 <?php
                 $switch('enabled', 'Use the panel', '(only has an effect once the panel is approved)');
                 $switch('trips', 'Start, pause, resume and end trips at the panel', '(always with a question first)');
+                $switch('off', 'Power menu: shut down safely', '(two questions and a countdown that any touch stops; the preview above cannot do it)');
                 $switch('hints', 'Show what the keys do for a moment on the first touch');
                 $number('timeout', 'Without a touch, pages turn by themselves again after', 'seconds');
                 ?>

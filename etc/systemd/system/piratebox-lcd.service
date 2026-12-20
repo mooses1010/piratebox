@@ -20,6 +20,8 @@ TimeoutStopSec=8
 
 RuntimeDirectory=piratebox-lcd
 RuntimeDirectoryMode=0755
+# The last stage of a shutdown reads what the display was left with.
+RuntimeDirectoryPreserve=yes
 # whether the touch panel is locked, kept over restarts
 StateDirectory=piratebox-panel
 StateDirectoryMode=0755

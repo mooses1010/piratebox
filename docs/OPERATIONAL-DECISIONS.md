@@ -6,6 +6,16 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Safe shutdown from the panel (2026-12-20)
+
+- Full account: `docs/SAFE-SHUTDOWN.md`.
+- **A shutdown entry on the panel after all** (the decision of 2026-12-18 said no, the operator asked for it): two questions, two different keys, a countdown any touch stops.
+- **The old button's service carries it out.** It had the permission already; the LCD program gets none.
+- **Only the last stage may say "saved".** A running program cannot know that the files are closed, systemd's shutdown hook can.
+- **A goodbye only for a person.** The low-battery shutdown leaves no note, so nothing can make it wait.
+- **`0x55` is not a cut-off.** It is a one-time wake-up that pulls on the battery monitor's bus. Never written.
+- **USB sockets stay on by default.** Whether switching them off works and helps in a halted Pi has to be measured first.
+
 ## Flair for the OLED (2026-12-20)
 
 - Full account: `docs/OLED-FLAIR.md`.

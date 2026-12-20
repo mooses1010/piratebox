@@ -2446,8 +2446,15 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Verified:** rules against simulated supplies and a recorded day of real dips; the sensor file and the cost on the real Pi. The light itself not yet.
 - **Roll back to:** `85b4849`.
 
-## 2026-12-20 - Flair for the OLED: ready, NOT installed
+## 2026-12-20 - Flair for the OLED
 - **New:** Normal, Flair, Maximum Flair; 53 activities, 29 scenes, 58 expressions, illustrated pages, 13 page turns, parts in 35 LCD animations, `/admin/oled.php` with live picture, preview and gallery, OLED menu on the LCD, `tools/install_oled_flair.sh` with undo, `tools/oled_sim.py`. `docs/OLED-FLAIR.md`.
-- **Not live yet.** To install: `sudo bash tools/install_oled_flair.sh install` (restarts `piratebox-oled` and `piratebox-lcd`; stays Normal).
+- **Installed by the operator the same day at 02:52.**
 - **Verified in simulation:** Normal gives the same pictures, XP and dice as `c68e0c3` through warnings, emergency, fault and button presses; the real program for hours on a simulated display; the installer with two kinds of failure. 92 of 93 other test files pass; `test_fieldsync_firewall_netns.py` fails the same two checks on `c68e0c3`. On the real OLED only the speed of the bus.
 - **Roll back to:** `c68e0c3`.
+
+## 2026-12-20 - Safe shutdown: ready, NOT installed
+- **New:** "Shut down safely" in the panel's Power menu, last texts on LCD and OLED, last stage that tells when the files are closed, reason in the power journal, "Switching off" on the admin page, `tools/install_safe_shutdown.sh` with undo. `docs/SAFE-SHUTDOWN.md`.
+- **Not live yet.** To install: `sudo bash tools/install_safe_shutdown.sh install` (restarts `piratebox-button`, `piratebox-lcd`, `piratebox-oled`). The keypad stays unwired and off.
+- **Corrected:** the UPS HAT (D) cannot cut its output by software; `POWER-UPS-DESIGN.md` section 17 had assumed so.
+- **Verified in simulation only**, no real shutdown. All 96 test files pass; the installer was tried with four kinds of failure. Low-battery protection unchanged.
+- **Roll back to:** `3391bc7`.

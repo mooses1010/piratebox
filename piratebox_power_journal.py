@@ -123,6 +123,10 @@ def classify_previous(records: list, autoshutdown_events: list) -> dict:
     verdict = {"previous": "orderly" if stop else "unexpected", "previous_boot_id": last_boot.get("boot_id"),
                "previous_boot_at": t0, "autoshutdown_requested": bool(auto)}
     if stop:
+        if auto or stop.get("autoshutdown") == "triggered":
+            verdict["previous_reason"] = "battery"          # whatever else was asked at the same time
+        elif isinstance(stop.get("reason"), str):
+            verdict["previous_reason"] = stop["reason"]
         verdict.update(previous_stop_at=stop.get("t"), previous_uptime_s=stop.get("uptime_s"),
                        previous_stop_v=stop.get("v"), previous_target=stop.get("target"))
     return verdict
@@ -134,6 +138,8 @@ def history_events_for(verdict: dict) -> list:
     ev = ["previous_boot_orderly" if verdict["previous"] == "orderly" else "previous_boot_unexpected"]
     if verdict.get("autoshutdown_requested"):
         ev.append("autoshutdown_completed_orderly" if verdict["previous"] == "orderly" else "autoshutdown_no_orderly_stop")
+    elif verdict.get("previous_reason") in ("button", "panel", "command"):      # for the admin page
+        ev.append(("restart_by_" if verdict.get("previous_target") == "reboot" else "shutdown_by_") + verdict["previous_reason"])
     return ev
 
 
@@ -170,6 +176,16 @@ def _shutdown_target() -> str:
     return "unknown"
 
 
+def _reason():
+    """battery / button / panel, or command = asked for in another way."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import piratebox_shutdown
+        return piratebox_shutdown.reason()
+    except Exception:  # noqa: BLE001 - the stop record is worth more than this word
+        return None
+
+
 def cmd_boot(now=None) -> dict:
     now = int(now or time.time())
     records = read_journal()
@@ -189,7 +205,7 @@ def cmd_boot(now=None) -> dict:
 
 def cmd_stop(now=None) -> dict:
     rec = dict({"t": int(now or time.time()), "type": "stop", "boot_id": boot_id(), "uptime_s": uptime_s(),
-                "target": _shutdown_target()}, **_status_snapshot())
+                "target": _shutdown_target(), "reason": _reason()}, **_status_snapshot())
     append(rec)
     return rec
 

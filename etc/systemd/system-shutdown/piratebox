@@ -1,0 +1,7 @@
+#!/bin/sh
+# Installed as /usr/lib/systemd/system-shutdown/piratebox. systemd runs this at
+# the very end: all programs have stopped, the file systems are closed.
+# $1 is poweroff, halt, reboot or kexec. Guide: docs/SAFE-SHUTDOWN.md.
+# The time limit is what counts: nothing here may keep the box from switching off.
+case "$1" in poweroff | halt) ;; *) exit 0 ;; esac
+PIRATEBOX_LAST=1 exec timeout -k 1 15 /usr/bin/python3 -IB /usr/local/bin/piratebox_shutdown.py last "$1"

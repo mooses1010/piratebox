@@ -140,6 +140,11 @@ import time
 
 from gpiozero import Button
 
+try:
+    import piratebox_shutdown
+except ImportError:                  # the button itself needs nothing of it
+    piratebox_shutdown = None
+
 GPIO_PIN = 25
 DEBOUNCE_S = 0.05
 HOLD_SECONDS = 4.0
@@ -147,6 +152,7 @@ DOUBLE_TAP_WINDOW_S = 0.4   # within the requested 350-500ms range; long
                              # enough for a deliberate second tap, short
                              # enough that a single-tap status check
                              # doesn't feel sluggish
+PANEL_LOOK_S = 0.5
 SHUTDOWN_ENABLED = os.environ.get("PIRATEBOX_BUTTON_ENABLE_SHUTDOWN") == "1"
 
 # Short-press "show me real stats" signal (2026-09-04). A plain text file
@@ -306,26 +312,57 @@ def on_held() -> None:
             "Long press detected on GPIO%d (held %.0fs) - requesting shutdown.",
             GPIO_PIN, HOLD_SECONDS,
         )
-        try:
-            subprocess.run(
-                ["sudo", "-n", "systemctl", "poweroff"],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-        except Exception as exc:
-            # Fail safely and loudly: if the sudo grant is missing/
-            # misconfigured, or the command itself fails, this is
-            # logged and the daemon keeps running rather than crash-
-            # looping - the button remains inert until whatever's wrong
-            # is fixed, which is the safe failure direction here.
-            log.error("Shutdown request FAILED: %s", exc)
+        request_shutdown("button")
     else:
         log.info(
             "LONG PRESS DETECTED - would request shutdown (no action taken; "
             "PIRATEBOX_BUTTON_ENABLE_SHUTDOWN is not set)."
         )
+
+
+def request_shutdown(way: str) -> None:
+    """The one shutdown request of this daemon, for the button held down
+    ("button") and for the touch panel's menu ("panel", see watch_panel()).
+    `way` is noted first, for the displays and the power journal; that note
+    may fail, the request does not depend on it."""
+    if piratebox_shutdown is not None:
+        try:
+            piratebox_shutdown.record(way)
+        except Exception as exc:
+            log.warning("Could not note who asked for the shutdown (%s).", exc)
+    try:
+        subprocess.run(
+            ["sudo", "-n", "systemctl", "poweroff"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except Exception as exc:
+        # Fail safely and loudly: if the sudo grant is missing/
+        # misconfigured, or the command itself fails, this is
+        # logged and the daemon keeps running rather than crash-
+        # looping - the button remains inert until whatever's wrong
+        # is fixed, which is the safe failure direction here.
+        log.error("Shutdown request FAILED: %s", exc)
+
+
+def watch_panel(requests, stop: threading.Event) -> None:
+    """The touch panel's menu (docs/SAFE-SHUTDOWN.md). The LCD program has no
+    permission to switch anything off; after both questions and its countdown
+    it leaves a request in its own folder in /run, which only this box's
+    hardware user and root can write. Taken once, and only while fresh."""
+    while not stop.wait(PANEL_LOOK_S):
+        try:
+            asked = requests.take()
+        except Exception as exc:
+            log.warning("Could not read the panel's request (%s).", exc)
+            continue
+        if asked and SHUTDOWN_ENABLED:
+            log.info("Confirmed twice on the touch panel - requesting shutdown.")
+            request_shutdown("panel")
+        elif asked:
+            log.info("Confirmed on the touch panel - would request shutdown (PIRATEBOX_BUTTON_ENABLE_SHUTDOWN is not set).")
 
 
 def on_released() -> None:
@@ -399,6 +436,9 @@ def main() -> int:
         "ENABLED" if SHUTDOWN_ENABLED else "disabled (dry-run/log-only)",
         STATUS_CHECK_REQUEST_FILE, SILLY_FILE,
     )
+
+    if piratebox_shutdown is not None:
+        threading.Thread(target=watch_panel, args=(piratebox_shutdown.Requests(), threading.Event()), daemon=True).start()
 
     def handle_term(signum, frame):
         log.info("Stopping (signal %d).", signum)

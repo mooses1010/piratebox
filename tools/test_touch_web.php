@@ -110,6 +110,7 @@ ok('says that no panel is approved', str_contains($b, 'No panel is approved'));
 ok('no lock button without the LCD program', !str_contains($b, 'name="lock"'));
 ok('never 5 V, and every pin', str_contains($b, 'never 5 V') && str_contains($b, 'Never 5 V') && str_contains($b, 'GPIO5, pin 29') && str_contains($b, '<td>GPIO26</td><td>37</td>'));
 ok('nothing about hardware can be set here', !preg_match('/name="(approved|order|pins?|bus|address|electrodes|panel)"/', $b));
+ok('the safe shutdown is only allowed or forbidden here', str_contains($b, 'name="off"') && !preg_match('/<button[^>]*name="off"/', $b));
 ok('no shutdown, restart or mode switch is offered', !preg_match('/name="[^"]*(shutdown|reboot|poweroff|emergency)/i', $b));
 [$x] = $get('/admin/panel.php', null, ['X-No-Socket: 1']);
 ok('without the software: plain words, the form still works', str_contains($x, 'not installed') && str_contains($x, 'name="unlock"') && !str_contains($x, '</b>:'));
@@ -121,7 +122,7 @@ $form = ['csrf_token' => $m[1], 'enabled' => 1, 'trips' => 1, 'timeout' => '45',
 ok('CSRF', str_contains($head, ' 403 ') && !file_exists(PIRATEBOX_TOUCH_FILE));
 $get('/admin/panel.php', $form);
 $s = piratebox_touch_settings();
-ok('saved', $s === ['enabled' => true, 'reply' => false, 'play' => false, 'trips' => true, 'night_wake' => false, 'hints' => false, 'timeout' => 45, 'min_ms' => 50, 'max_ms' => 1000, 'gap_ms' => 150, 'lock_after' => 10, 'unlock' => '24153',
+ok('saved', $s === ['enabled' => true, 'reply' => false, 'play' => false, 'trips' => true, 'off' => false, 'night_wake' => false, 'hints' => false, 'timeout' => 45, 'min_ms' => 50, 'max_ms' => 1000, 'gap_ms' => 150, 'lock_after' => 10, 'unlock' => '24153',
     'unlock12' => '3 10 2 12 1 8', 'thresholds' => '9 9 9 9 9 9 9 9 9 9 9 14', 'key10' => 'shows', 'key11' => 'display', 'key12' => 'lock']);
 ok('the programs read the same', json_decode($py('print(json.dumps(l.touch.settings(l.touch.read_json(sys.stdin.read()))))', PIRATEBOX_TOUCH_FILE), true) == $s);
 $get('/admin/panel.php', ['unlock' => '1 2 3 4'] + $form);

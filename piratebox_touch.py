@@ -87,7 +87,7 @@ NUMBERS = {                         # name: (default, least, most)
     "min_ms": (40, 20, 200), "max_ms": (1200, 400, 3000), "gap_ms": (120, 50, 500),
     "lock_after": (0, 0, 240),      # minutes without a touch until the controls lock; 0 = never
 }
-SWITCHES = {"enabled": False, "reply": True, "play": True, "trips": True, "night_wake": True, "hints": True}
+SWITCHES = {"enabled": False, "reply": True, "play": True, "trips": True, "off": True, "night_wake": True, "hints": True}
 
 
 def good_unlock(code):

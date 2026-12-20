@@ -145,6 +145,33 @@ def render(draw, font, font_small, extra):
         draw_reply(draw, font_small, *extra["face"], extra.get("warning", False))
 
 
+def good_night(saved, lively):
+    """After a person has asked for the shutdown and the progress is written:
+    [(picture, seconds)], two seconds in all. One still picture without Flair."""
+    from PIL import Image, ImageFont
+    try:
+        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 9)
+    except OSError:
+        small = ImageFont.load_default()
+
+    def face(name, text):
+        img = Image.new("1", (128, 64))
+        draw_reply(ImageDraw.Draw(img), small, name, text)
+        return img
+
+    bye, rest = "Log saved. Good night!" if saved else "Good night, Captain!", "Keep the power on!"
+    if not lively:
+        return [(face("sleeping", rest), 1.8)]
+    out = [(face("happy", bye), 0.6), (face("waking", bye), 0.2), (face("sleeping", bye), 0.2), (face("waking", rest), 0.2), (face("sleeping", rest), 0.6)]
+    last = out[-1][0]
+    for half in (22, 12, 4, 1):                      # the lids close over the whole picture
+        img = Image.new("1", (128, 64))
+        img.paste(last.crop((0, 32 - half, 128, 32 + half)), (0, 32 - half))
+        ImageDraw.Draw(img).rectangle((0, 32 - half, 127, 31 + half), outline="white")
+        out.append((img, 0.04))
+    return out
+
+
 def picture(extra):
     """For the admin preview: 64 rows of 128 dots, as hex."""
     from PIL import Image, ImageFont

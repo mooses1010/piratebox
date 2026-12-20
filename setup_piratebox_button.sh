@@ -47,6 +47,7 @@ fi
 echo
 echo "== Installing the daemon to /usr/local/bin (root:root, 0755) =="
 install -m 0755 -o root -g root "$REPO_DIR/piratebox_button_daemon.py" /usr/local/bin/piratebox_button_daemon.py
+install -m 0755 -o root -g root "$REPO_DIR/piratebox_shutdown.py" /usr/local/bin/piratebox_shutdown.py
 echo "  installed: /usr/local/bin/piratebox_button_daemon.py"
 
 echo

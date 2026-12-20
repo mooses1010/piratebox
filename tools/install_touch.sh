@@ -10,10 +10,8 @@
 #   sudo bash tools/install_touch.sh activate     starts reading the panel; only after
 #                                                 /etc/piratebox/touch.conf says approved=yes
 #   sudo bash tools/install_touch.sh deactivate   stops that and keeps it from starting
-#   sudo bash tools/install_touch.sh retire-button --panel-accepted
-#                                                 takes the old mechanical button out of
-#                                                 use, once the panel has passed its checklist
-#   sudo bash tools/install_touch.sh restore-button   brings it back
+#   sudo bash tools/install_touch.sh retire-button    says how to take the old button out
+#   sudo bash tools/install_touch.sh restore-button   brings back one removed before 2026-12-20
 #
 # Trips, XP, settings and backups are never changed.
 
@@ -26,7 +24,7 @@ UNITS=/etc/systemd/system
 CONF=/etc/piratebox/touch.conf
 BUS1=$UNITS/piratebox-touch.service.d/bus.conf      # only for a keypad on bus 1
 KEPT=/var/lib/piratebox-touch
-LCD=(piratebox_touch.py piratebox_mpr121.py piratebox_lcd.py piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py piratebox_lcd_pages.py piratebox_lcd_panel.py piratebox_lcd_power.py piratebox_lcd_scenes.py piratebox_lcd_ui.py)
+LCD=(piratebox_shutdown.py piratebox_touch.py piratebox_mpr121.py piratebox_lcd.py piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py piratebox_lcd_pages.py piratebox_lcd_panel.py piratebox_lcd_power.py piratebox_lcd_scenes.py piratebox_lcd_ui.py)
 TRIP=piratebox_trip.py
 PRIVATE=/run/piratebox-esp32/gnss-private.json
 
@@ -145,19 +143,10 @@ deactivate)
     echo "DONE. The panel is no longer read. Pages turn by themselves."
     ;;
 retire-button)
-    [ "${2:-}" = "--panel-accepted" ] || { echo "First finish the checklist in docs/TOUCH-PANEL.md, then add --panel-accepted. Nothing was changed." >&2; exit 1; }
-    systemctl is-active --quiet piratebox-touch.service || { echo "The touch panel is not running, so the old button stays. Nothing was changed." >&2; exit 1; }
-    [ -e "$UNITS/piratebox-button.service" ] || { echo "The old button is already gone."; exit 0; }
-    mkdir -p -m 0700 "$KEPT/old-button"
-    for f in "$UNITS/piratebox-button.service" "$BIN/piratebox_button_daemon.py" /etc/sudoers.d/piratebox-button; do cp -p "$f" "$KEPT/old-button/"; done
-    if [ -d "$UNITS/piratebox-button.service.d" ]; then cp -rp "$UNITS/piratebox-button.service.d" "$KEPT/old-button/"; fi
-    systemctl disable --now piratebox-button.service
-    rm -f "$UNITS/piratebox-button.service" /usr/local/bin/piratebox_button_daemon.py /etc/sudoers.d/piratebox-button
-    if [ -d "$UNITS/piratebox-button.service.d" ]; then mv "$UNITS/piratebox-button.service.d" "$KEPT/old-button/moved.d"; fi
-    systemctl daemon-reload
-    echo "DONE. Service, program and its permission to power off are gone; GPIO25 is free. Copies: $KEPT/old-button"
-    echo "Shutting down now needs: ssh, then  sudo systemctl poweroff   (the automatic low-battery shutdown is unchanged)."
-    echo "With the power off, take the old button's two wires away (pins 22 and 9)."
+    # Since 2026-12-20 the old button's service also carries out "Shut down safely"
+    # from the panel's Power menu (docs/SAFE-SHUTDOWN.md), so it has to stay.
+    echo "Nothing to uninstall: the Power menu needs the old button's service. Without its wires it does no harm."
+    echo "To take the button out: switch PirateBox off, UPS switch OFF, then take its two wires away (pins 22 and 9)."
     ;;
 restore-button)
     from="$KEPT/old-button"
@@ -173,7 +162,7 @@ restore-button)
     echo "DONE. The old button works as before."
     ;;
 *)
-    sed -n '3,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '3,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

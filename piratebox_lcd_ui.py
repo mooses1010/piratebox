@@ -12,11 +12,13 @@ Both use the same menus, views, questions and actions. `pad` says which is there
 Pure logic: button numbers, the pages' data and a clock in, four rows out. The
 LCD service, the OLED fallback, the admin page's preview and the tests all use
 this same code. Whatever changes something goes through an Actions object:
-the real one knows exactly five things (four trip commands, Silly Mode), the
-preview's one only pretends.
+the real one knows four trip commands, Silly Mode, how things look, and "good
+night", the safe shutdown (docs/SAFE-SHUTDOWN.md): two questions, the second
+answered with two different buttons, then a countdown that any touch ends. The
+real one only passes the wish on; the preview's one only pretends.
 
-Never here, on purpose: shutdown, restart, Emergency Mode, deleting trips,
-switching off a warning or a protection. No XP for anything.
+Never here, on purpose: restart, Emergency Mode, deleting trips, switching off
+a warning or a protection. No XP for anything.
 
 Rules that keep a touch from doing the wrong thing:
   - a tap counts only if it began after the present screen was really shown;
@@ -27,6 +29,7 @@ Rules that keep a touch from doing the wrong thing:
 """
 import collections
 import json
+import math
 import os
 import random
 import time
@@ -50,6 +53,9 @@ DEEPER = {"overview": ("services",), "power": ("battery",), "health": ("services
 HINT_S = 2.5                 # the key to the buttons on the last row of a page
 NOTE_S = 2.2
 ANSWER_S = 8.0               # for the Voyage Computer to carry a command out
+OFF_S = 5.0                  # any touch stops the shutdown for so long
+OFF_ASK_S = 20.0             # its questions do not wait for longer
+OFF_ANSWER_S = 15.0          # then it has not worked
 LOCK_HELP_S = 10.0
 LOCK_GAP_S = 5.0             # between two taps of the unlock sequence
 LOCK_TRIES = (6, 120.0, 60.0)   # this many failed starts in so many seconds: deaf for so long,
@@ -193,6 +199,10 @@ class Actions:
 
     def trip(self, action):
         """-> an id whose answer will appear in the data, or None."""
+        raise NotImplementedError
+
+    def good_night(self):
+        """The safe shutdown, confirmed. -> was the wish passed on?"""
         raise NotImplementedError
 
     def silly(self):
@@ -523,7 +533,8 @@ MENUS = {
     "trips": ("TRIPS", menu_trips),
     "past-trips": ("PAST TRIPS", menu_past("trip")),
     "past-voyages": ("PAST VOYAGES", menu_past("voyage")),
-    "power": ("POWER", lambda d, ui: [("page", "Charge & time left", "", ("page", "power")), ("more", "Battery in detail", "", ("view", "battery"))]),
+    "power": ("POWER", lambda d, ui: [("page", "Charge & time left", "", ("page", "power")), ("more", "Battery in detail", "", ("view", "battery"))]
+              + ([("off", "Shut down safely", "", ("ask", "off"))] if ui.opts["off"] else [])),
     "around": ("AROUND ME", lambda d, ui: [("climate", "Climate & light", "", ("page", "environment")), ("weather", "Weather & alerts", "", ("page", "weather")),
                                           ("nav", "Navigation", "", ("page", "navigation")), ("probes", "Temp probes", "", ("page", "probes")),
                                           ("time", "Time & date", "", ("page", "time"))]),
@@ -550,7 +561,9 @@ RELATED = {"overview": "system", "time": "around", "power": "power", "environmen
            "trip": "trips", "mesh": "radio", "network": "radio", "health": "system", "captain": "captain", "weather": "around"}
 
 QUESTIONS = {"start": ["Start a new trip?", ""], "pause": ["Pause this trip?", "Nothing is counted."], "resume": ["Resume this trip?", ""],
-             "end": ["End this trip?", "It will be saved."], "lock": ["Lock the buttons?", "Opening takes {n} taps"]}
+             "end": ["End this trip?", "It will be saved."], "lock": ["Lock the buttons?", "Opening takes {n} taps"],
+             "off": ["Shut PirateBox down?", "Wi-Fi and site stop."]}
+OFF_SURE = {12: (UP, YES), 5: (DOWN, UP)}        # the second question: two different buttons, in this order
 
 
 def menu_page(d, ui, name):
@@ -589,6 +602,8 @@ class Interface:
         self.drawn = None               # (what kind of screen, when it was shown or None)
         self.picked = None              # the entry under the cursor as drawn
         self.pending = None             # (action, id, until): waiting for the Voyage Computer
+        self.leaving = None             # (begin, last time it was on the screen): the countdown to the shutdown
+        self.gone = None                # the shutdown was asked for, at this time
         self.hellos = collections.deque(maxlen=4)
         self.locked_out = False
 
@@ -616,23 +631,25 @@ class Interface:
             self.lock.use(tuple(int(k) for k in self.opts["unlock"]), False)
 
     def close(self):
-        self.stack, self.note, self.play, self.pending = [], None, None, None
+        self.stack, self.note, self.play, self.pending, self.leaving = [], None, None, None, None
         self.hint_until = -1e9
 
     def showing(self, now):
         """Does the interface, not the rotation, own the screen?"""
-        return bool(self.stack or (self.note and now < self.note[1]) or self.lock_help(now))
+        return bool(self.stack or self.leaving or self.gone or (self.note and now < self.note[1]) or self.lock_help(now))
 
     def lock_help(self, now):
         return self.lock.locked and now < self.lock.help_until
 
     def next_change(self, now):
         """Seconds until something here ends by itself, at most one."""
+        if self.leaving:
+            return 0.2
         ends = [self.note[1] if self.note else None, self.hint_until, self.lock.help_until, self.pending and self.pending[2]]
         return max(0.05, min([1.0] + [e - now for e in ends if e and e > now]))
 
     def waiting(self):
-        return self.pending is not None
+        return bool(self.pending or self.leaving or self.gone)
 
     def able(self, d):
         return [k for k, (_, f) in pages.PAGES.items() if f(d)]
@@ -640,15 +657,21 @@ class Interface:
     def interrupted(self):
         """A warning took the screen: nothing half-answered may survive it."""
         self.stack = [x for x in self.stack if x["kind"] != "ask"]
-        self.note, self.play = None, None
+        self.note, self.play, self.leaving = None, None, None
         self.lock.got = 0
         self.drawn = None
 
     def tick(self, now):
         """Time passes: page rotation returns, the lock closes by itself."""
         self.lock.tick(now)
-        if self.stack and now - self.touched >= self.opts["timeout"] and not self.pending:
+        if self.stack and now - self.touched >= min(self.opts["timeout"], OFF_ASK_S if self.stack[-1]["name"] == "off" else 1e9) and not self.pending:
             self.close()
+        if self.leaving and now - self.leaving[1] > 3.0:
+            self.leaving = None                # it was not to be seen: then nobody could have stopped it
+        if self.gone and now - self.gone >= OFF_ANSWER_S:
+            self.gone = None
+            self.say(now, "STILL RUNNING", "Nothing was switched", "off. Use the old", "button: hold it 4 s.", seconds=10.0)
+            self.actions.react("confused", "Hm. Still here.", 4.0, True)
         after = self.opts["lock_after"] * 60
         if self.opts["enabled"] and after and not self.lock.locked:
             if self.touched < 0:
@@ -669,6 +692,10 @@ class Interface:
                 self.say(now, "CONTROLS OPEN", "", "Welcome back,", "Captain.")
                 self.actions.react("happy", "Unlocked", 3.0, True)
                 self.touched, self.drawn = now, None      # this tap is spent
+            return
+        if self.gone:
+            return
+        if self.stay_up(now):
             return
         if self.drawn is None or self.drawn[1] is None or began <= self.drawn[1]:
             return                                        # meant for an earlier screen
@@ -698,6 +725,15 @@ class Interface:
             self.stack.pop()
         else:
             getattr(self, "_" + top["kind"] + ("12" if self.pad == 12 else ""))(top, b, now, d)
+
+    def stay_up(self, now):
+        """Any touch at all during the countdown, a clean tap or not, ends it."""
+        if not self.leaving:
+            return False
+        self.touched, self.drawn, self.leaving = now, None, None
+        self.say(now, "Staying up!", "", "Nothing was switched", "off.")
+        self.actions.react("happy", "Staying up!", 3.0, True)
+        return True
 
     def _shortcut(self, name, now):
         """One of the keypad's last three keys: opens its thing, again closes it."""
@@ -756,7 +792,9 @@ class Interface:
             self._view(top, {LEFT: UP, RIGHT: DOWN}.get(b, b), now, d)
 
     def _ask12(self, top, b, now, d):
-        if b in (YES, NO):                                # every other key leaves the question standing
+        if top.get("sure") is not None:
+            self._sure(top, b, now)
+        elif b in (YES, NO):                                # every other key leaves the question standing
             self._ask(top, 1 if b == YES else 2, now, d)
 
     def page_screens(self, name, d):
@@ -822,8 +860,27 @@ class Interface:
             return
         top["i"] = max(0, min(n - 1, top["i"] + (1 if b == DOWN else -1)))
 
+    def _sure(self, top, b, now):
+        """The second question of the shutdown. One wrong button and it is over."""
+        want = OFF_SURE[self.pad]
+        if b != want[top["sure"]]:
+            self.stack.pop()
+            self.say(now, "All right.", "Nothing was switched", "off.")
+        elif top["sure"] + 1 < len(want):
+            top["sure"] += 1
+        else:
+            self.close()
+            self.leaving = (now, now)
+            self.actions.react("sleeping", "Good night, Captain!", OFF_S + 2, True)
+
     def _ask(self, top, b, now, d):
+        if top.get("sure") is not None:
+            self._sure(top, b, now)
+            return
         if b not in (1, 2):
+            return
+        if top["name"] == "off" and b == 1:
+            top["sure"] = 0                               # not the next screen yet: see _draw
             return
         self.stack.pop()
         if b == 2:
@@ -1016,9 +1073,27 @@ class Interface:
             self.note = None
         if self.pending:
             return [centre("One moment..."), "", centre("Asking the Voyage"), centre("Computer")], "wait"
+        if self.gone:
+            return [centre("SHUTTING DOWN"), "", centre("Saving everything."), centre("Keep the power on!")], "gone"
+        if self.leaving:
+            self.leaving = (self.leaving[0], now)
+            left = OFF_S - (now - self.leaving[0])
+            if left > 0:
+                return [centre(f"SHUTTING DOWN IN {math.ceil(round(left, 2))}"), "", centre("Any button stops it."), bar(left / OFF_S, COLS)], "leaving"
+            self.leaving = None
+            if self.drawn is not None and self.drawn[0] == "leaving" and self.drawn[1] is not None and self.actions.good_night():
+                self.gone = now
+                return self._draw(d, now)
+            self.say(now, "That did not work.", "Nothing was switched", "off. Use the old", "button: hold it 4 s.", seconds=8.0)
+            return self.note[0], "note"
         if not self.stack:
             return None, "rotation"
         top = self.stack[-1]
+        if top["kind"] == "ask" and top.get("sure") is not None:
+            first = top["sure"] == 0
+            if self.pad == 12:
+                return [centre("REALLY SHUT DOWN?"), centre("Tap ▲, then YES" if first else "Now tap YES"), "", "NO: stay up"], f"sure {top['sure']}"
+            return [centre("REALLY SHUT DOWN?"), centre("Tap 3, then 1" if first else "Now tap 1"), "", "2: stay up"], f"sure {top['sure']}"
         if top["kind"] == "ask":
             q = QUESTIONS[top["name"]]
             return [centre(q[0]), centre(q[1].format(n=len(self.lock.code))), "", "1:YES  2:NO   4:BACK" if self.pad == 5 else "NO  (tap one)    YES"], "ask " + top["name"]
@@ -1090,7 +1165,12 @@ class Interface:
             return ["OK"] * 12
         if self.pending:
             return blank
+        if self.leaving or self.gone:
+            return ["Stop"] * 12 if self.leaving else blank
         top = self.stack[-1] if self.stack else None
+        if top and top.get("sure") is not None:
+            want = OFF_SURE[12][top["sure"]]
+            return ["Tap" if KEYPAD.get(k) == want else "Stay up" for k in KEYS]
         last = [CHOICES[o[KEYS[k][0]]].capitalize() for k in (10, 11, 12)]
         kind = top["kind"] if top else None
         if kind == "ask":
@@ -1113,7 +1193,11 @@ class Interface:
             return ["OK"] * 5
         if self.pending:
             return ["", "", "", "", ""]
+        if self.leaving or self.gone:
+            return ["Stop" if self.leaving else ""] * 5
         top = self.stack[-1] if self.stack else None
+        if top and top.get("sure") is not None:
+            return ["Tap" if b == OFF_SURE[5][top["sure"]] else "Stay up" for b in (1, 2, 3, 4, 5)]
         if top is None:
             return ["Previous page", "Actions", "Next page", "Turn pages" if self.held else "Help", "Menu"]
         if top["kind"] == "ask":

@@ -87,7 +87,7 @@ directly confirmed, not merely because the code exists.
   pins. Undervoltage is rising again (POWER-INTEGRITY-DIAGNOSIS.md §18).
 - Dedicated battery-cell temperature probe.
 - RTC oscillator-stop investigation.
-- UPS hardware output cutoff and automatic restart: plan only, no MCU writes
+- Real power-off after a shutdown: the HAT cannot do it; design in `docs/SAFE-SHUTDOWN.md` section 9, no MCU writes
   yet.
 - Verify the shunt calibration (0.01 Ω is provisional).
 - A second supervised discharge test.
@@ -1306,7 +1306,8 @@ another acquisition-only round):
 | Optional 20x4 LCD | **LIVE (2026-12-18)** | 13 pages, warnings, four-row heart, preview, admin page; 0x27 on bus 7, all at 3.3 V. 3.3 V kept by decision; heart confirmed by eye. Open: current and 3.3 V rail with a meter, long-term reliability; start and farewell at the next natural reboot. No further development planned. `docs/LCD-20X4.md` |
 | LCD protection at weak 5 V supply: Adaptive, Strict, Disabled | **INSTALLED (2026-12-19)** | `docs/LCD-20X4.md`, "Weak 5 V supply". Open: some days of real dips and the figures on `/admin/lcd.php` |
 | Flair: animated LCD presentation | **INSTALLED (2026-12-19)** | Three levels, pictures for every page, 56 animations, 22 page turns, gallery, events, OLED plays along; default Normal. `docs/LCD-FLAIR.md`. Open: the operator's look at the real glass (section 9) |
-| Flair for the OLED | **READY TO INSTALL (2026-12-20)** | Three modes, activities, scenes, illustrated pages, gallery and live picture on `/admin/oled.php`, OLED menu; default Normal. `docs/OLED-FLAIR.md`. Open: `sudo bash tools/install_oled_flair.sh install`, then the operator's look (section 9) |
+| Flair for the OLED | **INSTALLED (2026-12-20)** | Three modes, activities, scenes, illustrated pages, gallery and live picture on `/admin/oled.php`, OLED menu; default Normal. `docs/OLED-FLAIR.md`. Open: the operator's look (section 9) |
+| Safe shutdown and residual consumption | **READY TO INSTALL (2026-12-20)** | Panel entry, farewell, last stage, reason in the journal, admin section. `docs/SAFE-SHUTDOWN.md`. Open: `sudo bash tools/install_safe_shutdown.sh install`; watch the next natural shutdown; measure the drain (section 7); decide on a real power-off (section 9) |
 | Touch panel, onboard menus, control lock | **KEYPAD SOFTWARE INSTALLED, NOT ACTIVATED (2026-12-19)** | Twelve-key MPR121 keypad is the intended panel, on the LCD's bus 7; five TTP223 buttons stay as an alternative. Driver, twelve-key menus, lock, guided measurement, admin page, preview, labels. Tested on a simulated chip only. `docs/TOUCH-PANEL.md`. Open: section 4 (wire at 3.3 V, measure through the lid, activate), then section 9 (old button) |
 | Disaster recovery: portable backups, installer, guide | **IN REPO (2026-12-18); nothing active on the live box** | `recovery/` and tests with invented data; installer tables equal the live system | operator: choose a destination; acceptance test on a separate Pi and card | `docs/DISASTER-RECOVERY.md` |
 | GPIO17 toggle switch (Normal/Emergency) | BLOCKED BY HARDWARE | "OWNED/INCOMING" per docs; confirmed live via `gpioinfo` GPIO17 is `input`, no consumer/daemon attached - genuinely not wired | operator physical wiring | PHYSICAL-CONTROL-UX-DESIGN.md |
@@ -1329,7 +1330,7 @@ order (each row's detail lives in its own doc):
 4. Receive-only mesh radio test, then verify radio behaviour (MESH-DESIGN.md §11)
 5. Battery current calibration and runtime - run 2 ready (POWER-UPS-DESIGN.md §10f)
 6. Dedicated battery-cell temperature probe
-7. Hardware output cutoff and automatic restart; only then autoshutdown out of dry-run
+7. (Hardware output cutoff: not possible with this HAT, `docs/SAFE-SHUTDOWN.md`.) Formerly: only then autoshutdown out of dry-run
 8. RTC oscillator-stop investigation
 9. GPIO17 mode toggle and momentary buttons
 10. Long-duration multi-client ALFA soak (now with AP health events)

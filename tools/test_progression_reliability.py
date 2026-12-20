@@ -46,6 +46,8 @@ import piratebox_esp32_client as _c
 _c.EXPORT_FILE = d + "/no-esp32.json"; _c.GNSS_PRIVATE_FILE = d + "/no-gnss.json"
 if o.piratebox_fieldsync_oled is not None: o.piratebox_fieldsync_oled.read_status = lambda **k: {}
 if o.piratebox_oled_panel is not None: o.piratebox_oled_panel.SOCKET = d + "/touch.sock"
+if o.piratebox_oled_flair is not None:         # nor this box's own choice of Flair
+    for n in ("SETTINGS", "ASK", "KEPT", "STATE"): setattr(o.piratebox_oled_flair, n, d + "/no-flair-" + n)
 o.SENSORS_PUBLIC_DIR = d; o.SENSORS_PUBLIC_FILE = d + "/sensors.json"
 o.REFRESH_SECONDS = 0.05; o.RETRY_SECONDS = 0.3
 o.read_ssh_established = lambda: False

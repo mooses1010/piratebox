@@ -19,7 +19,7 @@ if (!defined('PIRATEBOX_TOUCH_LOCK')) {
 const PIRATEBOX_TOUCH_NUMBERS = [
     'timeout' => [30, 10, 600], 'min_ms' => [40, 20, 200], 'max_ms' => [1200, 400, 3000], 'gap_ms' => [120, 50, 500], 'lock_after' => [0, 0, 240],
 ];
-const PIRATEBOX_TOUCH_SWITCHES = ['enabled' => false, 'reply' => true, 'play' => true, 'trips' => true, 'night_wake' => true, 'hints' => true];
+const PIRATEBOX_TOUCH_SWITCHES = ['enabled' => false, 'reply' => true, 'play' => true, 'trips' => true, 'off' => true, 'night_wake' => true, 'hints' => true];
 const PIRATEBOX_TOUCH_UNLOCK = '514253';
 const PIRATEBOX_TOUCH_PINS = [1 => ['GPIO13', 33, 'Up'], 2 => ['GPIO19', 35, 'Select'], 3 => ['GPIO26', 37, 'Down'], 4 => ['GPIO16', 36, 'Back'], 5 => ['GPIO20', 38, 'Menu']];
 // The keypad: number by row from the top left => [name in the settings, word on the label, electrode on the board].

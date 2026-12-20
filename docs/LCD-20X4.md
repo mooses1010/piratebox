@@ -473,12 +473,12 @@ hello                   voyage-begins           voyage-ends
 |      Captain.      |  |    Fair winds!     |  |   Welcome back.    |
 +--------------------+  +--------------------+  +--------------------+
 
-level-up                achievement             farewell
+level-up                achievement             shutting down
 +--------------------+  +--------------------+  +--------------------+
-|    ♪ LEVEL UP ♪    |  |  ♪ ACHIEVEMENT ♪   |  |    Example Gull    |
-|                    |  |                    |  |                    |
-|      Level 12      |  |    Small Crowd     |  |Fair winds, Captain.|
-|   Quartermaster    |  |                    |  |   Shutting down    |
+|    ♪ LEVEL UP ♪    |  |  ♪ ACHIEVEMENT ♪   |  |SHUTTING DOWN       |
+|                    |  |                    |  |Saving everything.  |
+|      Level 12      |  |    Small Crowd     |  |Keep the power on   |
+|   Quartermaster    |  |                    |  |until I go dark.    |
 +--------------------+  +--------------------+  +--------------------+
 
 quip
@@ -551,8 +551,8 @@ off at low supply, stealth, and privacy for speed and trips.
 - **Short power dip:** the backpack would go on answering while the LCD shows
   nonsense. Before every change the last byte is read back; if it is gone, the LCD is
   set up afresh. Every 10 minutes it is put back in step without blanking.
-- **Shutdown:** a short farewell, then empty and dark. Otherwise the last text would
-  stay for as long as the battery board supplies 5 V.
+- **Shutdown:** what is left to do (the UPS switch), then dark; the text stays for as long as
+  there is power. `docs/SAFE-SHUTDOWN.md` section 2. Stopping only the service: empty and dark.
 - **Future shared buttons:** `Director.next_page()` is ready; nothing calls it, and no
   button assignment was changed.
 
@@ -616,7 +616,7 @@ After activating:
 - [ ] Emergency Mode on and off: shown at once, then back to normal
 - [ ] Only the SDA wire pulled at the LCD for a minute (not power): PirateBox unaffected, the LCD returns by itself within about a minute
 - [ ] Night hours, stealth and "Use the LCD" off: dark
-- [ ] Shutdown: farewell, then dark; after start the greeting
+- [ ] Shutdown: the texts of `docs/SAFE-SHUTDOWN.md` section 2, then dark; after start the greeting
 - [ ] `systemctl status piratebox-lcd`: no repeated errors after a day
 
 ## 9. If something is wrong

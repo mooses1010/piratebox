@@ -83,7 +83,9 @@ it is.**
 | GNSS receiver (REYAX RYS352A) | Optional/Field | **INSTALLED (2026-12-17)** - ESP32 supervisor UART1; Navigation page, admin page with privacy switches, Live Display, OLED, voyage distance. Position private by default. `docs/GNSS-DESIGN.md` | Attachable (behind the ESP32-S3 supervisor) |
 | 20x4 character LCD | Optional | **LIVE (2026-12-18)** - 0x27 on bus 7, all at 3.3 V. `docs/LCD-20X4.md` | Attachable (own I2C bus 7) |
 | Flair, animated presentation of the LCD | Optional | **INSTALLED (2026-12-19)**, default Normal. `docs/LCD-FLAIR.md` | Software |
-| Flair for the OLED | Optional | **READY TO INSTALL (2026-12-20)**, default Normal. `docs/OLED-FLAIR.md` | Software |
+| Flair for the OLED | Optional | **INSTALLED (2026-12-20)**. `docs/OLED-FLAIR.md` | Software |
+| Safe shutdown from the panel, farewell, last stage | Optional | **READY TO INSTALL (2026-12-20)**. `docs/SAFE-SHUTDOWN.md` | Software |
+| Complete power-off by software | Future | **NOT POSSIBLE with the UPS HAT (D)**; design in `docs/SAFE-SHUTDOWN.md` section 9 | Needs a small circuit |
 | Touch panel: twelve-key keypad (MPR121), menus, control lock | Optional | **SOFTWARE INSTALLED (2026-12-19)**, keypad not wired, input service off. Alternative: five TTP223 buttons (GPIO13/19/26/16/20). `docs/TOUCH-PANEL.md` | Attachable (I2C bus 7, address 0x5A) |
 | Voyage Computer | Optional/Field | **INSTALLED (2026-12-18)** - trip and voyage statistics from GNSS, pressure and UPS; private by default, no places kept. `docs/VOYAGE-COMPUTER.md` | Integrated (software) |
 | Environmental sensing (temp/humidity beyond CPU) | Optional/Field | **DS18B20 (multi-probe temperature): FIVE PROBES WIRED AND VALIDATED LIVE (2026-09-07)** - inventory corrected from an initial four to the actual five once the operator built a temporary harness; all five discovered on one 1-Wire bus (GPIO4), all genuine family-0x28 devices, all independently reporting real, changing temperatures - see `docs/OPERATIONAL-DECISIONS.md` for the validation evidence. Full multi-device 1-Wire bus support on the ESP32-S3 supervisor (real ROM-address identity, never physical position), a naming/commissioning workflow (`tools/ds18b20_commission.py`), Environment UI (named probes only - ROM IDs stay in commissioning tooling), and an OLED glance page - see `docs/ESP32-SUPERVISOR-DESIGN.md` §17. None of the five are named/assigned a role yet - that's a deliberate, separate, not-yet-done step. Now a genuine part of the admin capability table and OLED fault surfacing, not just the Environment page (2026-09-08, see `docs/ESP32-SUPERVISOR-DESIGN.md` §21). BME280 (temp/humidity/pressure) remains CANDIDATE, not started. | Attachable (behind the ESP32-S3 supervisor - see that row below) |
@@ -523,8 +525,8 @@ it is.**
 - **Notes:** current calibration, on-battery transition and endurance
   are still operator-assisted tests (§10d). Low-battery graceful Linux
   shutdown is implemented and ships disabled until the operator
-  procedure in `docs/POWER-UPS-DESIGN.md` §13a. Hardware cutoff /
-  auto-restart is not implemented (§8).
+  procedure in `docs/POWER-UPS-DESIGN.md` §13a. A hardware cutoff
+  is not possible with this HAT (§17).
 
 ### RTC (Real-Time Clock)
 

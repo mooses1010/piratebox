@@ -106,7 +106,7 @@ GROUPS = [
     Group("system-config", "reference", "system configuration as it was",
           ["etc/hostapd/*.conf", "etc/dnsmasq.conf", "etc/dhcpcd.conf", "etc/nftables.conf", "etc/nginx/**", "etc/php/*/fpm/**",
            "etc/chrony/**", "etc/NetworkManager/conf.d/**", "etc/systemd/system/**", "etc/udev/rules.d/**",
-           "etc/tmpfiles.d/**", "etc/piratebox/lcd.conf", "etc/piratebox/touch.conf", "etc/modules-load.d/**", "etc/sudoers.d/**", "etc/openwebrx/**", "etc/hostname", "etc/hosts",
+           "etc/tmpfiles.d/**", "etc/piratebox/lcd.conf", "etc/piratebox/shutdown.conf", "etc/piratebox/touch.conf", "etc/modules-load.d/**", "etc/sudoers.d/**", "etc/openwebrx/**", "etc/hostname", "etc/hosts",
            "etc/fstab", "etc/adjtime", "etc/default/hostapd", "var/spool/cron/crontabs/**", "boot/firmware/config.txt", "boot/firmware/cmdline.txt",
            WEB + "includes/VERSION"], []),
 ]

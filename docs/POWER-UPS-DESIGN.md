@@ -380,9 +380,8 @@ operating mode.
   only when the voltage agrees. (4) the MCU write does **not** apply:
   it is about hardware cutoff, not about a clean Linux halt.
 - **Hardware output cutoff + automatic restart when power returns -
-  NOT implemented, separate later phase.** Needs (4) - an operator
-  decision on the vendor demo's undocumented `0x55 -> 0x2D reg 0x01`
-  write - and its own validation. Until then, after a battery shutdown
+  NOT possible in software with this HAT** (§17, corrected 2026-12-20).
+  After a battery shutdown
   the HAT keeps powering the halted Pi until the protection IC trips or
   the HAT is switched off, and the Pi does **not** restart by itself
   when external power returns (switch the HAT off and on).
@@ -429,7 +428,8 @@ limits. Not implemented until a probe is really there.
 | Cell temperature | **Not available** from the HAT | needs a DS18B20 placed on the cells, §8 |
 | Charger status / faults | **Not available** | ETA6953 is on the MCU's private bus |
 | MCU registers (0x2D) | **Not used** | undocumented for the D beyond the one vendor-demo write |
-| Controlled cutoff / auto power-on | **Probably** via MCU (vendor demo) - **unverified, unused** | §8 item 4 |
+| Controlled cutoff | **Not available** | no connection in the circuit diagram, §17 |
+| Auto power-on when the charger returns | One-shot through the MCU (manual) - **unused**: it pulls I2C1's clock wire low | §17 |
 
 ## 10. Bring-up status and physical checks needed
 
@@ -863,8 +863,7 @@ of its decision path on a genuinely discharging pack.
   after the endurance run (§12).
 - Supervised partial discharge to replace the generic voltage curve
   with one measured on these cells under this load.
-- Hardware output cutoff / automatic restart after a battery shutdown
-  (§8 second bullet) - needs the MCU decision.
+- A real power-off after a shutdown: needs a small circuit, `docs/SAFE-SHUTDOWN.md` section 9.
 - Refine the §13 threshold from the endurance run's measured
   voltage-vs-time curve.
 - Cell-temperature probe + charging-temperature advisory (§8).
@@ -1473,56 +1472,18 @@ meaningful SD wear. Today's discharge baseline is kept in
 `docs/data/battery-discharge-2026-12-05.csv` independent of the 7-day
 raw-history retention.
 
-## 17. Hardware output cutoff and automatic restart - plan (nothing written to the MCU)
+## 17. Hardware output cutoff and automatic restart - not possible with this HAT (corrected 2026-12-20)
 
-Goal: low battery -> event recorded (§16) -> clean Linux halt (§13) ->
-HAT output off after the halt -> no further drain -> automatic boot when
-real external power returns -> no boot/shutdown loops.
+An earlier version of this section assumed that writing `0x55` to register 0x01 of the
+controller (0x2D) cuts the output. **It does not.** The maker's manual describes it as: 30
+seconds later watch the charging port, and if there is power pull GPIO3 low to start the
+Pi. By the circuit diagram the controller has no connection to the converter's enable pin
+(tied to its own supply), to the switch or to the charger (R13/R14 not fitted). The plan
+that stood here (a hook writing 0x55, and its validation) is withdrawn; nothing of it was
+ever built. Only the HAT (E) has a documented cut-off.
 
-**What the hardware is documented to do (D):** Waveshare's UPS HAT (D)
-wiki and Spotpear's guide for the same board describe
-`i2cset -y 1 0x2d 0x01 0x55` as enabling "boot when power is applied",
-with the warning that the Pi must be turned off immediately afterwards;
-the vendor demo writes it right before `poweroff`. Read together: the MCU
-cuts the output after a delay and restores it when the charger is
-connected. The (E) board's register documentation instead puts
-auto-start in a separate register (0x40 bit 0) and treats 0x55 as a
-one-shot cut after ~30 s - the boards differ and the D has no published
-register map. **Unknowns:** the cut delay on the D; whether the MCU
-restores output if the charger is *already* connected when 0x55 is
-written; whether it re-cuts if the pack is still low after restart;
-whether any other register is involved.
-
-**Implementation design (not built):**
-1. A `/usr/lib/systemd/system-shutdown/piratebox-ups-cutoff` hook (runs
-   after filesystems are remounted read-only - the safest moment) writes
-   0x55 only if a root-only marker `/run/piratebox/ups-cutoff-armed` exists.
-2. The marker is created by `request_poweroff()` only for a real
-   autoshutdown trigger (never for manual shutdowns or reboots), and only
-   when a config switch `hardware_cutoff=enabled` is set.
-3. Loop protection: at boot, `piratebox_power_journal.py` counts
-   `autoshutdown_triggered` in the last 6 h; at >= 2 it refuses to arm the
-   cutoff (the box then stays up on the charger instead of cycling), and
-   the existing 300 s boot grace plus "charging stands protection down"
-   already prevent an immediate re-trigger while the charger is present.
-4. Every write logged as a power event before it is issued.
-
-**Supervised validation plan (operator present, charger available,
-battery >= 3.9 V, Ethernet + console reachable, never on a low pack):**
-1. Read-only: dump 0x2D registers 0x00-0x10 (reads only) to see whether
-   anything looks like status - decide whether reads are safe at all.
-2. On battery (charger unplugged), with the hook armed manually:
-   `sudo systemctl poweroff`; time from halt to output off (OLED/ESP32
-   LEDs go dark; ESP32 sees USB power drop).
-3. Plug the charger in: does the Pi boot by itself? How long?
-4. Repeat with the charger connected *before* shutdown (does it cut and
-   restore, or never cut?).
-5. Repeat 2-3 once more to check consistency; check the journal shows
-   `previous_boot_orderly` each time.
-6. Only then: enable `hardware_cutoff` for real low-battery events.
-Abort: the HAT's own power switch restores normal behaviour; the hook is
-inert without its marker.
-
+Findings, what stays powered, how to measure it, and the design for a real power-off:
+`docs/SAFE-SHUTDOWN.md` sections 5 to 9.
 
 ## 18. Blinking charge LED and supervised charger replug (2026-12-05 evening, read-only)
 

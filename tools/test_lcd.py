@@ -734,7 +734,7 @@ class Service(unittest.TestCase):
         self.put(enabled=True)
         self.spin(d, 10)
         self.assertTrue(self.sim.backlight)
-        d.close(farewell=True)
+        d.close()
         self.assertEqual(self.sim.text(), [" " * 20] * 4)
         self.assertFalse(self.sim.backlight)
 

@@ -25,7 +25,6 @@ import random
 import re
 import secrets
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -39,6 +38,7 @@ import piratebox_lcd_power as power  # noqa: E402
 import piratebox_lcd_scenes as scenes  # noqa: E402
 import piratebox_lcd_shows as shows  # noqa: E402
 import piratebox_lcd_ui as lcd_ui  # noqa: E402
+import piratebox_shutdown  # noqa: E402
 import piratebox_touch as touch  # noqa: E402
 from piratebox_lcd_panel import (COLS, ROWS, SYMBOLS, Screen, SimPanel, centre, lines, open_bus, pinmap, rom)  # noqa: E402
 from piratebox_quips import Quips  # noqa: E402
@@ -290,6 +290,8 @@ class Director:
         if not ui.opts["enabled"]:
             return
         b, began = event.get("tap"), pages.get(event, "t0", kind=float)
+        if ui.stay_up(now):
+            return
         ui.use(event.get("keys", 5))
         if not isinstance(b, int) or isinstance(b, bool) or not 1 <= b <= ui.pad or began is None or not -0.5 <= now - began <= 5:
             ui.lock.refused(now)
@@ -497,7 +499,8 @@ class Director:
             self.warning = None
         if ui is not None and (ui.showing(now) or now < self.warn_until):
             # Buttons never keep a warning off the screen: it comes at once, and again every half minute.
-            if self.warning and now >= self.warn_again:
+            # Only the repetition of a warning already seen waits for the few seconds of the countdown to the shutdown.
+            if self.warning and now >= self.warn_again and not (ui.leaving and self.warning_since < now):
                 ui.interrupted()
                 self.warn_until, self.warn_again = now + WARN_S, now + WARN_EVERY_S
             if self.warning and now < self.warn_until:
@@ -736,6 +739,10 @@ class Pretend(lcd_ui.Actions):
         self.d["trip_ack"] = {"id": rid, "ok": ok, "text": "Trip ended and saved." if ok else "No trip is in progress."}
         return rid
 
+    def good_night(self):
+        self.log.append("would shut PirateBox down - this preview cannot")
+        return True
+
     def silly_on(self):
         return self.is_silly
 
@@ -896,12 +903,8 @@ def write_state(state, path=None):
 
 
 def going_down():
-    """Is the whole system shutting down, not just this service?"""
-    try:
-        r = subprocess.run(["systemctl", "is-system-running"], capture_output=True, text=True, timeout=1)
-        return r.stdout.strip() == "stopping"
-    except (OSError, subprocess.SubprocessError):
-        return False
+    """"poweroff", "reboot" ... if the whole system is going down, not just this service."""
+    return piratebox_shutdown.target()
 
 
 class PanelActions(lcd_ui.Actions):
@@ -925,6 +928,10 @@ class PanelActions(lcd_ui.Actions):
         except OSError:
             return None
         return rid
+
+    def good_night(self):
+        """Only the wish, for the button daemon: this service could not switch anything off."""
+        return piratebox_shutdown.ask() is not None
 
     def silly_on(self):
         return pages._text(SILLY).strip().lower() == "on"
@@ -1124,14 +1131,28 @@ class Daemon:
                      "supply": guard.state(now),
                      "bytes_sent": self.screen.bytes_sent if self.screen else 0}, self.state_path)
 
-    def close(self, farewell=False):
+    def close(self, down=None):
+        """`down`: what the whole system is doing (docs/SAFE-SHUTDOWN.md). A panel
+        keeps its last text as long as it has power, so after a switch-off it says
+        what is left to do. It never says "done": the files are still open here.
+        Only the last stage can tell, which also puts the light out."""
         try:
             if self.screen is not None and self.screen.ready:
-                if farewell and self.d is not None and self.screen.light and self.settings["personality"]:
-                    for frame, seconds in scenes.farewell(self.d):
-                        self.screen.show(frame)
-                        self.sleep(seconds)
-                self.screen.stop()
+                if down in ("poweroff", "halt"):
+                    low = piratebox_shutdown.battery_low(self.d and self.d["status"])
+                    lit = self.screen.light and not low and piratebox_shutdown.unhurried() and os.path.exists(piratebox_shutdown.HOOK)
+                    self.screen.show(scenes.switch_off(low, lit))
+                    if lit and self.leave_lit():
+                        self.screen.ready = False
+                    else:
+                        self.screen.backlight(False)
+                        self.screen.ready = False
+                else:
+                    if down == "reboot" and self.d is not None and self.screen.light and self.settings["personality"]:
+                        for frame, seconds in scenes.restarting(self.d):
+                            self.screen.show(frame)
+                            self.sleep(seconds)
+                    self.screen.stop()
         except OSError:
             pass
         if self.port is not None:
@@ -1140,6 +1161,14 @@ class Daemon:
             except (OSError, AttributeError):
                 pass
         self.port = self.screen = None
+
+    def leave_lit(self):
+        """Without this note nobody would put the light out: then it goes out now."""
+        try:
+            touch.write_json(piratebox_shutdown.LIT, {"boot": piratebox_shutdown.boot(), "at": time.time()})
+            return True
+        except OSError:
+            return False
 
     def run(self):
         while not self.stop.is_set():
@@ -1153,7 +1182,7 @@ class Daemon:
                 self.wait(delay)
             else:
                 self.taps = self.inbox.take(delay)
-        self.close(farewell=going_down())
+        self.close(going_down())
 
 
 # --- Operator's commands ----------------------------------------------------------

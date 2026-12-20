@@ -423,6 +423,10 @@ try:
 except Exception:  # noqa: BLE001 - optional, like the panel itself
     piratebox_oled_panel = None
 try:
+    import piratebox_shutdown         # was it a person who asked for the shutdown? docs/SAFE-SHUTDOWN.md
+except Exception:  # noqa: BLE001 - then there is no goodbye picture
+    piratebox_shutdown = None
+try:
     import piratebox_oled_flair       # animated presentation, off by default; docs/OLED-FLAIR.md
 except Exception:  # noqa: BLE001 - optional: without it the display is Normal
     piratebox_oled_flair = None
@@ -2482,7 +2486,13 @@ def main() -> int:
     next_oled_attempt = 0.0
     last_tick_mono = time.monotonic()
 
+    kept = None            # None: not yet saved on stop; then whether it was
+
     def finish():
+        nonlocal kept
+        if kept is not None:
+            return
+        kept = False
         silly_preference.observe()
         if progression is not None and not progression_lost:
             last_status, _ = read_status_json()
@@ -2490,6 +2500,7 @@ def main() -> int:
             progression.rpg.mark_stop(progression_state, (ups.get("autoshutdown") or {}).get("state")
                                       in ("pending", "triggered"))
             saved = progression.save_state(progression_state, log=log)
+            kept = bool(saved)
             log.info("Progression %s on stop: %s XP.", "saved" if saved else "NOT SAVED",
                      progression_state["xp"]["total"])
 
@@ -3278,6 +3289,18 @@ def main() -> int:
             page_index = (page_index + 1) % len(fs_rotation)
             seconds_on_current_page = 0.0
 
+    # Saved first, whatever comes after. A goodbye only if a person asked for
+    # the shutdown: the low-battery one is never made to wait for a picture.
+    finish()
+    if stage is not None:
+        stage.keep(True)
+    try:
+        if device is not None and mode != "emergency" and piratebox_shutdown is not None and piratebox_shutdown.unhurried():
+            for image, seconds in piratebox_oled_panel.good_night(kept, stage_on):
+                device.display(image)
+                time.sleep(seconds)
+    except Exception as exc:  # noqa: BLE001 - cosmetic, and everything is saved
+        log.info("No goodbye on the OLED (%s).", exc)
     return 0
 
 

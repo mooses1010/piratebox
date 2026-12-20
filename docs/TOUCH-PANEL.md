@@ -97,9 +97,12 @@ history are refused by the supervisor if they come from the panel. Voyages go on
 themselves, whatever is done here. Units, and whether speed and trips may be shown,
 follow the existing settings.
 
-**Not on the panel, on purpose:** shutdown, restart, Emergency Mode, network, power
-protection, deleting anything. The interface has no way to do any of them; they stay
-where they are (SSH, `set_piratebox_mode.sh`).
+**Safe shutdown** (Power, "Shut down safely"): two questions, the second answered with two
+different keys, then five seconds in which any touch stops it. `docs/SAFE-SHUTDOWN.md`.
+
+**Not on the panel, on purpose:** restart, Emergency Mode, network, power protection,
+deleting anything. The interface has no way to do any of them; they stay where they are
+(SSH, `set_piratebox_mode.sh`).
 
 ### Why a touch cannot do the wrong thing
 
@@ -341,30 +344,17 @@ display code. It changes nothing: its actions are other objects than the real on
 |---|---|
 | one press: status on the OLED | DISPLAY, "Status on the OLED" |
 | two presses: Silly Mode | TALK, "Silly Mode" |
-| held for 4 s: shutdown | **not on the panel.** `ssh`, then `sudo systemctl poweroff` |
+| held for 4 s: shutdown | MENU, Power, "Shut down safely" |
 
-**Think about the last row first.** After this step there is no way to switch PirateBox
-off properly at the box itself; that needs a phone or computer with SSH. The automatic
-shutdown at low battery is separate and unchanged. If that is a concern, keep the button:
-it and the panel do not disturb each other.
+**The button's service stays installed** (changed 2026-12-20): it also carries out the panel's
+"Shut down safely". Without its wires it does no harm. And think about keeping the button:
+it works when the LCD is dark or the panel is locked or broken, and the two do not disturb
+each other.
 
-Once section 4 is complete:
-
-```
-sudo bash tools/install_touch.sh retire-button --panel-accepted
-```
-
-It refuses unless the panel is running. It removes the service, its program and the
-permission of the `piratebox-gpio` account to power off, and keeps copies in
-`/var/lib/piratebox-touch/old-button`. Then, with the power off, remove the two wires
-(pins 22 and 9).
-
-To be changed in the project afterwards, not before: `buttons = no` in
-`recovery/install.conf.example`; the rows of GPIO22, 23, 24, 25 and 27 in
-`docs/HARDWARE-INTEGRATION-DESIGN.md` section 2 and `data/gpio-wiring.json` (and its test);
-`shutdown_button` in `includes/capability_state.php`, which always says "available"; the
-button rows in `docs/CAPABILITY-REGISTRY.md` and `CLAUDE.md` section 2. The program, its
-tests and `setup_piratebox_button.sh` can stay in the project as a way back.
+If you still want to take it out, once section 4 is complete: shut down, UPS switch OFF, and
+remove its two wires (pins 22 and 9). `sudo bash tools/install_touch.sh retire-button` says the
+same and changes nothing. Then correct the row of GPIO25 in `docs/HARDWARE-INTEGRATION-DESIGN.md`
+section 2 and in `data/gpio-wiring.json`.
 
 The Emergency toggle's pin (GPIO17) is not touched by any of this.
 
@@ -420,7 +410,7 @@ readings nor baselines, which calibration and diagnostics live from.
 - **The input service may do next to nothing.** An account that exists only while it runs, no
   capabilities, no network, two device files. Deliberately *not* `piratebox-gpio`: that account may
   switch the box off for the old button. It sends key numbers; it knows no commands.
-- **The LCD program knows five actions**: the four trip commands and Silly Mode.
+- **What the LCD program can change**: the four trip commands, Silly Mode, how things look, and a *request* for the safe shutdown. It has no permission to carry that out; the old button's service does.
 - **The menus are pure logic**, so the service, the preview and the tests run the same code. They learn
   from each tap whether it came from twelve keys or five.
 - If the LCD cannot be used, ◀ ▲ and ▶ ▼ turn the OLED's pages, MENU goes to the first, BACK lets them

@@ -63,8 +63,18 @@ def hello(d):
     return _card([f"♥ {name} ♥" if len(name) <= 16 else name, "", part_of_day(d["local"].tm_hour) + ",", "Captain."], 4.0) + heartbeat(2)
 
 
-def farewell(d):
-    return _card([ship(d), "", "Fair winds, Captain.", "Shutting down"], 1.5)
+def switch_off(low=False, waits=False):
+    """The last text of the LCD program. Files are still open: no word of "safe"
+    or "done". `waits`: the last stage will tell when (piratebox_shutdown.py)."""
+    if low:
+        return lines("BATTERY EMPTY", "Wait 2 minutes. Then", "set UPS switch OFF", "and plug in charger.")
+    if waits:
+        return lines("SHUTTING DOWN", "Saving everything.", "Keep the power on", "until I go dark.")
+    return lines("SHUTTING DOWN", "Wait 2 minutes. Then", "set the UPS switch", "to OFF.")
+
+
+def restarting(d):
+    return _card([ship(d), "", "Restarting.", "Back in a minute."], 1.5)
 
 
 def voyage_begins(d, n=None):
@@ -109,7 +119,7 @@ def quip(d, chooser):
 GREETINGS = {                 # for the preview: id -> (title, steps from data)
     "heart": ("The heart", lambda d, q: heartbeat()),
     "hello": ("Startup greeting", lambda d, q: hello(d)),
-    "farewell": ("Farewell", lambda d, q: farewell(d)),
+    "farewell": ("Shutting down", lambda d, q: [(switch_off(False, True), 4.0)]),
     "voyage-begins": ("Voyage begins", lambda d, q: voyage_begins(d, 13)),
     "voyage-ends": ("Voyage ends", lambda d, q: voyage_ends(d, 13)),
     "level-up": ("Level up", lambda d, q: level_up(d)),

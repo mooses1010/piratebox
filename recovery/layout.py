@@ -66,6 +66,7 @@ ELSEWHERE = {
     "etc/nginx/snippets/piratebox-admin-http-open.conf": "installed as snippets/piratebox-admin-http.conf",
     "etc/nginx/snippets/piratebox-admin-http-redirect.conf": "setup_piratebox_admin_tls.sh enforce",
     "etc/piratebox/": "installed only if absent",
+    "etc/systemd/system-shutdown/piratebox": "installed as /usr/lib/systemd/system-shutdown/piratebox with the LCD",
     "etc/nftables-fieldsync.conf": "tools/fieldsync_firewall_apply.sh (optional, not in use)",
     UNIT + "piratebox-fieldsync-firewall.": "tools/fieldsync_firewall_apply.sh (optional, not in use)",
     UNIT + "piratebox-uplink.": "setup_piratebox_wifi_uplink.sh (optional, not in use)",
@@ -177,6 +178,8 @@ def expected(c, project=REPO):
     for rel, part in CONFIG:
         if c.has(part):
             out[rel] = (render(rel, source(rel), c, project).encode(), 0o440 if "sudoers.d" in rel else 0o644, "root", "root")
+    if c.has("lcd"):                        # the last word of a shutdown, docs/SAFE-SHUTDOWN.md
+        out["usr/lib/systemd/system-shutdown/piratebox"] = (source("etc/systemd/system-shutdown/piratebox").encode(), 0o755, "root", "root")
     out["etc/default/hostapd"] = (b'DAEMON_CONF="/etc/hostapd/hostapd.conf"\n\nDAEMON_OPTS=""\n', 0o644, "root", "root")
     out["etc/modules-load.d/i2c.conf"] = (b"i2c-dev\n", 0o644, "root", "root")
     return out
@@ -202,6 +205,7 @@ def if_absent(c):
         if not re.search(r"(?m)^approved=no$", conf):
             raise Stop("etc/piratebox/lcd.conf in the project must start with approved=no")
         out["etc/piratebox/lcd.conf"] = (conf, 0o644, "root", "root")
+        out["etc/piratebox/shutdown.conf"] = (source("etc/piratebox/shutdown.conf"), 0o644, "root", "root")
     if c.has("touch"):
         conf = source("etc/piratebox/touch.conf")
         if not re.search(r"(?m)^approved=no$", conf):

@@ -24,7 +24,7 @@ SAVE=$KEPT/progression.json
 REPORT=/run/piratebox-sensors/oled-flair.json
 OLED=(piratebox_oled_daemon.py piratebox_oled_panel.py)
 LCD=(piratebox_lcd.py piratebox_lcd_ui.py)
-NEW=(piratebox_oled_screen.py piratebox_oled_art.py piratebox_oled_acts.py piratebox_oled_pages.py piratebox_oled_flair.py)
+NEW=(piratebox_shutdown.py piratebox_oled_screen.py piratebox_oled_art.py piratebox_oled_acts.py piratebox_oled_pages.py piratebox_oled_flair.py)
 PREVIEW=(piratebox-oled-preview.socket piratebox-oled-preview@.service)
 # Used as they are installed, so they must be the versions this was tested with.
 SAME=(piratebox_progression.py piratebox_rpg.py piratebox_quips.py piratebox_expressions.py piratebox_glance.py piratebox_touch.py piratebox_trip.py

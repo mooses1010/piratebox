@@ -42,6 +42,11 @@ PrivateTmp=yes
 # backed /tmp (PrivateTmp=yes above) - writable, and RAM-only, so this
 # still produces zero SD card writes.
 WorkingDirectory=/tmp
+# Who asked for a shutdown (docs/SAFE-SHUTDOWN.md). Kept when this service
+# stops, because the displays and the power journal read it while it does.
+RuntimeDirectory=piratebox-button
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
 # This daemon touches no other PirateBox data (see the script's own
 # header) beyond the one exception directly below.
 #

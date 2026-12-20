@@ -21,7 +21,7 @@ UNITS=/etc/systemd/system
 CONF=/etc/piratebox/touch.conf
 KEPT=/var/lib/piratebox-touch
 OLD=(piratebox_touch.py piratebox_lcd.py piratebox_lcd_flair.py piratebox_lcd_panel.py piratebox_lcd_ui.py)
-NEW=(piratebox_mpr121.py piratebox_lcd_power.py)
+NEW=(piratebox_shutdown.py piratebox_mpr121.py piratebox_lcd_power.py)
 # Used as they are installed, so they must be the versions this was tested with.
 SAME=(piratebox_lcd_gauges.py piratebox_lcd_shows.py piratebox_lcd_pages.py piratebox_lcd_scenes.py piratebox_oled_panel.py piratebox_expressions.py
       piratebox_esp32_client.py piratebox_hardware_health.py piratebox_temp_unit.py piratebox_trip.py piratebox_quips.py)

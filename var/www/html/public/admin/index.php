@@ -12,6 +12,7 @@ require_once __DIR__ . '/../../includes/device_memory.php';
 require_once __DIR__ . '/../../includes/hardware_wiring.php';
 require_once __DIR__ . '/../../includes/temp_unit.php';
 require_once __DIR__ . '/../../includes/ups.php';
+require_once __DIR__ . '/../../includes/power_off.php';
 
 // PirateBox admin/status page - Phase 4.
 //
@@ -524,6 +525,31 @@ $connStats = piratebox_get_connection_stats();
         </div>
     <?php endif; ?>
 
+    <h2 id="switching-off">Switching off <span class="section-tag">read-only</span></h2>
+    <p style="text-align:center;"><strong>A shutdown protects your data. It does not stop the battery from draining.</strong><br>After every shutdown, also set the switch on the UPS to OFF.</p>
+    <div class="table-wrapper">
+        <table>
+            <thead><tr><th></th><th>Safe shutdown</th><th>Complete power-off</th></tr></thead>
+            <tbody>
+                <tr><td>What it does</td><td>Saves everything, stops Linux, closes the memory card.</td><td>Takes the 5 V supply away from the Pi, fans and everything on USB.</td></tr>
+                <tr><td>How</td><td>Hold the button on the box for 4 seconds, or use Power &rarr; Shut down safely on the touch panel. On a low battery it happens by itself.</td><td>By hand only: the switch on the UPS. The maker's circuit diagram shows no way for software to do it.</td></tr>
+                <tr><td>When</td><td>Always first.</td><td>When the LCD has gone dark, 10 seconds later. Without an LCD: 2 minutes after the shutdown began.</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <p style="text-align:center;"><?= htmlspecialchars(piratebox_power_ends_text(piratebox_power_ends($deviceMemory['power_events_recent'] ?? null))) ?> <span class="section-tag">recorded</span></p>
+    <details>
+        <summary>What keeps drawing power after a shutdown</summary>
+        <ul>
+            <li><span class="section-tag">observed</span> The fans keep turning. The ESP32 kept running too, when it was last looked at (3 December, perhaps from another supply).</li>
+            <li><span class="section-tag">circuit diagram</span> The 5 V supply for the Pi, the fans and the UPS's USB socket stays on until the UPS switch is OFF or the cells' protection cuts off.</li>
+            <li><span class="section-tag">estimate</span> Together perhaps 1 to 2.5 W: a full battery would be empty in about 15 to 40 hours; what is left after a low-battery shutdown in anything from half an hour to a few hours.</li>
+            <li><span class="section-tag">not verified</span> The real current after a shutdown, whether the USB sockets stay on, and at which voltage the cells' protection cuts off. How to measure it: docs/SAFE-SHUTDOWN.md, section 7.</li>
+            <li><span class="section-tag">maker's manual</span> When the charger comes back, PirateBox does not start by itself while the UPS switch stayed ON: set it to OFF and back to ON.</li>
+            <li><span class="section-tag">circuit diagram, not tried</span> Only if the battery became so empty that its protection cut off should it start as soon as the charger is plugged in.</li>
+        </ul>
+    </details>
+
     <p style="text-align:center;" class="muted">
         <?= $versionLine !== null ? 'Version: ' . htmlspecialchars($versionLine) : 'Version: unknown (no includes/VERSION file - see README)' ?>
     </p>
@@ -634,6 +660,10 @@ $connStats = piratebox_get_connection_stats();
             'autoshutdown_poweroff_failed' => 'Automatic shutdown request FAILED',
             'autoshutdown_dry_run' => 'Dry run: would have shut down now',
             'autoshutdown_test' => 'Operator test shutdown',
+            'shutdown_by_button' => 'That shutdown was asked for with the button',
+            'shutdown_by_panel' => 'That shutdown was asked for on the touch panel',
+            'shutdown_by_command' => 'That shutdown was a command',
+            'restart_by_command' => 'That was a restart',
         ];
         $recentPowerEvents = array_slice(array_reverse($deviceMemory['power_events_recent'] ?? []), 0, 10);
         ?>
