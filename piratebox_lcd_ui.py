@@ -43,6 +43,9 @@ LOCK_TRIES = (6, 120.0, 60.0)   # this many failed starts in so many seconds: de
 LOCK_DEAF_MAX_S = 600.0         # twice as long each time, at most this,
 LOCK_CALM_S = 1800.0            # until nothing was touched for so long
 PAGE_SECONDS = (5, 8, 15, 30)
+FLAIR = ("flair", "fl_often", "fl_still")       # what the onboard menu may choose (docs/LCD-FLAIR.md)
+LEVELS = {"normal": "Normal", "flair": "Flair", "max": "Maximum Flair"}
+OFTEN = ("rare", "sometimes", "often")
 
 
 # --- The lock ------------------------------------------------------------------------
@@ -173,6 +176,12 @@ class Actions:
 
     def react(self, face, text="", seconds=3.0, asked=False):
         """A face on the OLED. `asked`: wanted, so also with Silly Mode off."""
+
+    def face(self, face, text="", seconds=3.0):
+        """The OLED plays along with a Flair show."""
+
+    def flair(self, choice):
+        """Keep the onboard choice of presentation."""
 
     def elsewhere(self, message):
         """For the OLED while the LCD cannot be used: {"nav": b} or {"locked": ...}."""
@@ -408,10 +417,37 @@ def menu_talk(d, ui):
             ("how", "How are you?", "", ("do", "how")), ("quip", "Tell me something", "", ("do", "quip")),
             ("who", "Who are you?", "", ("do", "who")), ("coin", "Toss a doubloon", "", ("do", "coin")),
             ("parrot", "Pet the parrot", "", ("do", "parrot")),
+            ("shows", "Animations", "", ("menu", "shows")),
             ("silly", "Silly Mode", "on" if ui.actions.silly_on() else "off", ("do", "silly"))]
 
 
+def menu_flair(d, ui):
+    f = ui.flair | ui.choice
+    return [("level-" + k, LEVELS[k], "*" if f["flair"] == k else "", ("do", "flair", "flair", k)) for k in LEVELS] + [
+        ("often", "Shows", f["fl_often"], ("do", "flair", "fl_often", OFTEN[(OFTEN.index(f["fl_often"]) + 1) % len(OFTEN)])),
+        ("still", "Calm pictures", "on" if f["fl_still"] else "off", ("do", "flair", "fl_still", not f["fl_still"])),
+        ("try", "Try an animation", "", ("menu", "shows"))]
+
+
+GROUPS = {"sea": "At sea", "sky": "Sky", "games": "Machines and games", "heart": "Heart", "words": "Big words", "events": "Events", "season": "In season"}
+GROUP_NAMES = {"games": "Machines & games"}
+
+
+def menu_shows(d, ui):
+    return [("any", "Surprise me", "", ("do", "show"))] + [(k, GROUP_NAMES.get(k, g), "", ("menu", "shows-" + k)) for k, g in GROUPS.items()]
+
+
+def menu_group(group):
+    def items(d, ui):
+        from piratebox_lcd_shows import SHOWS
+        return [(k, shorter(t, COLS - 2), "", ("do", "show", k)) for k, (t, g, _) in SHOWS.items() if g == group]
+    return items
+
+
 MENUS = {
+    "flair": ("PRESENTATION", menu_flair),
+    "shows": ("ANIMATIONS", menu_shows),
+    **{"shows-" + k: (shorter(g.upper(), 16), menu_group(g)) for k, g in GROUPS.items()},
     "main": ("MENU", menu_main),
     "trips": ("TRIPS", menu_trips),
     "past-trips": ("PAST TRIPS", menu_past("trip")),
@@ -430,6 +466,7 @@ MENUS = {
     "medals": ("ACHIEVEMENTS", menu_medals),
     "talk": ("TALK TO ME", menu_talk),
     "display": ("DISPLAY", lambda d, ui: [("hold", "Turn pages again", "", ("do", "release")) if ui.held else ("hold", "Keep one page", "", ("menu", "hold")),
+                                         ("flair", "Flair", LEVELS[(ui.flair | ui.choice)["flair"]].split()[0], ("menu", "flair")),
                                          ("pace", "Page time", f"{ui.seconds}s" if ui.seconds else "normal", ("do", "pace")),
                                          ("dark", "Light off", "", ("do", "dark")), ("oled", "Status on the OLED", "", ("do", "oled"))]),
     "hold": ("KEEP ON SCREEN", lambda d, ui: [(k, SHORT[k], "", ("hold", k)) for k in ui.able(d)]),
@@ -470,6 +507,8 @@ class Interface:
         self.held = None                # a page that stays
         self.seconds = None             # page time chosen here, until the next restart
         self.dark = False               # light off, chosen here
+        self.flair = {"flair": "normal", "fl_often": "sometimes", "fl_still": False}   # as set on the admin page
+        self.choice = {}                # chosen here instead
         self.play = None                # (name, steps) for the Director
         self.touched = -1e9
         self.woken = -1e9               # a touch that only switched the light on
@@ -665,7 +704,7 @@ class Interface:
             self.held = arg[0]
             self.say(now, "This page stays:", SHORT[arg[0]], "", "4 lets pages turn")
         elif kind == "do":
-            getattr(self, "do_" + arg[0])(now, d)
+            getattr(self, "do_" + arg[0])(now, d, *arg[1:])
 
     def say(self, now, *rows, seconds=NOTE_S):
         self.note = ([centre(r) for r in rows] + [""] * 4)[:4], now + seconds
@@ -723,6 +762,19 @@ class Interface:
 
     def do_parrot(self, now, d):
         self.perform("parrot", scenes._card(["", *wrap(self.rng.choice(PARROT))], 3.5), "excited", "Squawk!")
+
+    def do_show(self, now, d, name=None):
+        if name is None:
+            from piratebox_lcd_shows import FOR_ALL
+            name = self.rng.choice(FOR_ALL)
+        self.play = (name, None)                          # the Director makes it, and sends the OLED its part
+
+    def do_flair(self, now, d, key="flair", value="normal"):
+        self.choice = self.choice | {key: value}
+        self.actions.flair(self.choice)
+        if key == "flair":
+            self.say(now, LEVELS[value], "", *{"normal": ("Calm and clear.",), "flair": ("Pages come alive.",), "max": ("Hold on to your hat!",)}[value])
+            self.actions.face({"normal": "content", "flair": "happy", "max": "excited"}[value], LEVELS[value])
 
     def do_silly(self, now, d):
         on = self.actions.silly()

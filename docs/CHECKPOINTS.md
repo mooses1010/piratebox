@@ -2426,3 +2426,9 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 ## 2026-12-19 - Mesh message times say their day
 - **Changed:** overview messages read "Today / Yesterday / Dec 17", newest first; follow-up messages show their time; "since" times say their day; pages without JavaScript and `/admin/mesh.php` use PirateBox's zone instead of UTC. `docs/MESH-DESIGN.md` §25.
 - **Web files only**, no service restarted. **Roll back to:** `af7cfb5`.
+
+## 2026-12-19 - Flair for the 20x4 LCD: ready, NOT installed
+- **New:** levels Normal, Flair, Maximum Flair; pictures for all 13 pages, 56 animations, 22 page turns, events, gallery on `/admin/lcd.php` and in `docs/lcd-preview.html`, menus on the box, `tools/install_flair.sh` with undo. `docs/LCD-FLAIR.md`.
+- **Nothing is live yet.** To install: `sudo bash tools/install_flair.sh install` (restarts only `piratebox-lcd`; stays Normal).
+- **Verified in simulation:** Normal gives the same 36,400 pictures as `7813d3c` in four example situations; every animation fits the eight characters; load in section 7 of the guide. **Not seen on the real glass yet.**
+- **Roll back to:** `7813d3c`.

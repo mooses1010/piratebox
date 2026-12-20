@@ -27,12 +27,23 @@ const PIRATEBOX_LCD_CHOICES = [
     'heart' => ['rare' => 'Rarely: every 3 to 6 hours', 'sometimes' => 'Sometimes: every 45 to 100 minutes', 'often' => 'Often: every 15 to 30 minutes', 'off' => 'Only at milestones'],
     'backlight' => ['auto' => 'On, except in night hours', 'on' => 'On, also at night', 'off' => 'Always off'],
     'motion' => ['show' => 'Show, as on the OLED', 'visitors' => 'Only what website visitors may see (GNSS page)', 'hide' => 'Hide'],
+    'flair' => ['normal' => 'Normal: calm text pages', 'flair' => 'Flair: big figures, moving instruments', 'max' => 'Maximum Flair: everything, often'],
+    'fl_often' => ['rare' => 'Rarely', 'sometimes' => 'Sometimes', 'often' => 'Often'],
+    'fl_speed' => ['slow' => 'Slow', 'normal' => 'Normal', 'fast' => 'Fast'],
 ];
-const PIRATEBOX_LCD_SWITCHES = ['enabled', 'personality', 'saver', 'saver_5v', 'stealth', 'night'];
+// docs/LCD-FLAIR.md
+const PIRATEBOX_LCD_FLAIR = [
+    'fl_big' => 'Big figures and moving instruments', 'fl_turns' => 'Animated page turns', 'fl_shows' => 'Full-screen animations now and then',
+    'fl_events' => 'Animations for events: charger, satellite fix, trips, achievements, sunrise and others', 'fl_startup' => 'Start-up sequence',
+    'fl_oled' => 'The OLED plays along, also with Silly Mode off', 'fl_still' => 'Calm pictures: big figures without any movement',
+];
+const PIRATEBOX_LCD_SWITCHES = ['enabled', 'personality', 'saver', 'saver_5v', 'stealth', 'night', 'fl_turns', 'fl_big', 'fl_shows', 'fl_events', 'fl_oled', 'fl_startup', 'fl_still'];
 const PIRATEBOX_LCD_HOLD_5V = [10, 1800];
 const PIRATEBOX_LCD_DEFAULTS = [
     'enabled' => false, 'mode' => 'auto', 'page' => 'overview', 'seconds' => 8, 'durations' => [], 'personality' => true, 'heart' => 'sometimes',
     'backlight' => 'auto', 'saver' => true, 'saver_5v' => true, 'hold_5v' => 60, 'stealth' => false, 'night' => false, 'night_from' => '22:00', 'night_to' => '07:00', 'motion' => 'show',
+    'flair' => 'normal', 'fl_turns' => true, 'fl_big' => true, 'fl_shows' => true, 'fl_events' => true, 'fl_oled' => true, 'fl_startup' => true, 'fl_still' => false,
+    'fl_often' => 'sometimes', 'fl_speed' => 'normal', 'flair_at' => '',
 ];
 
 if (!function_exists('piratebox_lcd_settings')) {
@@ -49,6 +60,7 @@ if (!function_exists('piratebox_lcd_settings')) {
         foreach (['night_from', 'night_to'] as $k) {
             if (is_string($raw[$k] ?? null) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $raw[$k])) $s[$k] = $raw[$k];
         }
+        if (is_string($raw['flair_at'] ?? null) && preg_match('/^[0-9a-f]{0,32}$/D', $raw['flair_at'])) $s['flair_at'] = $raw['flair_at'];
         $sec = static fn($v): bool => is_int($v) && $v >= 4 && $v <= 120;
         if ($sec($raw['seconds'] ?? null)) $s['seconds'] = $raw['seconds'];
         $v = $raw['hold_5v'] ?? null;
@@ -73,7 +85,8 @@ if (!function_exists('piratebox_lcd_settings')) {
     {
         $raw = ['durations' => [], 'pages' => []];
         foreach (PIRATEBOX_LCD_SWITCHES as $k) $raw[$k] = isset($post[$k]);
-        foreach (['mode', 'heart', 'backlight', 'motion', 'page', 'night_from', 'night_to'] as $k) $raw[$k] = $post[$k] ?? null;
+        foreach (['mode', 'heart', 'backlight', 'motion', 'page', 'night_from', 'night_to', 'flair', 'fl_often', 'fl_speed'] as $k) $raw[$k] = $post[$k] ?? null;
+        $raw['flair_at'] = bin2hex(random_bytes(8));      // from now on this page counts, not an earlier choice in the onboard menu
         $int = static fn($v): ?int => is_string($v) && preg_match('/^\d{1,4}$/D', $v) ? (int) $v : null;
         $raw['seconds'] = $int($post['seconds'] ?? null);
         $raw['hold_5v'] = $int($post['hold_5v'] ?? null);
@@ -99,6 +112,19 @@ if (!function_exists('piratebox_lcd_settings')) {
     function piratebox_lcd_ask_heart(): bool
     {
         return piratebox_lcd_write(PIRATEBOX_LCD_HEART, ['at' => microtime(true)]);
+    }
+
+    /** One animation, now, on the real LCD. The LCD program knows which names exist. */
+    function piratebox_lcd_ask_show($name): bool
+    {
+        return is_string($name) && preg_match('/^[a-z-]{1,24}$/D', $name) && piratebox_lcd_write(PIRATEBOX_LCD_HEART, ['at' => microtime(true), 'show' => $name]);
+    }
+
+    /** Settings as they really are: a level chosen in the onboard menu since the last save goes first. */
+    function piratebox_lcd_effective(array $s, ?array $run): array
+    {
+        $f = is_array($run['flair'] ?? null) ? $run['flair'] : [];
+        return ($f['onboard'] ?? null) === true ? piratebox_lcd_clean(array_intersect_key($f, ['flair' => 1, 'fl_often' => 1, 'fl_still' => 1]) + $s) : $s;
     }
 
     function piratebox_lcd_write(string $file, array $data): bool

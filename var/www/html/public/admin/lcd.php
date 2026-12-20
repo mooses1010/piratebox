@@ -19,7 +19,7 @@ if (($_GET['fetch'] ?? '') === 'preview') {
     $text = static fn(string $k): string => is_string($_GET[$k] ?? null) ? substr($_GET[$k], 0, 40) : '';
     // Speed and trips follow the GNSS page's rule: not over the open visitor Wi-Fi.
     $q = ['what' => $text('what'), 'data' => $text('data'), 'settings' => ['durations' => (object) $s['durations']] + $s,
-          'motion_allowed' => piratebox_mesh_operator_net_ok(piratebox_mesh_policy())];
+          'motion_allowed' => piratebox_mesh_operator_net_ok(piratebox_mesh_policy()), 'level' => $text('level')];
     session_write_close();
     header('Content-Type: application/json');
     echo piratebox_lcd_ask($q) ?? '{"ok":false,"error":"the preview service is not installed or did not answer"}';
@@ -37,6 +37,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: /admin/lcd.php', true, 303);
         exit;
     }
+    if (isset($_POST['show_now'])) {
+        $_SESSION['lcd_result'] = piratebox_lcd_ask_show($_POST['show_now']) ? [true, 'The animation plays on the LCD now, unless a warning is on it.'] : [false, 'Could not ask for the animation.'];
+        header('Location: /admin/lcd.php', true, 303);
+        exit;
+    }
     $_SESSION['lcd_result'] = piratebox_lcd_save(piratebox_lcd_from_post($_POST)) ? [true, 'Saved.'] : [false, 'Could not be saved - nothing was changed.'];
     header('Location: /admin/lcd.php', true, 303);
     exit;
@@ -44,6 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $state = json_decode(piratebox_lcd_ask(['what' => 'state']) ?? 'null', true);
 $hw = $state['hardware'] ?? null;
 $run = $state['daemon'] ?? null;
+$s = piratebox_lcd_effective($s, $run);
 $h = static fn($v): string => htmlspecialchars((string) $v);
 $tick = static fn(string $k): string => $s[$k] ? ' checked' : '';
 $options = static function (string $name, array $all) use ($s, $h): void {
@@ -103,8 +109,14 @@ $options = static function (string $name, array $all) use ($s, $h): void {
         <?php endif; ?>
 
         <h2>Preview</h2>
-        <p class="muted">Drawn from the same bytes a real LCD would get. No LCD needed.</p>
-        <div id="lcd-preview" data-fetch="/admin/lcd.php?fetch=preview"></div>
+        <p class="muted">Drawn from the same bytes a real LCD would get. No LCD needed. Below it is the gallery: every animation and page turn, one by one.</p>
+        <div id="lcd-preview" data-fetch="/admin/lcd.php?fetch=preview" data-level="<?= $h($s['flair']) ?>"></div>
+        <?php if (($run['state'] ?? '') === 'showing'): ?>
+        <form method="post" id="lcd-live" hidden>
+            <input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>">
+            <button type="submit" name="show_now" value="">Play this one on the real LCD</button>
+        </form>
+        <?php endif; ?>
         <noscript><p>The preview needs JavaScript.</p></noscript>
 
         <h2>With the five buttons <span class="section-tag">changes nothing</span></h2>
@@ -143,6 +155,17 @@ $options = static function (string $name, array $all) use ($s, $h): void {
                 <p><label><input type="checkbox" name="personality" value="1"<?= $tick('personality') ?>> Heart, greetings and short messages</label></p>
                 <p><label for="lcd-heart">The heart</label> <?php $options('heart', PIRATEBOX_LCD_CHOICES['heart']); ?></p>
                 <p class="muted">Warnings and emergencies always cut these short.</p>
+            </fieldset>
+            <fieldset>
+                <legend>Flair</legend>
+                <p><label for="lcd-flair">Presentation</label> <?php $options('flair', PIRATEBOX_LCD_CHOICES['flair']); ?></p>
+                <?php if (($run['flair']['onboard'] ?? null) === true): ?><p class="muted">Changed in the onboard menu since this page was last saved; shown as it is now.</p><?php endif; ?>
+                <?php foreach (PIRATEBOX_LCD_FLAIR as $k => $label): ?>
+                <p><label><input type="checkbox" name="<?= $k ?>" value="1"<?= $tick($k) ?>> <?= $h($label) ?></label></p>
+                <?php endforeach; ?>
+                <p><label for="lcd-fl_often">How often animations come</label> <?php $options('fl_often', PIRATEBOX_LCD_CHOICES['fl_often']); ?></p>
+                <p><label for="lcd-fl_speed">Speed</label> <?php $options('fl_speed', PIRATEBOX_LCD_CHOICES['fl_speed']); ?></p>
+                <p class="muted">With Normal the switches have no effect. Each moving picture is followed by the plain page with every figure. Warnings, low battery, low 5 V supply and Emergency Mode always go first and end any animation at once; the light is never made to flash. Silly Mode is separate and concerns the OLED.</p>
             </fieldset>
             <fieldset>
                 <legend>Light</legend>

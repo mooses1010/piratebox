@@ -489,6 +489,7 @@ off at low supply, stealth, and privacy for speed and trips.
 | `piratebox_lcd_panel.py` | the panel: frames, bytes, differences, simulated controller |
 | `piratebox_lcd_pages.py` | reading the reports, the pages, the warnings |
 | `piratebox_lcd_scenes.py` | the heart and the greetings |
+| `piratebox_lcd_flair.py`, `_gauges.py`, `_shows.py` | optional animated presentation, `docs/LCD-FLAIR.md` |
 | `piratebox_lcd.py` | choosing what to show, the service, preview, commands |
 | `includes/lcd.php`, `public/admin/lcd.php`, `public/assets/lcd/` | admin page |
 | `piratebox-lcd.service` | the display (not enabled) |

@@ -398,7 +398,7 @@ class Menus(unittest.TestCase):
 
     def test_every_do_works_everywhere(self):
         names = [n[3:] for n in dir(ui.Interface) if n.startswith("do_")]
-        self.assertEqual(sorted(names), ["coin", "dark", "heart", "hello", "how", "oled", "pace", "parrot", "quip", "release", "silly", "who"])
+        self.assertEqual(sorted(names), ["coin", "dark", "flair", "heart", "hello", "how", "oled", "pace", "parrot", "quip", "release", "show", "silly", "who"])
         for kind in ("home", "voyage", "emergency", "bare"):
             for n in names:
                 b = Bench(kind)

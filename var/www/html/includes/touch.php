@@ -92,6 +92,6 @@ if (!function_exists('piratebox_touch_settings')) {
         $data = $in['data'] ?? null;
         return ['what' => 'panel', 'data' => in_array($data, ['live', 'home', 'voyage', 'emergency', 'bare'], true) ? $data : 'home',
             'edges' => $edges, 'until' => is_int($in['until'] ?? null) ? $in['until'] : 0, 'locked' => ($in['locked'] ?? null) === true, 'silly' => ($in['silly'] ?? null) === true,
-            'settings' => ['durations' => (object) $lcd['durations']] + $lcd, 'panel' => $touch, 'motion_allowed' => $motion];
+            'settings' => ['durations' => (object) $lcd['durations']] + $lcd, 'panel' => $touch, 'motion_allowed' => $motion, 'level' => in_array($in['level'] ?? null, ['normal', 'flair', 'max'], true) ? $in['level'] : ''];
     }
 }

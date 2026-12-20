@@ -18,6 +18,7 @@
     function preview(root) {
         var bar = el('div', { 'class': 'lcd-controls' }, root);
         var data = choose('With', { home: 'Example: in port', voyage: 'Example: under way', emergency: 'Example: emergency', bare: 'Example: nothing available', live: 'Current values' }, bar);
+        var level = choose('Presentation', { '': 'As set', normal: 'Normal', flair: 'Flair', max: 'Maximum Flair' }, bar);
         var way = choose('Panel', { tall: 'Upright', flat: 'Lying' }, bar);
         var box = el('div', { 'class': 'panel-box' }, root), keys = el('div', { 'class': 'panel-keys', role: 'group', 'aria-label': 'Touch panel' }, box);
         var screens = el('div', { 'class': 'panel-screens' }, box);
@@ -69,7 +70,7 @@
             if (t > 890000) { note.textContent = 'This example has run for 15 minutes. "Begin again" starts a new one.'; return; }
             fetch(root.getAttribute('data-fetch'), {
                 method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': root.getAttribute('data-token') },
-                body: JSON.stringify({ data: data.value, edges: edges, until: t, locked: locked })
+                body: JSON.stringify({ data: data.value, edges: edges, until: t, locked: locked, level: level.value })
             }).then(function (r) { return r.json(); }).then(function (d) {
                 if (mine !== asked) return;
                 if (!d.ok) throw new Error(d.error || 'no answer');
@@ -109,6 +110,7 @@
             }
         }
         data.addEventListener('change', reset);
+        level.addEventListener('change', reset);
         way.addEventListener('change', function () { box.classList.toggle('flat', way.value === 'flat'); });
         both.addEventListener('click', function () { tap([2, 3], 200); });
         brush.addEventListener('click', function () { tap([1], 12); });

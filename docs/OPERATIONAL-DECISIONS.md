@@ -6,6 +6,17 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Flair, the LCD's animated presentation (2026-12-19)
+
+- Full account: `docs/LCD-FLAIR.md`.
+- **Normal is the default and its pictures are unchanged.** Flair has its own dice, so even the order of pages in Normal is the same as before.
+- **The plain page follows every picture.** A picture may leave something out only because the page does not.
+- **Figures never run up.** A counter that passes through wrong values on its way looks good and says something false; only bars fill.
+- **No flashing light**, not even for lightning. The light belongs to the protections alone.
+- **An animation nobody asked for is no obstacle:** the tap that ends it also counts. One that was asked for is only ended, like the heart.
+- **A choice on the box holds until the admin page is saved.** Compared by a mark in the settings, not by time, because the clock may be wrong.
+- **The OLED program was not changed.** It already shows faces on request and already knows what may not be covered.
+
 ## Touch panel, onboard menus, control lock (2026-12-18)
 
 - Full account: `docs/TOUCH-PANEL.md`.

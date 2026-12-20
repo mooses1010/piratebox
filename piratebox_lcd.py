@@ -15,6 +15,7 @@ only bus 7, the LCD's own: battery monitor, clock and OLED live on bus 1.
   piratebox_lcd.py daemon | answer    used by systemd
 """
 import argparse
+import base64
 import collections
 import copy
 import json
@@ -28,10 +29,14 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import piratebox_lcd_flair as flair  # noqa: E402
+import piratebox_lcd_gauges as gauges  # noqa: E402
 import piratebox_lcd_pages as pages  # noqa: E402
 import piratebox_lcd_scenes as scenes  # noqa: E402
+import piratebox_lcd_shows as shows  # noqa: E402
 import piratebox_lcd_ui as lcd_ui  # noqa: E402
 import piratebox_touch as touch  # noqa: E402
 from piratebox_lcd_panel import (COLS, ROWS, SYMBOLS, Screen, SimPanel, centre, lines, open_bus, pinmap, rom)  # noqa: E402
@@ -44,7 +49,8 @@ STATE = "/run/piratebox-lcd/state.json"
 TRIP_ASK = "/run/piratebox-lcd/trip-request.json"
 LOCK_ASKED = "/var/www/html/data/touch-lock.json"   # the admin page's "lock" or "open"
 SILLY = "/tmp/piratebox/silly"
-ASKED = "/var/www/html/data/lcd-heart.json"      # {"at": time}: the admin page's button, or `heart`
+ASKED = "/var/www/html/data/lcd-heart.json"      # {"at": time, "show": name or absent = heart}: the admin page's buttons, or `heart`
+FLAIR_FILE = "/var/lib/piratebox-panel/flair.json"  # chosen in the onboard menu; holds until the admin page is saved again
 ASKED_FOR_S = 20.0                  # older than this is not "now" any more
 BUS = 7                             # its own wires (GPIO5/6); not a setting, so it cannot point at bus 1
 ADDRESSES = tuple(range(0x20, 0x28)) + tuple(range(0x38, 0x40))     # PCF8574, PCF8574A
@@ -68,7 +74,11 @@ DEFAULTS = {
     "enabled": False, "mode": "auto", "page": "overview", "pages": list(pages.PAGES), "seconds": 8, "durations": {},
     "personality": True, "heart": "sometimes", "backlight": "auto", "saver": True, "saver_5v": True, "hold_5v": 60, "stealth": False,
     "night": False, "night_from": "22:00", "night_to": "07:00", "motion": "show",
+    # Flair (docs/LCD-FLAIR.md); "normal" leaves everything as it was. flair_at marks a save of the admin page.
+    "flair": "normal", "fl_turns": True, "fl_big": True, "fl_shows": True, "fl_events": True, "fl_oled": True, "fl_startup": True, "fl_still": False,
+    "fl_often": "sometimes", "fl_speed": "normal", "flair_at": "",
 }
+FLAIR_SWITCHES = ("fl_turns", "fl_big", "fl_shows", "fl_events", "fl_oled", "fl_startup", "fl_still")
 
 
 def settings(raw):
@@ -76,16 +86,19 @@ def settings(raw):
     the default. A missing or broken file means: off."""
     raw = raw if isinstance(raw, dict) else {}
     s = dict(DEFAULTS)
-    for k in ("enabled", "personality", "saver", "saver_5v", "stealth", "night"):
+    for k in ("enabled", "personality", "saver", "saver_5v", "stealth", "night", *FLAIR_SWITCHES):
         if isinstance(raw.get(k), bool):
             s[k] = raw[k]
     for k, allowed in (("mode", ("auto", "fixed")), ("page", pages.PAGES), ("heart", (*HEART_EVERY, "off")),
-                       ("backlight", ("auto", "on", "off")), ("motion", ("show", "visitors", "hide"))):
+                       ("backlight", ("auto", "on", "off")), ("motion", ("show", "visitors", "hide")),
+                       ("flair", flair.LEVELS), ("fl_often", lcd_ui.OFTEN), ("fl_speed", tuple(flair.SPEED))):
         if isinstance(raw.get(k), str) and raw[k] in allowed:
             s[k] = raw[k]
     for k in ("night_from", "night_to"):
         if isinstance(raw.get(k), str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", raw[k]):
             s[k] = raw[k]
+    if isinstance(raw.get("flair_at"), str) and re.fullmatch(r"[0-9a-f]{0,32}", raw["flair_at"]):
+        s["flair_at"] = raw["flair_at"]
     sec = lambda v: isinstance(v, int) and not isinstance(v, bool) and 4 <= v <= 120  # noqa: E731
     if sec(raw.get("seconds")):
         s["seconds"] = raw["seconds"]
@@ -140,12 +153,22 @@ def read_hardware(path=None):
 
 # --- What is on the screen ----------------------------------------------------
 
+BLANK = lines("", "", "", "")
+
+
 class Director:
     """Chooses the frame. Pure: data, settings and a clock in, a frame out; the
     daemon and the preview use the same one."""
 
-    def __init__(self, rng=None, greet=True, ui=None):
+    def __init__(self, rng=None, greet=True, ui=None, flair_rng=None):
         self.rng = rng or random.Random()
+        self.flair = flair.Flair(flair_rng, self._face)     # its own dice: Normal rolls as it always did
+        self.flair_faces = False
+        self.last = None                        # the frame before this one
+        self.by_hand = False                    # the scene was asked for, not offered
+        self.was_locked = None
+        self.flair_fault = False
+        self.show_asked = None
         self.ui = ui                            # the touch panel's Interface, or None
         self.warn_until = self.warn_again = -1e9
         self.mode = None
@@ -181,21 +204,31 @@ class Director:
                 continue
             kind, label = h.get("kind"), str(h.get("label") or "")
             if kind == "level_up":
-                self.events.append((now, "level-up", lambda d: scenes.level_up(d)))
+                self.events.append((now, "level-up", lambda d: scenes.level_up(d), {}))
             elif kind == "achievement":
-                self.events.append((now, "achievement", lambda d, x=label: scenes.milestone("♪ ACHIEVEMENT ♪", x)))
+                self.events.append((now, "achievement", lambda d, x=label: scenes.milestone("♪ ACHIEVEMENT ♪", x), {"title": "ACHIEVEMENT", "label": label}))
             elif kind == "order":
-                self.events.append((now, "order", lambda d, x=label.removeprefix("Order carried out: "): scenes.milestone("ORDER CARRIED OUT", x)))
+                self.events.append((now, "order", lambda d, x=label.removeprefix("Order carried out: "): scenes.milestone("ORDER CARRIED OUT", x),
+                                    {"title": "ORDER DONE", "label": label.removeprefix("Order carried out: ")}))
         self.seen_ts = max(self.seen_ts, newest)
         if voyage != self.voyage:
             n, begins = (voyage, True) if voyage is not None else (self.voyage, False)
-            self.events.append((now, "voyage", lambda d, n=n, b=begins: (scenes.voyage_begins if b else scenes.voyage_ends)(d, n)))
+            self.events.append((now, "voyage", lambda d, n=n, b=begins: (scenes.voyage_begins if b else scenes.voyage_ends)(d, n), {"n": n, "ends": not begins}))
             self.voyage = voyage
 
     def _soon(self, now, span):
         return now + self.rng.uniform(*span)
 
-    def _maybe_scene(self, d, s, now, light):
+    def _face(self, face, text="", seconds=3.0):
+        """The OLED plays along with a Flair show. It only looks; its own service decides."""
+        if self.flair_faces and self.ui is not None:
+            self.ui.actions.face(face, text, seconds)
+
+    def _moment(self, name, steps, d, s, now, level, **info):
+        """A familiar scene, or with Flair its bigger version."""
+        self._play(name, (level != "normal" and self.flair.dress(name, d, s, level, **info)) or steps, now)
+
+    def _maybe_scene(self, d, s, now, light, level="normal"):
         """At a page change only, so no page is torn away for a pleasantry."""
         while self.events and now - self.events[0][0] > EVENT_KEEP_S:
             self.events.popleft()
@@ -209,24 +242,31 @@ class Director:
             return
         if self.greet:
             self.greet = False
-            self._play("hello", scenes.hello(d), now)
+            self._moment("hello", scenes.hello(d), d, s, now, level)
         elif self.events:
-            _, name, make = self.events.popleft()
-            self._play(name, make(d), now)
+            _, name, make, info = self.events.popleft()
+            self._moment(name, make(d), d, s, now, level, **info)
         elif self.next_heart is not None and now >= self.next_heart:
             self.next_heart = self._soon(now, HEART_EVERY[s["heart"]])
-            self._play("heart", scenes.heartbeat(), now)
+            self._moment("heart", scenes.heartbeat(), d, s, now, level)
         elif now >= self.next_quip:
             self.next_quip = self._soon(now, QUIP_EVERY)
             self._play("quip", scenes.quip(d, self.quips), now)
 
-    def _play(self, name, steps, now):
+    def _play(self, name, steps, now, by_hand=False):
+        self.by_hand = by_hand
+        if not isinstance(steps, list):                      # a Flair show: made picture by picture
+            self.scene, self.scene_name = flair.Reel(steps, self.flair.composer, now, self._face), name
+            return
         ends, t = [], now
         for frame, seconds in steps:
             t += seconds
             ends.append((t, frame))
         if name == "heart" and self.ui is not None:          # the OLED smiles along
-            self.ui.actions.react("heart", "", t - now, self.heart_asked)
+            if self.flair_faces:
+                self._face("heart", "", min(15.0, t - now))
+            else:
+                self.ui.actions.react("heart", "", t - now, self.heart_asked)
         self.scene, self.scene_name = ends, name
 
     def tap(self, event, now, d, usable=True):
@@ -265,10 +305,14 @@ class Director:
     def touch(self, b, began, now, d):
         ui = self.ui
         if self.scene and not ui.lock.locked:                # ends the animation, and does only that
-            if ui.drawn is None:
-                self.scene, self.page_until = None, now
-                ui.touched = now
-            return
+            if ui.drawn is not None:
+                return
+            offered = isinstance(self.scene, flair.Reel) and not self.by_hand
+            self.scene, self.page_until = None, now
+            ui.touched = now
+            if not offered:
+                return
+            ui.note, ui.drawn = None, ("rotation", began - 1.0)  # an ornament nobody asked for is no obstacle: the tap counts
         screens = self._screens(d, self.page) if self.page in pages.PAGES else []
         ui.press(b, began, now, d, self.page, (self.visits[self.page] - 1) % len(screens) if screens else 0)
 
@@ -356,6 +400,23 @@ class Director:
     def tick(self, d, s, now):
         """-> (frame, backlight on, seconds to wait: never over one, so that a
         warning does not have to wait for a long greeting to end)"""
+        if self.ui is not None:
+            self.ui.flair = {k: s[k] for k in lcd_ui.FLAIR}
+            s = s | self.ui.choice
+        if self.flair_fault:
+            s = s | {"flair": "normal"}
+        try:
+            frame, on, wait = self._tick(d, s, now)
+        except Exception:  # noqa: BLE001 - an ornament may never cost a warning
+            if s["flair"] == "normal" and not isinstance(self.scene, flair.Reel):
+                raise
+            log.exception("Flair failed; the LCD goes on in Normal until its service restarts.")
+            self.flair_fault, self.scene, self.page = True, None, None
+            frame, on, wait = self._tick(d, s | {"flair": "normal"}, now)
+        self.last = frame
+        return frame, on, wait
+
+    def _tick(self, d, s, now):
         level, rows = pages.urgent(d)
         ui = self.ui
         if ui is not None:
@@ -367,16 +428,31 @@ class Director:
         on, self.dark_because = self.light(d, s, now, level)
         self._notice(d, now)
         calm = level is None and d["mode"] != "emergency" and pages.get(d["status"], "power", "undervoltage_now") is not True
+        fl = flair.Flair.level(d, s) if calm and on else "normal"
+        self.flair_faces = calm and s["fl_oled"] and (fl != "normal" or bool(self.by_hand and self.scene))
+        if s["flair"] != "normal":
+            self.flair.notice(d, now)
         if not calm:
             self.scene = None                       # at once, mid-beat if need be
             self.greet = False
         elif self.heart_asked:                      # by the operator: now, whatever the personality setting
             self._play("heart", scenes.heartbeat(), now)
-        self.heart_asked = False
+        elif self.show_asked in shows.SHOWS:
+            self._show(self.show_asked, d, s, now)
+        elif fl != "normal" and self.flair.pressing(s, now) and (not self.scene or (isinstance(self.scene, flair.Reel) and not self.by_hand
+                                                                                   and not self.scene_name.startswith("trip"))) and not (ui is not None and (ui.waiting() or (ui.note and now < ui.note[1]))):
+            self._play(*self.flair.due(d, s, fl, now), now)
+        self.heart_asked, self.show_asked = False, None
+        if ui is not None:
+            was, self.was_locked = self.was_locked, ui.lock.locked
+            if was not in (None, ui.lock.locked) and fl != "normal" and s["fl_events"] and not s["fl_still"] and not ui.lock_help(now):
+                self._play(*self.flair.make("locked" if ui.lock.locked else "unlocked", d, s, fl), now)
         if ui is not None and ui.play is not None:
             (name, steps), ui.play = ui.play, None
-            if calm:
-                self._play(name, steps, now)
+            if calm and steps is None:
+                self._show(name, d, s, now)
+            elif calm:
+                self._play(name, steps, now, True)
             else:
                 ui.say(now, "Not just now.", "", "Something else", "comes first.")
         if level in ("shutdown", "critical"):
@@ -411,8 +487,8 @@ class Director:
             while self.scene and now >= self.scene[0][0]:
                 self.scene.pop(0)
             if self.scene:
-                return self.scene[0][1], on, min(1.0, self.scene[0][0] - now)
-            self.scene, self.page_until = None, now
+                return self.scene[0][1] if not self.flair.skim else BLANK, on, min(1.0, self.scene[0][0] - now)
+            self.scene, self.page_until, self.by_hand = None, now, False
         if ui is not None:
             rows = ui.frame(d, now)
             if rows is not None:
@@ -420,7 +496,13 @@ class Director:
                 return lines(*rows), on, ui.next_change(now)
         if self.page is None or now >= self.page_until:
             if calm:
-                self._maybe_scene(d, s, now, on)
+                self._maybe_scene(d, s, now, on, fl)
+                if not self.scene and fl != "normal":
+                    offer = self.flair.due(d, s, fl, now)
+                    if offer:
+                        self._play(*offer, now)
+                        if ui is not None:
+                            ui.drawn = None              # a tap during its very first picture counts too
                 if self.scene:
                     return self.scene[0][1], on, min(1.0, self.scene[0][0] - now)
             self.page = self._choose(d, s, now)
@@ -432,7 +514,23 @@ class Director:
             self.page = "overview"
             screens = self._screens(d, "overview")
         self.scene_name = None
-        return lines(*screens[(self.visits[self.page] - 1) % len(screens)]), on, min(1.0, max(0.05, self.page_until - now))
+        rows = screens[(self.visits[self.page] - 1) % len(screens)]
+        if fl == "normal" or self.page not in pages.PAGES:
+            return lines(*rows), on, min(1.0, max(0.05, self.page_until - now))
+        if self.flair.turn_no != self.turn:
+            self.flair.turn_no = self.turn
+            if self.last is not None and self.last is not self.flair.drew:       # a menu, a scene, a warning
+                self.flair.cells = flair.frame_cells(self.last)
+            seconds = (ui is not None and ui.seconds) or s["durations"].get(self.page, s["seconds"])
+            self.page_until = now + self.flair.turn(self.page, rows, d, s, fl, now, seconds)
+        frame, wait = self.flair.show(rows, d, s, fl, now)
+        self.flair.drew = frame = frame or BLANK
+        return frame, on, min(1.0, max(0.002, min(wait, self.page_until - now)))
+
+    def _show(self, name, d, s, now):
+        """A show somebody picked: at any level, also in Normal."""
+        self.flair_faces = s["fl_oled"]
+        self._play(*self.flair.make(name, d, s, s["flair"]), now, True)
 
 
 # --- Preview: the same frames through the same bytes -----------------------------
@@ -483,7 +581,11 @@ def demo(kind="home", now=None):
                   "history": [{"ts": now - 7200, "kind": "level_up", "label": "Reached level 12"}, {"ts": now - 90000, "kind": "achievement", "label": "Example medal 1"}],
                   "traits": {"sociability": "Good company", "vigilance": "Watchful", "resilience": "Hard to sink"},
                   "stats": {"lifetime_uptime_seconds": 4.1e6, "boots_observed": 37, "total_client_encounters": 112, "rare_events_witnessed": 9}}
+    d["sun"] = {"sunrise": time.mktime((*time.localtime(now)[:3], 7, 46, 0, 0, 0, -1)), "sunset": time.mktime((*time.localtime(now)[:3], 16, 35, 0, 0, 0, -1))}
+    d["trace"] = {"volts": [3.7 + 0.02 * ((i * 7) % 19) for i in range(20)], "pressure": [1009 + 0.22 * i + ((i * 5) % 3) / 4 for i in range(20)]}
+    d["prog"]["mesh_counts"]["hours"] = [[(now // 3600 - i) * 3600, 20 + (i * 13) % 47] for i in range(24, -1, -1)]
     if kind == "voyage":
+        d["alts"] = [40 + 18 * i - (i % 7) * 12 for i in range(20)]
         meter = {"kind": "voyage", "n": 13, "dist": 67300.0, "elapsed": 7560.0, "moving": 5200.0, "top": 29.1, "up": 412.0, "down": 388.0,
                  "hi": 611.0, "lo": 12.0, "wh": 6.8, "mesh": 41, "paused": False}
         d |= {"moving": True, "fix": {"speed_ms": 24.1, "course_deg": 47.0, "alt_m": 376.0},
@@ -500,6 +602,9 @@ def demo(kind="home", now=None):
         d |= {"status": None, "prog": None, "field": None, "alerts": None, "weather": None, "sys": {}, "ssid": None, "probe_roms": (),
               "esp": {"connected": False, "stale": True, "reason": "no_export", "sensors": {}, "capabilities": []}}
     return d
+
+
+FLAIR_FILM_S = 75                   # a moving film costs the preview's computing time and the browser's memory
 
 
 class Film:
@@ -522,16 +627,51 @@ class Film:
 
 
 def preview(what, d, s=None, seconds=120):
-    """-> list of {"ms", "p": picture}: a page, a scene, "rotation" or "warning"."""
+    """-> list of {"ms", "p": picture}: a page, a scene, "rotation", or from the
+    gallery "show:NAME", "fx:NAME". With Flair a page comes with its picture."""
     film, quips = Film(), Quips(random.Random())
-    if what in pages.PAGES or what == "emergency":
+    s = s or settings({})
+    level = flair.Flair.level(d, s) if d["mode"] != "emergency" and pages.urgent(d)[0] is None else "normal"
+    kind, _, name = what.partition(":")
+    if level != "normal" or kind in ("show", "fx"):
+        d |= {"sun": d.get("sun") or {}, "trace": d.get("trace") or {}}
+    if kind == "show" and name in shows.SHOWS:
+        fl = flair.Flair()
+        for cells, sec, *_ in fl.make(name, d, s, s["flair"])[1]:
+            film.add(fl.composer.frame(cells), sec)
+    elif kind == "fx" and name in flair.EFFECTS:
+        fl, step = flair.Flair(), flair.Flair.step(s, s["flair"] if s["flair"] != "normal" else "max")
+        two = [flair.cells_of((pages.PAGES[p][1](d) or pages.PAGES["overview"][1](d))[0]) for p in ("overview", "time", "health")]
+        for old, new in zip(two, two[1:] + two[:1]):
+            film.add(fl.composer.frame(old), 1.2)
+            for cells, sec in flair.EFFECTS[name][1](old, new, random.Random(), step):
+                film.add(fl.composer.frame(cells), sec)
+    elif what in pages.PAGES and level != "normal" and pages.PAGES[what][1](d):
+        fl, now, wall = flair.Flair(), 0.0, d["now"]
+        fl.cells = flair.Grid()
+        for rows in pages.PAGES[what][1](d):
+            for _ in range(len(gauges.GAUGES.get(what, ())) or 1):
+                end = now + fl.turn(what, rows, d, s, level, now, 7.0)
+                while now < end - 0.01:
+                    d["now"] = wall + now
+                    d["local"], d["utc"] = time.localtime(d["now"]), time.gmtime(d["now"])
+                    frame, wait = fl.show(rows, d, s, level, now)
+                    film.add(frame, wait)
+                    now += max(0.002, wait)
+                if now > 40:
+                    break
+    elif what in pages.PAGES or what == "emergency":
         for rows in ([pages.emergency_page(d)] if what == "emergency" else pages.PAGES[what][1](d)) or [["", centre("Page not shown now:"), centre("nothing to report")]]:
             film.add(lines(*rows), 5.0)
     elif what == "rotation":
-        director, now, end = Director(random.Random(4)), 1000.0, 1000.0 + min(300, seconds)
+        director, now, end = Director(random.Random(4)), 1000.0, 1000.0 + min(300 if level == "normal" else FLAIR_FILM_S, seconds)
+        wall = d["now"] - now
         while now < end:
-            frame, light, wait = director.tick(d, s or settings({}), now)
-            wait = min(max(0.05, wait), end - now)
+            if level != "normal":
+                d["now"] = wall + now
+                d["local"], d["utc"] = time.localtime(d["now"]), time.gmtime(d["now"])
+            frame, light, wait = director.tick(d, s, now)
+            wait = min(max(0.05 if level == "normal" else 0.002, wait), end - now)
             film.add(frame, wait, light)
             now += wait
     elif what in scenes.GREETINGS:
@@ -574,6 +714,12 @@ class Pretend(lcd_ui.Actions):
     def status(self):
         self.log.append("would show the status on the OLED")
 
+    def flair(self, choice):
+        self.log.append("would keep this display choice")
+
+    def face(self, face, text="", seconds=3.0):
+        self.over = ({"face": (face, text)}, self.now + seconds)
+
     def react(self, face, text="", seconds=3.0, asked=False):
         if asked or self.is_silly:
             self.over = ({"face": (face, text)}, self.now + seconds)
@@ -605,7 +751,7 @@ def play_panel(request, d, s):
     ui.configure(opts)
     ui.lock.locked = request.get("locked") is True
     base = 1000.0                                           # any clock will do
-    director = Director(random.Random(4), greet=False, ui=ui)
+    director = Director(random.Random(4), greet=False, ui=ui, flair_rng=random.Random(5))
     sieve = touch.Filter(base - 5, opts)
     film, out, report, wall = Film(), [], [], d["now"]
     now, end, todo = base - 1.5, base + until + (14.0 if request.get("ahead") is not False else 0.2), list(edges)
@@ -624,6 +770,7 @@ def play_panel(request, d, s):
         pretend.now = now
         d["now"] = wall + now - base
         d["local"], d["utc"] = time.localtime(d["now"]), time.gmtime(d["now"])
+        director.flair.skim = now < base + until - 2.0      # long past: the same course of events, not drawn
         frame, light, wait = director.tick(d, s, now)
         ui.shown(now)
         # the filter needs a closer look while a button is held or has just been let go
@@ -645,6 +792,11 @@ def play_panel(request, d, s):
         now += wait
     return {"steps": out, "log": pretend.log[-8:], "touches": report[-12:], "locked": ui.lock.locked, "silly": pretend.is_silly,
             "code": opts["unlock"]}
+
+
+def gallery():
+    """What can be played one by one: {group: {"show:NAME" or "fx:NAME": title}}"""
+    return {**{g: {"show:" + k: t for k, t in of.items()} for g, of in shows.groups().items()}, "Page turns": {"fx:" + k: t for k, (t, _) in flair.EFFECTS.items()}}
 
 
 def catalogue():
@@ -671,15 +823,19 @@ def answer(request):
         now_is = touch.read_json(touch.STATE)
         panel["state"] = now_is if now_is is not None and abs(time.time() - (pages.get(now_is, "at", kind=float) or 0)) < 40 else None
         return {"ok": True, "daemon": st if fresh else None, "hardware": hardware, "touch": panel}
-    if what not in catalogue() and what != "panel":
+    if not isinstance(what, str) or (what not in catalogue() and what != "panel" and not any(what in g for g in gallery().values())):
         return {"ok": False, "error": "unknown page"}
     s = settings(request.get("settings"))
+    if request.get("level") in flair.LEVELS:
+        s["flair"] = request["level"]
     motion = s["motion"] if request.get("motion_allowed") is True else "hide"
     d = demo(source) if source in ("home", "voyage", "emergency", "bare") else pages.gather(motion=motion)
+    if d.get("sun") is None:
+        d |= gauges.extras(d)
     letters = {str(c): list(rom(c)) for c in range(32, 126)}
     if what == "panel":
         return {"ok": True, "rom": letters} | play_panel(request, d, s)
-    return {"ok": True, "catalogue": catalogue(), "what": what, "demo": source in ("home", "voyage", "emergency", "bare"), "steps": preview(what, d, s), "rom": letters}
+    return {"ok": True, "catalogue": catalogue(), "gallery": gallery(), "level": s["flair"], "what": what, "demo": source in ("home", "voyage", "emergency", "bare"), "steps": preview(what, d, s), "rom": letters}
 
 
 # --- Daemon -------------------------------------------------------------------
@@ -710,6 +866,7 @@ class PanelActions(lcd_ui.Actions):
 
     def __init__(self, send=None):
         self.opts = touch.settings(None)
+        self.flair_at = ""
         self.send = send or touch.Sender()._send
 
     def _oled(self, message):
@@ -739,6 +896,16 @@ class PanelActions(lcd_ui.Actions):
         if self.opts["enabled"] and self.opts["reply"]:
             self._oled({"face": face, "text": text, "seconds": seconds, "asked": asked})
 
+    def face(self, face, text="", seconds=3.0):
+        self._oled({"face": face, "text": text, "seconds": max(0.2, min(15, seconds)), "asked": True})
+
+    def flair(self, choice):
+        """Kept over restarts, until the admin page is saved again."""
+        try:
+            touch.write_json(FLAIR_FILE, {"over": self.flair_at, "choice": choice})
+        except OSError:
+            pass                     # it still holds until the next restart
+
     def elsewhere(self, message):
         self._oled(message)
 
@@ -762,6 +929,8 @@ class Daemon:
         self.d, self.d_at, self.settings = None, -1e9, settings(None)
         self.resynced = self.stated = -1e9
         self.asked_at = None
+        self.flair_seen = None                  # which save of the admin page the onboard choice was checked against
+        self.alts, self.alts_at = collections.deque(maxlen=60), -1e9
 
     def drop(self, why, now):
         if self.last_error != str(why):
@@ -789,13 +958,37 @@ class Daemon:
         """Has the operator asked for the heart since the last look?"""
         at = pages.get(pages._json(ASKED), "at", kind=float)
         new, self.asked_at = at is not None and at != self.asked_at, at
-        return new and abs(time.time() - at) < ASKED_FOR_S
+        return new and abs(time.time() - at) < ASKED_FOR_S and (pages.get(pages._json(ASKED), "show", kind=str) or "heart")
+
+    def choices(self, s):
+        """What was chosen in the onboard menu, unless the admin page was saved since."""
+        if s["flair_at"] == self.flair_seen:
+            return
+        first, self.flair_seen, self.actions.flair_at = self.flair_seen is None, s["flair_at"], s["flair_at"]
+        kept = pages._json(FLAIR_FILE) if first else None
+        kept = kept.get("choice") if kept is not None and kept.get("over") == s["flair_at"] else None
+        self.ui.choice = {k: v for k, v in (kept if isinstance(kept, dict) else {}).items() if k in lcd_ui.FLAIR and settings({k: v})[k] == v and type(v) is type(DEFAULTS[k])}
+
+    def collect(self, s, now):
+        d = self.gather(motion=s["motion"])
+        if (s | self.ui.choice)["flair"] == "normal" and not self.director.by_hand:
+            return d
+        d |= gauges.extras(d)
+        alt = pages.get(d["fix"], "alt_m", kind=float)
+        if alt is None:
+            self.alts.clear()                   # hidden or lost: nothing is kept
+        elif d["moving"] and now - self.alts_at >= 60:
+            self.alts.append(alt)
+            self.alts_at = now
+        d["alts"] = list(self.alts)
+        return d
 
     def step(self):
         """One round; returns the seconds to wait."""
         now = self.clock()
         s = settings(pages._json(SETTINGS))
         asked = self.asked()
+        self.choices(s)
         self.ui.configure(touch.settings(pages._json(touch.SETTINGS)))
         self.actions.opts = self.ui.opts
         if self.ui.lock.ask(pages._json(LOCK_ASKED)):
@@ -816,8 +1009,8 @@ class Daemon:
             return min(5.0, self.retry_at - now)
         # Reports change every few seconds at most; the clock page counts seconds.
         if self.d is None or now - self.d_at >= (0.4 if self.ui.waiting() else 0.9 if self.director.scene or self.director.page == "time" else 2.0) or s != self.settings:
-            self.d, self.d_at, self.settings = self.gather(motion=s["motion"]), now, s
-        self.director.heart_asked = asked
+            self.d, self.d_at, self.settings = self.collect(s, now), now, s
+        self.director.heart_asked, self.director.show_asked = asked == "heart", asked or None
         frame, light, wait = self.director.tick(self.d, s, now)
         try:
             if self.screen is None:
@@ -859,6 +1052,7 @@ class Daemon:
                      "panel": {"enabled": self.ui.opts["enabled"], "locked": self.ui.lock.locked, "by": self.ui.lock.by, "since": self.ui.lock.since,
                                "held": self.ui.held, "touched_s": None if self.ui.touched < 0 else round(now - self.ui.touched),
                                "screen": self.ui.stack[-1]["name"] if self.ui.stack else None},
+                     "flair": {k: (self.settings | self.ui.choice)[k] for k in lcd_ui.FLAIR} | {"onboard": bool(self.ui.choice)},
                      "bytes_sent": self.screen.bytes_sent if self.screen else 0}, self.state_path)
 
     def close(self, farewell=False):
@@ -920,7 +1114,20 @@ select,button{font:inherit;padding:.5rem;max-width:100%%}@media(prefers-color-sc
 %s</style></head><body><main><h1>PirateBox 20x4 LCD preview</h1>
 <p><strong>Invented example data.</strong> Every picture was made by the LCD program itself: its bytes went through a simulated
 display controller, and this page only draws the resulting dots. A real panel differs in colour, contrast and speed of response.</p>
-<div id="lcd-preview"></div></main><script>window.PIRATEBOX_LCD = %s;</script><script>%s</script></body></html>
+<div id="lcd-preview"></div></main><script type="text/plain" id="code">%s</script><script type="text/plain" id="films">%s</script><script>
+// The pictures are packed, or this file would be fifteen times as large.
+(function () {
+    var text = function (id) { return document.getElementById(id).textContent; };
+    var fail = function () { document.getElementById('lcd-preview').textContent = 'This browser is too old to unpack the preview (it needs one from 2023 or later).'; };
+    if (!window.DecompressionStream) { fail(); return; }
+    var bytes = Uint8Array.from(atob(text('films')), function (c) { return c.charCodeAt(0); });
+    new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).json().then(function (d) {
+        window.PIRATEBOX_LCD = d;
+        var s = document.createElement('script');
+        s.textContent = text('code');
+        document.body.appendChild(s);
+    }).catch(fail);
+})();</script></body></html>
 """
 
 
@@ -931,9 +1138,12 @@ def html(path):
     now = time.mktime((2026, 12, 18, 17, 16, 42, 0, 0, -1))
     kinds = {"home": "In port", "voyage": "Under way", "emergency": "Emergency", "bare": "Nothing available"}
     films = {f"{k}/{w}": preview(w, demo(k, now)) for k in kinds for w in (catalogue() if k in ("home", "voyage") else ("rotation", "overview"))}
-    data = {"what": catalogue(), "kinds": kinds, "films": films, "rom": {str(c): list(rom(c)) for c in range(32, 126)}}
+    for level in flair.LEVELS[1:]:
+        films |= {f"{level}/{k}/{w}": preview(w, demo(k, now), settings({"flair": level})) for k in ("home", "voyage") for w in ("rotation", *pages.PAGES)}
+    films |= {w: preview(w, demo("home", now), settings({"flair": "max"})) for of in gallery().values() for w in of}
+    data = {"levels": True, "gallery": gallery(), "what": catalogue(), "kinds": kinds, "films": films, "rom": {str(c): list(rom(c)) for c in range(32, 126)}}
     with open(base + "lcd.css") as c, open(base + "lcd.js") as j, open(path, "w") as f:
-        f.write(HTML % (c.read(), json.dumps(data, separators=(",", ":")).replace("</", "<\\/"), j.read()))
+        f.write(HTML % (c.read(), j.read(), base64.b64encode(zlib.compress(json.dumps(data, separators=(",", ":")).encode(), 9)).decode()))
 
 
 def operator_bus(wired):

@@ -36,6 +36,7 @@ $cases = [[], ['enabled' => true], ['enabled' => 1, 'seconds' => '9', 'mode' => 
     ['seconds' => 3], ['seconds' => 120, 'durations' => ['time' => 30, 'power' => 500, 'zz' => 9]], ['night' => true, 'night_from' => '24:00', 'night_to' => "06:30"],
     ['night_to' => "06:30\n"], ['heart' => 'rare', 'backlight' => 'off', 'motion' => 'visitors', 'stealth' => true, 'saver' => false, 'page' => 'mesh', 'personality' => 'no'],
     ['saver' => false, 'saver_5v' => true, 'hold_5v' => 300], ['saver_5v' => false, 'hold_5v' => 9], ['hold_5v' => 1801], ['hold_5v' => '60'],
+    ['flair' => 'max', 'fl_still' => 1, 'fl_often' => 'always', 'fl_speed' => 'fast', 'flair_at' => 'ab12'], ['flair' => 3, 'fl_turns' => false, 'flair_at' => "ab\n"],
     ['mode' => ['auto'], 'page' => null, 'pages' => 'time', 'durations' => 'x'], PIRATEBOX_LCD_DEFAULTS];
 $there = json_decode($py('print(json.dumps([l.settings(c) for c in json.load(sys.stdin)]))', json_encode($cases)), true);
 foreach ($cases as $i => $c) {
@@ -144,6 +145,27 @@ file_put_contents("$tmp/d/state.json", json_encode(['at' => time(), 'state' => '
 ok('a running LCD: heart button, why it is dark, when it returns', str_contains($live, 'name="heart_now"')
     && preg_match('/Backlight off: 5 V supply was low. On again in about (2\d|30) s/', $live) === 1 && !str_contains($live, '</b>:'));
 ok('both light protections on the page', str_contains($live, 'name="saver"') && str_contains($live, 'name="saver_5v"') && str_contains($live, 'name="hold_5v"'));
+ok('no Flair note before something was chosen on the box', !str_contains($live, 'Changed in the onboard menu'));
+ok('one animation can be asked for', str_contains($live, 'name="show_now"') && !str_contains($b, 'name="show_now"'));
+$get('/admin/lcd.php', ['csrf_token' => 'bad', 'show_now' => 'kraken']);
+ok('not without the token', !isset(json_decode((string) file_get_contents(PIRATEBOX_LCD_HEART), true)['show']));
+$get('/admin/lcd.php', ['csrf_token' => $m[1], 'show_now' => 'kraken']);
+ok('asked for by name', json_decode((string) file_get_contents(PIRATEBOX_LCD_HEART), true)['show'] === 'kraken');
+$get('/admin/lcd.php', ['csrf_token' => $m[1], 'show_now' => '../../x']);
+ok('only names', json_decode((string) file_get_contents(PIRATEBOX_LCD_HEART), true)['show'] === 'kraken');
+$was = piratebox_lcd_settings()['flair_at'];
+$get('/admin/lcd.php', ['csrf_token' => $m[1], 'enabled' => 1, 'flair' => 'max', 'fl_big' => 1, 'fl_often' => 'rare', 'fl_speed' => 'slow']);
+$s = piratebox_lcd_settings();
+ok('Flair is saved', $s['flair'] === 'max' && $s['fl_big'] && !$s['fl_turns'] && $s['fl_often'] === 'rare' && $s['fl_speed'] === 'slow' && strlen($s['flair_at']) === 16 && $s['flair_at'] !== $was);
+ok('the LCD program reads the same Flair', json_decode($py('print(json.dumps(l.settings(json.load(open(sys.stdin.read())))))', PIRATEBOX_LCD_FILE), true) == $s);
+file_put_contents("$tmp/d/state.json", json_encode(['at' => time(), 'state' => 'showing', 'page' => 'time', 'dark_because' => null, 'errors' => 0, 'connects' => 1,
+    'flair' => ['flair' => 'flair', 'fl_often' => 'often', 'fl_still' => true, 'onboard' => true]]));
+[$live] = $get('/admin/lcd.php');
+ok('a choice made on the box is shown', str_contains($live, 'Changed in the onboard menu') && str_contains($live, 'value="flair" selected') && str_contains($live, 'name="fl_still" value="1" checked'));
+[$g] = $get('/admin/lcd.php?fetch=preview&what=show:ship&data=home&level=max');
+$d = json_decode($g, true);
+ok('gallery answer', $d['ok'] && count($d['steps']) > 20 && count($d['gallery']) === 8);
+ok('default is Normal', PIRATEBOX_LCD_DEFAULTS['flair'] === 'normal');
 ok('no hardware setting on the page', !preg_match('/name="(approved|address|pinmap|bus)"/', $b));
 
 echo "$pass passed, $fail failed\n";

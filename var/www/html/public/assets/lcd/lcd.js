@@ -53,6 +53,9 @@
     var bar = el('div', { 'class': 'lcd-controls' }, root);
     var what = select('Show', bundle ? bundle.what : { rotation: 'Automatic rotation' }, bar);
     var data = select('With', bundle ? bundle.kinds : { live: 'Current values', home: 'Example: in port', voyage: 'Example: under way', emergency: 'Example: emergency', bare: 'Example: nothing available' }, bar);
+    var levels = { normal: 'Normal', flair: 'Flair', max: 'Maximum Flair' };
+    var level = bundle && !bundle.levels ? null : select('Presentation', levels, bar);
+    if (level && levels[root.getAttribute('data-level')]) level.value = root.getAttribute('data-level');
     var look = select('Panel', { blue: LOOKS.blue.name, green: LOOKS.green.name }, bar);
     var stage = el('div', { 'class': 'lcd-stage' }, root);
     var canvas = el('canvas', { role: 'img', 'aria-label': 'LCD preview' }, stage);
@@ -61,8 +64,37 @@
     var pause = el('button', { type: 'button', text: 'Pause' }, buttons);
     var next = el('button', { type: 'button', text: 'Next' }, buttons);
     var note = el('p', { 'class': 'lcd-note', 'aria-live': 'off' }, root);
+    var shelf = el('div', { 'class': 'lcd-gallery' }, root), chosen = null, live = document.getElementById('lcd-live');
     var film = [], rom = bundle ? bundle.rom : {}, at = 0, timer = null, playing = true, asked = 0;
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
+
+    /* The gallery: one button for each animation and page turn the LCD program knows. */
+    function shelves(gallery) {
+        if (!gallery || shelf.firstChild) return;
+        el('h3', { text: 'Gallery' }, shelf);
+        Object.keys(gallery).forEach(function (group) {
+            var box = el('details', {}, shelf);
+            el('summary', { text: group + ' (' + Object.keys(gallery[group]).length + ')' }, box);
+            var row = el('div', { 'class': 'lcd-controls' }, box);
+            Object.keys(gallery[group]).forEach(function (id) {
+                var b = el('button', { type: 'button', text: gallery[group][id], 'aria-pressed': 'false' }, row);
+                b.addEventListener('click', function () { pick(id, b); });
+            });
+        });
+        shelf.querySelector('details').open = true;
+    }
+    function pick(id, button) {
+        Array.prototype.forEach.call(shelf.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', b === button ? 'true' : 'false'); });
+        chosen = id;
+        if (live) {
+            live.hidden = !id || id.indexOf('show:') !== 0;
+            if (id) live.querySelector('button').value = id.slice(5);
+        }
+        setPlaying(true);
+        film = [];
+        load();
+        if (id && stage.scrollIntoView) stage.scrollIntoView({ block: 'nearest' });
+    }
 
     function draw() {
         var step = film[at];
@@ -77,7 +109,7 @@
         at = (n + film.length) % film.length;
         draw();
         if (playing && film.length > 1) timer = setTimeout(function () { go(at + 1); }, Math.max(40, film[at].ms));
-        else if (playing && url && data.value === 'live') timer = setTimeout(load, 5000);
+        else if (playing && url && !chosen && data.value === 'live') timer = setTimeout(load, 5000);
     }
     function setPlaying(on) { playing = on; pause.textContent = on ? 'Pause' : 'Play'; if (!on) clearTimeout(timer); }
     function play(steps, demo) {
@@ -88,20 +120,23 @@
     function load() {
         clearTimeout(timer);
         if (bundle) {
-            play(bundle.films[data.value + '/' + what.value] || bundle.films[data.value + '/rotation'], true);
-            if (!bundle.films[data.value + '/' + what.value]) note.textContent += ' (this example has only the rotation and the overview)';
+            shelves(bundle.gallery);
+            var name = chosen ? chosen : (level && level.value !== 'normal' ? level.value + '/' : '') + data.value + '/' + what.value;
+            play(bundle.films[name] || bundle.films[data.value + '/' + what.value] || bundle.films[data.value + '/rotation'], true);
+            if (!bundle.films[name]) note.textContent += ' (this example has only the rotation and the overview)';
             return;
         }
         var mine = ++asked;
         if (document.hidden) { timer = setTimeout(load, 5000); return; }
         if (!film.length) note.textContent = 'Asking the LCD program...';
-        fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'what=' + encodeURIComponent(what.value) + '&data=' + encodeURIComponent(data.value), { credentials: 'same-origin', cache: 'no-store' })
+        fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'what=' + encodeURIComponent(chosen || what.value) + '&level=' + encodeURIComponent(level.value) + '&data=' + encodeURIComponent(data.value), { credentials: 'same-origin', cache: 'no-store' })
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 if (mine !== asked) return;
                 if (!d.ok) throw new Error(d.error || 'no answer');
                 rom = d.rom;
                 fill(what, d.catalogue);
+                shelves(d.gallery);
                 play(d.steps, d.demo);
             })
             .catch(function (e) {
@@ -110,7 +145,8 @@
                 note.textContent = 'The preview is not available: ' + e.message + '.';
             });
     }
-    what.addEventListener('change', load);
+    what.addEventListener('change', function () { pick(null, null); });
+    if (level) level.addEventListener('change', load);
     data.addEventListener('change', load);
     look.addEventListener('change', draw);
     back.addEventListener('click', function () { setPlaying(false); go(at - 1); });

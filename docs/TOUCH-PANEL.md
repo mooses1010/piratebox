@@ -67,7 +67,7 @@ MENU            2/10      title, position
 | Ship's systems | overview, health, services, hardware |
 | Captain's Log | rank and XP, standing orders, achievements, personality, latest entries, so far |
 | Talk to me ♥ | section 5 |
-| Display | keep one page, page time, light off, status on the OLED |
+| Display | keep one page, presentation (`docs/LCD-FLAIR.md`), page time, light off, status on the OLED |
 | Lock controls | section 3 |
 | How to use this | two screens of help |
 
@@ -185,7 +185,7 @@ pad for a small capacitor: bigger means *less* sensitive, so leave it empty.
 ## 5. Personality
 
 "Talk to me" has: say hello, show your heart, how are you, tell me something, who are you,
-toss a doubloon, pet the parrot, Silly Mode. Answers about its health come from real
+toss a doubloon, pet the parrot, animations (`docs/LCD-FLAIR.md`), Silly Mode. Answers about its health come from real
 readings and nothing else. Who says hello four times in three minutes is noticed.
 
 **No XP, achievement or order counts any of it**, and the interface cannot write to the

@@ -154,6 +154,7 @@ error by itself, just a prompt to do the same file-level check.
 | GNSS receiver: wiring, states, privacy switches, distance | **`docs/GNSS-DESIGN.md`** - position is private; never print or log it |
 | Voyage Computer: trips, movement filter, altitude, trip privacy | **`docs/VOYAGE-COMPUTER.md`** - read before changing `piratebox_trip.py` or `Odometer` |
 | Optional 20x4 LCD (live on this box since 2026-12-18, off in a new installation) | **`docs/LCD-20X4.md`** - never on I2C bus 1; runs at 3.3 V, never 5 V without a level shifter; section 8 is the only way to switch it on |
+| Flair: animated LCD presentation, gallery (off by default) | **`docs/LCD-FLAIR.md`** - Normal must stay exactly as it is; Flair never touches the light and yields to every warning; figures are never invented |
 | Touch panel, onboard menus, control lock (software ready, buttons not wired, off by default) | **`docs/TOUCH-PANEL.md`** - never 5 V; section 4 is the only way to switch it on; the old button stays until section 9; nothing on the panel may shut down, restart or delete |
 | Progression (XP, achievements, history): saving, recovery, backup, Silly Mode preference | **`docs/PROGRESSION-RELIABILITY.md`** - read before restarting or replacing the OLED daemon |
 | Voyages, standing orders, quips, XP balance | **`docs/VOYAGES-AND-ORDERS.md`** (no spoilers in docs, pages or reports) |
