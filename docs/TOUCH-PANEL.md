@@ -280,7 +280,7 @@ nothing may be started on a display that cannot show the question. If the contro
 
 ```
 cd ~/piratebox
-sudo bash tools/install_keypad.sh install
+sudo bash tools/update_lcd.sh install
 ```
 
 Installs the keypad program (off), the menus for twelve keys, the admin page and the labels.
@@ -290,7 +290,7 @@ It needs the LCD, the touch panel software and Flair, which are on this box sinc
 
 | Command | Does |
 |---|---|
-| `sudo bash tools/install_keypad.sh undo FOLDER` | the programs before the keypad (the folder is printed by `install`) |
+| `sudo bash tools/update_lcd.sh undo FOLDER` | the programs before the keypad (the folder is printed by `install`) |
 | `sudo bash tools/install_touch.sh activate` | starts reading the panel; refuses while `approved=no` |
 | `... install_touch.sh deactivate` | stops that; everything else stays |
 | `... install_touch.sh install` | first installation of menus, lock, trips and OLED answers (done 2026-12-18) |
@@ -452,7 +452,7 @@ The five-button interface gave exactly the pictures of the version before in 48 
 - signal strength through this lid, this tape and the labels, and from that the thresholds;
 - how much neighbours feel through the plastic, where the field spreads;
 - water, cold, the radios nearby, dips of the supply (the datasheet wants less than 0.1 V of ripple);
-- processor time with the real library and bus; `install_keypad.sh` and the service as root;
+- processor time with the real library and bus; `update_lcd.sh` and the service as root;
 - how it looks in a browser and on paper.
 
 ## 13. The alternative: five single buttons (TTP223)

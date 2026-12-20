@@ -673,6 +673,7 @@ class Warnings(unittest.TestCase):
             if change == "low":
                 bad_power(b.d, "low")
             elif change == "5v":
+                b.s = b.s | {"uv_mode": "strict"}
                 b.d["status"]["power"]["undervoltage_now"] = True
             else:
                 b.s = b.s | ({"stealth": True} if change == "stealth" else {"backlight": "off"})
@@ -740,7 +741,7 @@ class Service(unittest.TestCase):
             return panel
         d = lcd.demo("voyage", NOW)
         a = lcd.PanelActions(send=lambda path, m: self.sent.append(m) or True)
-        dm = lcd.Daemon(lcd.Hardware(f"approved={approved}"), port, lambda: self.t, lambda motion: d, lambda s: None, panel.sleep, self.tmp + "/state.json", a, self.tmp + "/lock.json")
+        dm = lcd.Daemon(lcd.Hardware(f"approved={approved}"), port, lambda: self.t, lambda motion: d, lambda s: None, panel.sleep, self.tmp + "/state.json", a, self.tmp + "/lock.json", guard=lcd.power.Guard())
         dm.d_example = d
         return dm
 

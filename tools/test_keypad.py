@@ -730,7 +730,7 @@ class Service(unittest.TestCase):
                 with open(self.tmp + p, "w") as f:
                     json.dump(v, f)
             dm = lcd.Daemon(lcd.Hardware("approved=yes"), lambda: panel, lambda: t[0], lambda motion: dict(d), lambda s: None, panel.sleep, self.tmp + "/s.json",
-                            lcd.PanelActions(send=lambda *_: True), self.tmp + "/lock.json", pad=12)
+                            lcd.PanelActions(send=lambda *_: True), self.tmp + "/lock.json", pad=12, guard=lcd.power.Guard())
             dm.step()
             for k in (RIGHT, YES):
                 t[0] += 0.5

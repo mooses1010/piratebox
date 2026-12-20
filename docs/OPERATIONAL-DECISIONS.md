@@ -6,6 +6,17 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## A weak 5 V supply and the LCD's light (2026-12-19)
+
+- Full account: `docs/LCD-20X4.md`, "Weak 5 V supply".
+- **A dip is not a fault.** 410 dips in a day, and nothing failed. The light goes off for supply that stays low, not for every report.
+- **The kernel's own sensor file, not `vcgencmd`:** it catches every dip, costs no program start, and needs no new rights.
+- **12 seconds, not 10:** the kernel's answer outlasts a dip by two to four seconds.
+- **A USB device counts only if it comes back by itself.** Unplugging looks the same as failing until then.
+- **No growing wait in Adaptive.** Further dips take their own length off the healthy count, so they can neither flicker the light nor keep it off.
+- **Strict is the old code, untouched.** Whoever had the protection off keeps it off.
+- **Nothing is reset or switched** except the LCD's light. The low-battery shutdown reads other figures in another program.
+
 ## Twelve-key touch keypad instead of five buttons (2026-12-19)
 
 - Full account: `docs/TOUCH-PANEL.md`. The MPR121 keypad is the intended panel; the five-button version stays as an alternative.

@@ -2435,7 +2435,13 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 
 ## 2026-12-19 - Twelve-key touch keypad (MPR121): software ready, NOT installed
 - **Flair was installed the same day at 17:47**; the LCD has run on it since without transfer errors.
-- **New:** `piratebox_mpr121.py`, menus, lock and preview for twelve keys, guided measurement, live figures and thresholds on `/admin/panel.php`, labels on `/admin/panel-labels.php`, `tools/install_keypad.sh` with undo. `docs/TOUCH-PANEL.md`.
-- **Nothing is live and nothing is wired.** To install: `sudo bash tools/install_keypad.sh install` (restarts only `piratebox-lcd`; reads no keypad).
+- **New:** `piratebox_mpr121.py`, menus, lock and preview for twelve keys, guided measurement, live figures and thresholds on `/admin/panel.php`, labels on `/admin/panel-labels.php`, `tools/update_lcd.sh` (then `install_keypad.sh`) with undo. `docs/TOUCH-PANEL.md`.
+- **Nothing is live and nothing is wired.** To install: `sudo bash tools/update_lcd.sh install` (restarts only `piratebox-lcd`; reads no keypad).
 - **Verified in simulation only:** driver against a simulated chip; five-button sessions give the same pictures as `a3dc05c`.
 - **Roll back to:** `a3dc05c`.
+
+## 2026-12-19 - LCD: modes for a weak 5 V supply, ready, NOT installed
+- **New:** Adaptive (default), Strict (as before), Disabled; figures on `/admin/lcd.php`; `piratebox_lcd_power.py`. `docs/LCD-20X4.md` "Weak 5 V supply".
+- **Not live yet.** To install, together with the keypad software that was waiting: `sudo bash tools/update_lcd.sh install` (restarts only `piratebox-lcd`).
+- **Verified:** rules against simulated supplies and a recorded day of real dips; the sensor file and the cost on the real Pi. The light itself not yet.
+- **Roll back to:** `85b4849`.

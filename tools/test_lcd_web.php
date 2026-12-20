@@ -36,6 +36,7 @@ $cases = [[], ['enabled' => true], ['enabled' => 1, 'seconds' => '9', 'mode' => 
     ['seconds' => 3], ['seconds' => 120, 'durations' => ['time' => 30, 'power' => 500, 'zz' => 9]], ['night' => true, 'night_from' => '24:00', 'night_to' => "06:30"],
     ['night_to' => "06:30\n"], ['heart' => 'rare', 'backlight' => 'off', 'motion' => 'visitors', 'stealth' => true, 'saver' => false, 'page' => 'mesh', 'personality' => 'no'],
     ['saver' => false, 'saver_5v' => true, 'hold_5v' => 300], ['saver_5v' => false, 'hold_5v' => 9], ['hold_5v' => 1801], ['hold_5v' => '60'],
+    ['uv_mode' => 'strict', 'saver_5v' => false], ['uv_mode' => 'x', 'saver_5v' => false], ['uv_mode' => ['off'], 'sustain_5v' => 5], ['uv_mode' => 'off', 'sustain_5v' => 121], ['sustain_5v' => '30', 'saver_5v' => true],
     ['flair' => 'max', 'fl_still' => 1, 'fl_often' => 'always', 'fl_speed' => 'fast', 'flair_at' => 'ab12'], ['flair' => 3, 'fl_turns' => false, 'flair_at' => "ab\n"],
     ['mode' => ['auto'], 'page' => null, 'pages' => 'time', 'durations' => 'x'], PIRATEBOX_LCD_DEFAULTS];
 $there = json_decode($py('print(json.dumps([l.settings(c) for c in json.load(sys.stdin)]))', json_encode($cases)), true);
@@ -122,12 +123,14 @@ preg_match('/name="csrf_token" value="([0-9a-f]+)"/', $b, $m);
 [, $head] = $get('/admin/lcd.php', ['csrf_token' => 'bad', 'enabled' => 1]);
 ok('CSRF', str_contains($head, ' 403 ') && !file_exists(PIRATEBOX_LCD_FILE));
 [, $head] = $get('/admin/lcd.php', ['csrf_token' => $m[1], 'enabled' => 1, 'mode' => 'auto', 'page' => 'time', 'seconds' => '12', 'heart' => 'rare', 'backlight' => 'auto',
-    'motion' => 'hide', 'saver_5v' => 1, 'hold_5v' => '1200', 'night' => 1, 'night_from' => '21:30', 'night_to' => '06:00',
+    'motion' => 'hide', 'uv_mode' => 'strict', 'sustain_5v' => '30', 'hold_5v' => '1200', 'night' => 1, 'night_from' => '21:30', 'night_to' => '06:00',
     'p' => ['time' => ['on' => 1, 'order' => 2, 'seconds' => '30'], 'mesh' => ['on' => 1, 'order' => 1, 'seconds' => ''], 'power' => ['order' => 3]]]);
 $s = piratebox_lcd_settings();
 ok('saved, then redirected', str_contains($head, ' 303 ') && $s['enabled'] && $s['pages'] === ['mesh', 'time'] && $s['durations'] === ['time' => 30] && $s['seconds'] === 12
     && $s['night'] && $s['night_from'] === '21:30' && $s['heart'] === 'rare' && $s['motion'] === 'hide' && !$s['personality'] && !$s['stealth']);
-ok('low battery and 5 V are separate choices', !$s['saver'] && $s['saver_5v'] && $s['hold_5v'] === 1200);
+ok('low battery and 5 V are separate choices', !$s['saver'] && $s['uv_mode'] === 'strict' && $s['sustain_5v'] === 30 && $s['hold_5v'] === 1200);
+$kept = static fn(): mixed => json_decode((string) file_get_contents(PIRATEBOX_LCD_FILE), true)['saver_5v'];
+ok('the program before the modes would still understand it', $kept() === true);
 ok('the LCD program reads the same', json_decode($py('print(json.dumps(l.settings(json.load(open(sys.stdin.read())))))', PIRATEBOX_LCD_FILE), true) == $s);
 [$b] = $get('/admin/lcd.php');
 ok('shown as saved', str_contains($b, 'Saved.') && str_contains($b, 'value="21:30"') && strpos($b, 'name="p[mesh][on]"') < strpos($b, 'name="p[time][on]"'));
@@ -144,7 +147,7 @@ file_put_contents("$tmp/d/state.json", json_encode(['at' => time(), 'state' => '
 [$live] = $get('/admin/lcd.php');
 ok('a running LCD: heart button, why it is dark, when it returns', str_contains($live, 'name="heart_now"')
     && preg_match('/Backlight off: 5 V supply was low. On again in about (2\d|30) s/', $live) === 1 && !str_contains($live, '</b>:'));
-ok('both light protections on the page', str_contains($live, 'name="saver"') && str_contains($live, 'name="saver_5v"') && str_contains($live, 'name="hold_5v"'));
+ok('both light protections on the page', str_contains($live, 'name="saver"') && str_contains($live, 'name="uv_mode"') && str_contains($live, 'value="strict" selected') && str_contains($live, 'name="sustain_5v"') && str_contains($live, 'name="hold_5v"'));
 ok('no Flair note before something was chosen on the box', !str_contains($live, 'Changed in the onboard menu'));
 ok('one animation can be asked for', str_contains($live, 'name="show_now"') && !str_contains($b, 'name="show_now"'));
 $get('/admin/lcd.php', ['csrf_token' => 'bad', 'show_now' => 'kraken']);
@@ -153,6 +156,23 @@ $get('/admin/lcd.php', ['csrf_token' => $m[1], 'show_now' => 'kraken']);
 ok('asked for by name', json_decode((string) file_get_contents(PIRATEBOX_LCD_HEART), true)['show'] === 'kraken');
 $get('/admin/lcd.php', ['csrf_token' => $m[1], 'show_now' => '../../x']);
 ok('only names', json_decode((string) file_get_contents(PIRATEBOX_LCD_HEART), true)['show'] === 'kraken');
+$sup = static fn(array $p): string => implode(' | ', piratebox_lcd_supply(['supply' => $p]));
+$p = ['mode' => 'adaptive', 'source' => 'kernel', 'low' => false, 'low_s' => null, 'acting' => false, 'why' => null, 'last_why' => 'low for 12 seconds without a break', 'dips' => 17, 'tolerated' => 16,
+    'interventions' => 1, 'longest_s' => 26, 'low_total_s' => 90, 'usb_away' => 0, 'watched_s' => 90000];
+ok('supply: figures', str_contains($sup($p), 'not low. | Protection is not stepping in. | Watched for 25 h') && str_contains($sup($p), '17 dips, 16 of them tolerated. Protection stepped in 1 time(s), last because: low for 12'));
+ok('supply: acting, and why', str_contains($sup(['low' => true, 'low_s' => 14, 'acting' => true, 'why' => 'low for 12 seconds without a break'] + $p), 'LOW, for 14 s. | Protection is stepping in: low for 12'));
+ok('supply: unknown, disabled, other source', str_contains($sup(['low' => null, 'mode' => 'off', 'source' => 'report', 'usb_away' => 1] + $p), 'unknown') && str_contains($sup(['mode' => 'off'] + $p), 'disabled; the supply is only watched')
+    && str_contains($sup(['source' => 'report'] + $p), 'two reports in a row') && str_contains($sup(['usb_away' => 1] + $p), 'unplugging'));
+ok('supply: odd or missing report', piratebox_lcd_supply([]) === [] && piratebox_lcd_supply(['supply' => 'x']) === [] && str_contains($sup(['dips' => ['x'], 'why' => 3]), 'no dip'));
+file_put_contents("$tmp/d/state.json", json_encode(['at' => time(), 'state' => 'showing', 'page' => 'time', 'dark_because' => null, 'errors' => 0, 'connects' => 1, 'supply' => ['last_why' => '<b>x'] + $p]));
+[$live] = $get('/admin/lcd.php');
+ok('supply: on the page, escaped', str_contains($live, '16 of them tolerated') && str_contains($live, '&lt;b&gt;x'));
+$get('/admin/lcd.php', ['csrf_token' => $m[1], 'enabled' => 1, 'uv_mode' => 'off', 'hold_5v' => '20']);
+ok('disabled, also for the program before', piratebox_lcd_settings()['uv_mode'] === 'off' && $kept() === false);
+$get('/admin/lcd.php', ['csrf_token' => $m[1], 'enabled' => 1, 'hold_5v' => '20']);
+ok('a page from before the update, switch off: stays off', piratebox_lcd_settings()['uv_mode'] === 'off');
+$get('/admin/lcd.php', ['csrf_token' => $m[1], 'enabled' => 1, 'saver_5v' => 1, 'hold_5v' => '20']);
+ok('a page from before the update, switch on: adaptive', piratebox_lcd_settings()['uv_mode'] === 'adaptive' && piratebox_lcd_settings()['hold_5v'] === 20);
 $was = piratebox_lcd_settings()['flair_at'];
 $get('/admin/lcd.php', ['csrf_token' => $m[1], 'enabled' => 1, 'flair' => 'max', 'fl_big' => 1, 'fl_often' => 'rare', 'fl_speed' => 'slow']);
 $s = piratebox_lcd_settings();

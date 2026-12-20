@@ -26,7 +26,7 @@ CONF=/etc/piratebox/lcd.conf
 BOOT=/boot/firmware/config.txt
 LINE="dtoverlay=i2c-gpio,bus=7,i2c_gpio_sda=5,i2c_gpio_scl=6,i2c_gpio_delay_us=2"
 MARK="# PirateBox: the 20x4 LCD's own I2C bus (docs/LCD-20X4.md)"
-PROGRAMS=(piratebox_lcd.py piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py piratebox_lcd_pages.py piratebox_lcd_panel.py piratebox_lcd_scenes.py piratebox_lcd_ui.py piratebox_touch.py)
+PROGRAMS=(piratebox_lcd.py piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py piratebox_lcd_pages.py piratebox_lcd_panel.py piratebox_lcd_power.py piratebox_lcd_scenes.py piratebox_lcd_ui.py piratebox_touch.py)
 UNIT_FILES=(piratebox-lcd.service piratebox-lcd-preview.socket piratebox-lcd-preview@.service)
 
 case "${1:-}" in

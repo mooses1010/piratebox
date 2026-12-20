@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import piratebox_lcd_flair as flair  # noqa: E402
 import piratebox_lcd_gauges as gauges  # noqa: E402
 import piratebox_lcd_pages as pages  # noqa: E402
+import piratebox_lcd_power as power  # noqa: E402
 import piratebox_lcd_scenes as scenes  # noqa: E402
 import piratebox_lcd_shows as shows  # noqa: E402
 import piratebox_lcd_ui as lcd_ui  # noqa: E402
@@ -62,8 +63,8 @@ HEART_EVERY = {"rare": (3 * 3600, 6 * 3600), "sometimes": (45 * 60, 100 * 60), "
 QUIP_EVERY = (35 * 60, 80 * 60)
 EVENT_KEEP_S = 1800.0
 HOLD_5V = (10, 1800)                # allowed "seconds of healthy 5 V before the light returns"
-HOLD_5V_MAX_S = 300.0               # repeated dips lengthen the wait, at most to this (or the setting, if longer)
-DIP_AGAIN_S = 120.0                 # a dip this soon after the light returned counts as repeated
+HOLD_5V_MAX_S = 300.0               # strict mode only: repeated dips lengthen the wait, at most to this (or the setting, if longer)
+DIP_AGAIN_S = 120.0                 # strict mode only: a dip this soon after the light returned counts as repeated
 RESYNC_S = 600.0
 WARN_S, WARN_EVERY_S = 6.0, 30.0     # a warning over the menu: how long, how often
 
@@ -72,7 +73,7 @@ WARN_S, WARN_EVERY_S = 6.0, 30.0     # a warning over the menu: how long, how of
 
 DEFAULTS = {
     "enabled": False, "mode": "auto", "page": "overview", "pages": list(pages.PAGES), "seconds": 8, "durations": {},
-    "personality": True, "heart": "sometimes", "backlight": "auto", "saver": True, "saver_5v": True, "hold_5v": 60, "stealth": False,
+    "personality": True, "heart": "sometimes", "backlight": "auto", "saver": True, "uv_mode": "adaptive", "sustain_5v": 12, "hold_5v": 20, "stealth": False,
     "night": False, "night_from": "22:00", "night_to": "07:00", "motion": "show",
     # Flair (docs/LCD-FLAIR.md); "normal" leaves everything as it was. flair_at marks a save of the admin page.
     "flair": "normal", "fl_turns": True, "fl_big": True, "fl_shows": True, "fl_events": True, "fl_oled": True, "fl_startup": True, "fl_still": False,
@@ -86,7 +87,7 @@ def settings(raw):
     the default. A missing or broken file means: off."""
     raw = raw if isinstance(raw, dict) else {}
     s = dict(DEFAULTS)
-    for k in ("enabled", "personality", "saver", "saver_5v", "stealth", "night", *FLAIR_SWITCHES):
+    for k in ("enabled", "personality", "saver", "stealth", "night", *FLAIR_SWITCHES):
         if isinstance(raw.get(k), bool):
             s[k] = raw[k]
     for k, allowed in (("mode", ("auto", "fixed")), ("page", pages.PAGES), ("heart", (*HEART_EVERY, "off")),
@@ -102,9 +103,15 @@ def settings(raw):
     sec = lambda v: isinstance(v, int) and not isinstance(v, bool) and 4 <= v <= 120  # noqa: E731
     if sec(raw.get("seconds")):
         s["seconds"] = raw["seconds"]
-    v = raw.get("hold_5v")
-    if isinstance(v, int) and not isinstance(v, bool) and HOLD_5V[0] <= v <= HOLD_5V[1]:
-        s["hold_5v"] = v
+    for k, (least, most) in (("hold_5v", HOLD_5V), ("sustain_5v", power.SUSTAIN_5V)):
+        v = raw.get(k)
+        if isinstance(v, int) and not isinstance(v, bool) and least <= v <= most:
+            s[k] = v
+    # Before the three modes there was one switch. Who had switched it off, meant it.
+    if isinstance(raw.get("uv_mode"), str) and raw["uv_mode"] in power.MODES:
+        s["uv_mode"] = raw["uv_mode"]
+    elif raw.get("saver_5v") is False:
+        s["uv_mode"] = "off"
     if isinstance(raw.get("durations"), dict):
         s["durations"] = {k: v for k, v in raw["durations"].items() if k in pages.PAGES and sec(v)}
     if isinstance(raw.get("pages"), list):
@@ -160,7 +167,7 @@ class Director:
     """Chooses the frame. Pure: data, settings and a clock in, a frame out; the
     daemon and the preview use the same one."""
 
-    def __init__(self, rng=None, greet=True, ui=None, flair_rng=None):
+    def __init__(self, rng=None, greet=True, ui=None, flair_rng=None, guard=None):
         self.rng = rng or random.Random()
         self.flair = flair.Flair(flair_rng, self._face)     # its own dice: Normal rolls as it always did
         self.flair_faces = False
@@ -184,8 +191,10 @@ class Director:
         self.baseline = False
         self.next_heart = self.next_quip = None
         self.heart_setting = None
-        self.low_5v_at, self.dips = None, 0     # last report of low 5 V; repeated dips so far
+        self.low_5v_at, self.dips = None, 0     # strict: last report of low 5 V; repeated dips so far
+        self.guard = guard or power.Guard()     # adaptive, and the figures
         self.dark_because = self.light_in_s = None
+        self.weak = False                       # a weak supply that counts, by the chosen mode
         self.heart_asked = False
 
     # moments worth marking
@@ -324,7 +333,8 @@ class Director:
 
     # light
     def _wait_5v(self, d, s, now):
-        """Seconds until the 5 V supply has been healthy for long enough; 0 = it
+        """Strict mode, as it was before there were modes: from the half-minute report.
+        Seconds until the 5 V supply has been healthy for long enough; 0 = it
         has. Every low report starts the wait again. A dip soon after the light
         came back doubles it, so a fluctuating supply does not make it blink."""
         wait = lambda: min(s["hold_5v"] * 2.0 ** self.dips, max(s["hold_5v"], HOLD_5V_MAX_S))  # noqa: E731
@@ -341,6 +351,12 @@ class Director:
         """(on, why not). Stealth means no light whatever happens."""
         self.light_in_s = None
         wait_5v = self._wait_5v(d, s, now)
+        self.guard.look(now, d["status"], s["uv_mode"], s["sustain_5v"], s["hold_5v"])
+        if s["uv_mode"] == "strict":
+            self.guard.follow_strict(wait_5v > 0, s["hold_5v"])
+        else:
+            wait_5v = self.guard.left(s["hold_5v"]) if s["uv_mode"] == "adaptive" else 0.0
+        self.weak = self.guard.acting or (s["uv_mode"] == "strict" and pages.get(d["status"], "power", "undervoltage_now") is True)
         if s["stealth"]:
             return False, "stealth"
         if s["backlight"] == "off":
@@ -349,7 +365,7 @@ class Director:
             return True, None
         if s["saver"] and pages.get(d["status"], "ups", "alert", "level") == "low":
             return False, "battery low"
-        if s["saver_5v"] and wait_5v:
+        if wait_5v or self.guard.acting:
             self.light_in_s = wait_5v
             return False, "5 V supply was low"
         if self.ui is not None and self.ui.dark and not self.ui.lock_help(now):
@@ -433,7 +449,7 @@ class Director:
             self.mode = d["mode"]
         on, self.dark_because = self.light(d, s, now, level)
         self._notice(d, now)
-        calm = level is None and d["mode"] != "emergency" and pages.get(d["status"], "power", "undervoltage_now") is not True
+        calm = level is None and d["mode"] != "emergency" and not self.weak
         fl = flair.Flair.level(d, s) if calm and on else "normal"
         self.flair_faces = calm and s["fl_oled"] and (fl != "normal" or bool(self.by_hand and self.scene))
         if s["flair"] != "normal":
@@ -926,7 +942,7 @@ class PanelActions(lcd_ui.Actions):
 
 
 class Daemon:
-    def __init__(self, hw, port_factory=None, clock=time.monotonic, gather=None, wait=None, sleep=time.sleep, state=None, actions=None, lock=None, inbox=None, pad=5):
+    def __init__(self, hw, port_factory=None, clock=time.monotonic, gather=None, wait=None, sleep=time.sleep, state=None, actions=None, lock=None, inbox=None, pad=5, guard=None):
         self.hw, self.clock, self.sleep = hw, clock, sleep
         self.open = port_factory or (lambda: open_bus(BUS, hw.address))
         self.gather = gather or pages.gather
@@ -940,7 +956,7 @@ class Daemon:
         self.actions = actions or PanelActions()
         self.ui = lcd_ui.Interface(self.actions, lcd_ui.Lock(lock))
         self.ui.use(pad)                        # a guess until the first tap, which says what it came from
-        self.director = Director(ui=self.ui)
+        self.director = Director(ui=self.ui, guard=guard or power.Guard(power.Kernel(), power.Usb()))
         self.inbox, self.taps = inbox, []
         self.d, self.d_at, self.settings = None, -1e9, settings(None)
         self.resynced = self.stated = -1e9
@@ -958,6 +974,8 @@ class Daemon:
             except (OSError, AttributeError):
                 pass
         self.port = self.screen = None
+        if self.connects and not self.tries:    # it worked until now
+            self.director.guard.fault(now, "the LCD lost its connection")
         self.retry_at = now + RETRY_S[min(self.tries, len(RETRY_S) - 1)]
         self.tries += 1
 
@@ -1015,6 +1033,8 @@ class Daemon:
             self.ui.tick(now)
         for event in taps:
             self.director.tap(event, now, self.d, usable)
+        watch = (s["uv_mode"], s["sustain_5v"], s["hold_5v"])
+        self.director.guard.look(now, self.d["status"] if self.d is not None and now - self.d_at < 10 else None, *watch)      # also without an LCD: the figures go on
         if not (s["enabled"] and self.hw.approved):
             if self.screen is not None:
                 self.close()
@@ -1037,6 +1057,7 @@ class Daemon:
                 if not self.screen.in_step():
                     # The expander lost power for a moment, and the LCD with it.
                     self.mismatches += 1
+                    self.director.guard.fault(now, "the LCD lost its power for a moment")
                     if self.mismatches >= 3:
                         self.screen.can_verify = False     # a board that cannot be read back
                         log.info("LCD backpack does not read back; it is refreshed every %d minutes only.", RESYNC_S // 60)
@@ -1059,7 +1080,8 @@ class Daemon:
         return wait
 
     def state(self, word, now):
-        is_now = (word, self.director.dark_because, self.ui.lock.locked, self.ui.opts["enabled"])
+        guard = self.director.guard
+        is_now = (word, guard.low, guard.acting, self.director.dark_because, self.ui.lock.locked, self.ui.opts["enabled"])
         if now - self.stated < 10 and is_now == getattr(self, "_word", None):
             return
         self.stated, self._word = now, is_now
@@ -1071,6 +1093,7 @@ class Daemon:
                                "held": self.ui.held, "touched_s": None if self.ui.touched < 0 else round(now - self.ui.touched),
                                "screen": self.ui.stack[-1]["name"] if self.ui.stack else None},
                      "flair": {k: (self.settings | self.ui.choice)[k] for k in lcd_ui.FLAIR} | {"onboard": bool(self.ui.choice)},
+                     "supply": guard.state(now),
                      "bytes_sent": self.screen.bytes_sent if self.screen else 0}, self.state_path)
 
     def close(self, farewell=False):

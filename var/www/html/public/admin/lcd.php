@@ -95,6 +95,8 @@ $options = static function (string $name, array $all) use ($s, $h): void {
         <ul>
             <li>Showing: <?= $h($run['page'] ?? 'nothing yet') ?></li>
             <?php if (($dark = piratebox_lcd_dark($run, microtime(true))) !== ''): ?><li><strong><?= $h($dark) ?></strong> <span class="muted">The text is still updated. Reload for the current state.</span></li><?php endif; ?>
+            <?php if ($supply = piratebox_lcd_supply($run)): ?><li>5 V supply
+                <ul><?php foreach ($supply as $line): ?><li><?= $h($line) ?></li><?php endforeach; ?></ul></li><?php endif; ?>
             <li>Address <?= $h($hw['address']) ?> on its own bus <?= $h($hw['bus']) ?>, wiring pattern <?= $h($hw['pinmap']) ?></li>
             <li>Connected <?= (int) $run['connects'] ?> time(s), <?= (int) $run['errors'] ?> error(s)<?= !empty($run['error']) ? ', last: ' . $h($run['error']) : '' ?><?= isset($run['retry_in_s']) ? ', next try in ' . (int) $run['retry_in_s'] . ' s' : '' ?></li>
         </ul>
@@ -165,7 +167,7 @@ $options = static function (string $name, array $all) use ($s, $h): void {
                 <?php endforeach; ?>
                 <p><label for="lcd-fl_often">How often animations come</label> <?php $options('fl_often', PIRATEBOX_LCD_CHOICES['fl_often']); ?></p>
                 <p><label for="lcd-fl_speed">Speed</label> <?php $options('fl_speed', PIRATEBOX_LCD_CHOICES['fl_speed']); ?></p>
-                <p class="muted">With Normal the switches have no effect. Each moving picture is followed by the plain page with every figure. Warnings, low battery, low 5 V supply and Emergency Mode always go first and end any animation at once; the light is never made to flash. Silly Mode is separate and concerns the OLED.</p>
+                <p class="muted">With Normal the switches have no effect. Each moving picture is followed by the plain page with every figure. Warnings, low battery, the 5 V protection when it steps in, and Emergency Mode always go first and end any animation at once; the light is never made to flash. Silly Mode is separate and concerns the OLED.</p>
             </fieldset>
             <fieldset>
                 <legend>Light</legend>
@@ -173,11 +175,20 @@ $options = static function (string $name, array $all) use ($s, $h): void {
                 <p><label><input type="checkbox" name="night" value="1"<?= $tick('night') ?>> Night hours</label>
                     from <input type="time" name="night_from" value="<?= $h($s['night_from']) ?>" aria-label="Night hours from"> to <input type="time" name="night_to" value="<?= $h($s['night_to']) ?>" aria-label="Night hours to"></p>
                 <p><label><input type="checkbox" name="saver" value="1"<?= $tick('saver') ?>> Light off while the battery is low</label></p>
-                <p><label><input type="checkbox" name="saver_5v" value="1"<?= $tick('saver_5v') ?>> Light off when the 5 V supply is low</label>, until it was healthy for
-                    <input type="number" name="hold_5v" min="<?= PIRATEBOX_LCD_HOLD_5V[0] ?>" max="<?= PIRATEBOX_LCD_HOLD_5V[1] ?>" value="<?= (int) $s['hold_5v'] ?>" aria-label="Seconds of healthy 5 V supply before the light returns"> seconds</p>
-                <p class="muted">If the supply drops again within two minutes of the light coming back, the wait doubles, up to five minutes, so that the light does not blink. These two only concern the light; the automatic low-battery shutdown is separate.</p>
                 <p><label><input type="checkbox" name="stealth" value="1"<?= $tick('stealth') ?>> Stealth: no light at all, not even for warnings</label></p>
                 <p class="muted">The usual backpack can only switch the light on and off, not dim it.</p>
+            </fieldset>
+            <fieldset>
+                <legend>Weak 5 V supply</legend>
+                <p><label for="lcd-uv_mode">When the Pi reports low supply, switch the light off</label> <?php $options('uv_mode', PIRATEBOX_LCD_CHOICES['uv_mode']); ?></p>
+                <ul>
+                    <li><strong>Adaptive</strong> lets short dips pass, also repeated ones; light and animations go on. It steps in when the supply stays low for the time below, was low for 40 of the last 60 seconds, or when the LCD or a USB device loses its connection at the same moment and comes back by itself.</li>
+                    <li><strong>Strict</strong> is how it was before: the light goes off and animations stop as soon as a half-minute report says low. If that happens again within two minutes of the light coming back, the wait doubles, up to five minutes.</li>
+                    <li><strong>Disabled</strong> never touches the LCD for this. Dips are still counted here, and logged and shown everywhere else as before.</li>
+                </ul>
+                <p><label for="lcd-sustain_5v">Adaptive: step in after</label> <input type="number" id="lcd-sustain_5v" name="sustain_5v" min="<?= PIRATEBOX_LCD_SUSTAIN_5V[0] ?>" max="<?= PIRATEBOX_LCD_SUSTAIN_5V[1] ?>" value="<?= (int) $s['sustain_5v'] ?>"> seconds of low supply</p>
+                <p><label for="lcd-hold_5v">Adaptive and Strict: light on again after</label> <input type="number" id="lcd-hold_5v" name="hold_5v" min="<?= PIRATEBOX_LCD_HOLD_5V[0] ?>" max="<?= PIRATEBOX_LCD_HOLD_5V[1] ?>" value="<?= (int) $s['hold_5v'] ?>"> healthy seconds</p>
+                <p class="muted">The Pi only says "low" or "not low", never how low, and its report outlasts a dip by two to four seconds. The automatic low-battery shutdown is separate and not affected by any of this.</p>
             </fieldset>
             <fieldset>
                 <legend>Privacy</legend>

@@ -129,18 +129,65 @@ Therefore:
    feed the LCD from the battery board's own USB-A socket instead. It is the same
    5 V, but not through those contacts; ground must still be joined at the shifter.
 
-By default the light goes out by itself in two cases, each with its own switch on the
-admin page. The text is still updated in the dark.
+The light can go out by itself in two cases, each with its own setting on the admin page.
+The text is still updated in the dark, and the page says why it is dark and when the light returns.
 
 - **Battery low:** for as long as it is low.
-- **5 V supply low:** until it was healthy for 60 seconds (10 to 1800 can be chosen).
-  Every further dip starts the wait again. A dip within two minutes of the light coming
-  back doubles the wait, up to five minutes, so the light cannot blink. The supply is
-  reported every 30 seconds, so short dips between two reports are not seen.
+- **Weak 5 V supply:** below. Neither has anything to do with the automatic shutdown.
 
-The admin page says why the light is off and when it returns. This was ten minutes
-until a six-second dip on 2026-12-18 left a working LCD dark for over ten.
-Neither has anything to do with the automatic shutdown.
+### Weak 5 V supply
+
+| Mode | What it does |
+|---|---|
+| **Adaptive** (default) | short dips pass, also repeated ones: light, animations and menus go on |
+| **Strict** | as it was until 2026-12-19: one low report switches the light off and ends animations |
+| **Disabled** | never touches the LCD; the supply is watched and counted all the same |
+
+**Adaptive steps in** when the supply
+
+- stayed low for 12 seconds without a break (5 to 120 can be chosen), or
+- was low for 40 of the last 60 seconds, or
+- was low while the LCD lost its connection or its power, or a USB device lost its connection
+  **and came back by itself** within 15 seconds. One that only leaves may have been unplugged: it
+  is mentioned on the admin page and changes nothing.
+
+**The light returns after 20 healthy seconds** (10 to 1800). A further dip takes its own length
+off that count instead of starting it again. There is no growing wait: in a day of real dips the
+light would have gone out three times, never twice within ten minutes. It is always dark for at least 20
+seconds and then lit for at least about 12, so it cannot flicker; only a hardware fault may come sooner.
+
+**Where the figure comes from.** The kernel asks the firmware every two seconds whether the supply
+was low since its last question, and keeps the answer in a file (`in0_lcrit_alarm` of the `rpi_volt`
+sensor). The LCD program reads that once a second: no dip is missed, and the firmware is not asked
+once more. Three things follow:
+
+- It says **low or not low**, below about 4.63 V, and never how low.
+- It lasts two to four seconds longer than the dip. Compared on this box: 3.3 s of low supply, 6 s in
+  the kernel's log. That is why the default is 12 and not 10.
+- "Low since boot" in `vcgencmd get_throttled` (`0x50000`) is history and decides nothing.
+
+Without that file the half-minute report is used; two reports in a row must then say low. Without any
+report nothing new is switched off, and a light that is off returns after two minutes.
+
+**Strict** keeps its old rules: the half-minute report, every low report starts the wait again, and a dip
+within two minutes of the light coming back doubles it, up to five minutes. The half-minute report is why it
+seemed so touchy: a dip of four seconds that fell on a report counted for half a minute and more.
+
+**Why not stricter by default** (24 hours to 2026-12-19, 410 dips in the kernel's log): 390 were shorter than
+10 seconds there, the longest 26. No USB device was lost near any of them. Strict would have
+switched the light off about 70 times, for about an hour or more together; Adaptive 3 times, for under
+four minutes. Many of these dips came while test programs ran. And at 3.3 V the light is a small
+load: switching it off is a precaution, not a cure. The cure is the supply (`POWER-INTEGRITY-DIAGNOSIS.md`).
+
+**On the admin page:** whether the supply is low now, whether the protection is stepping in and
+why, and since the service started how many dips there were, how many were tolerated and how often it
+stepped in. A lasting record is the kernel's log: `journalctl -k | grep -i voltage`. The daily counts of
+`device-history.json`, the OLED, the Live Display and the half-minute report are unchanged.
+
+**From before the modes:** light off at low supply switched on becomes Adaptive, switched off becomes
+Disabled, and the chosen seconds stay. If the previous program is put back, it still understands the file.
+
+Cost: 0.07 % of one processor core, no program started, nothing written to the card.
 
 ## 3. What it shows
 
@@ -489,6 +536,7 @@ off at low supply, stealth, and privacy for speed and trips.
 |---|---|
 | `piratebox_lcd_panel.py` | the panel: frames, bytes, differences, simulated controller |
 | `piratebox_lcd_pages.py` | reading the reports, the pages, the warnings |
+| `piratebox_lcd_power.py` | is the 5 V supply low, and should the light go off for it |
 | `piratebox_lcd_scenes.py` | the heart and the greetings |
 | `piratebox_lcd_flair.py`, `_gauges.py`, `_shows.py` | optional animated presentation, `docs/LCD-FLAIR.md` |
 | `piratebox_lcd.py` | choosing what to show, the service, preview, commands |
@@ -578,7 +626,7 @@ After activating:
 | Light on, nothing else | contrast screw; then the pin pattern |
 | One or two rows of solid blocks | not set up: address, pin pattern or SDA/SCL |
 | Nonsense characters | supply dips, or a loose wire; it recovers within seconds, look at the 5 V |
-| Dark, "backlight off: 5 V supply was low" on the admin page | working as intended |
+| Dark, "backlight off: 5 V supply was low" on the admin page | the supply stayed low; the line "5 V supply" there says why. Section 2, "Weak 5 V supply" |
 | "The LCD does not answer" | power, ground, SDA/SCL swapped, shifter's LV or HV missing |
 | `/dev/i2c-7` missing | step 2 or its reboot is missing |
 | Anything else in PirateBox behaves oddly | `sudo bash tools/install_lcd.sh deactivate`, shut down, power off, unplug the LCD |

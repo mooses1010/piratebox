@@ -303,16 +303,16 @@ class Course(unittest.TestCase):
             d["status"]["ups"]["alert"]["level"] = "critical"
 
         def low_5v(d):
-            d["status"]["power"]["undervoltage_now"] = True
+            d["status"]["power"]["undervoltage_now"] = True        # strict mode; the others: test_lcd_power.py
 
         def emergency(d):
             d["mode"] = "emergency"
         for what in (critical, low_5v, emergency):
-            r = Run().until_show()
+            r = Run(uv_mode="strict").until_show()
             what(r.d)
             r.step()
             self.assertIsNone(r.dir.scene, what.__name__)
-            plain = Run(flair="normal")
+            plain = Run(flair="normal", uv_mode="strict")
             what(plain.d)
             plain.step()
             self.assertEqual(r.light, plain.light)
@@ -326,7 +326,7 @@ class Rules(unittest.TestCase):
         """Over the same course of events Flair switches the light exactly as Normal does."""
         course = []
         for level in flair.LEVELS:
-            r, lights = Run(flair=level), []
+            r, lights = Run(flair=level, uv_mode="strict"), []
             for minute in range(40):
                 r.d["status"]["power"]["undervoltage_now"] = minute in (5, 6, 20)
                 r.d["status"]["ups"]["alert"]["level"] = "low" if 30 <= minute < 33 else "normal"
@@ -555,7 +555,7 @@ class Service(unittest.TestCase):
 
         def gather(motion="show"):
             return lcd.demo("home", NOW + self.now)
-        d = lcd.Daemon(hw, port_factory=lambda: sim, clock=lambda: self.now, gather=gather, wait=lambda s: None, sleep=sim.sleep,
+        d = lcd.Daemon(hw, guard=lcd.power.Guard(), port_factory=lambda: sim, clock=lambda: self.now, gather=gather, wait=lambda s: None, sleep=sim.sleep,
                        state=os.path.join(self.dir, "state"), actions=lcd.PanelActions(send=lambda *a: self.sent.append(a) or True))
         return d
 

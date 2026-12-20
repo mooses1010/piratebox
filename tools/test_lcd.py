@@ -430,7 +430,7 @@ class Directing(unittest.TestCase):
                 expect(self, p, frame)                                            # and nothing of the heart is left
         d, director = self.beating()
         d["status"]["power"]["undervoltage_now"] = True
-        self.assertNotEqual(shown(director.tick(d, lcd.settings({}), 50.3)[0]), shown(scenes.heart("small")))
+        self.assertNotEqual(shown(director.tick(d, lcd.settings({"uv_mode": "strict"}), 50.3)[0]), shown(scenes.heart("small")))
         self.assertIsNone(director.scene)
 
     def test_critical_holds_the_screen_and_warning_shares_it(self):
@@ -509,22 +509,22 @@ class Directing(unittest.TestCase):
         d["status"]["ups"]["alert"]["level"] = "low"
         self.assertFalse(light(d, {}))
         self.assertTrue(light(d, {"saver": False}))
-        director, d = lcd.Director(), at(12)
+        director, d, old = lcd.Director(), at(12), {"uv_mode": "strict", "hold_5v": 60}
         d["status"]["power"]["undervoltage_now"] = True
-        self.assertFalse(light(d, {}, director, 0.0))
+        self.assertFalse(light(d, old, director, 0.0))
         d["status"]["power"]["undervoltage_now"] = False
-        self.assertFalse(light(d, {}, director, 59.0))
+        self.assertFalse(light(d, old, director, 59.0))
         self.assertEqual(director.light_in_s, 1.0)
-        self.assertTrue(light(d, {}, director, 60.0))
+        self.assertTrue(light(d, old, director, 60.0))
         self.assertIsNone(director.light_in_s)
 
     def test_light_and_the_5_volts(self):
         def run(dips, until, s=None, level=None, mode="normal"):
-            """Dips as (from, to); -> [(second, on), ...] at every change."""
+            """Strict mode: as it was before there were modes. Dips as (from, to); -> [(second, on), ...] at every change."""
             director, out = lcd.Director(), []
             d = lcd.demo("home", NOW)
             d["mode"], d["status"]["ups"]["alert"]["level"] = mode, level or "normal"
-            s, urgent = lcd.settings(s or {}), pages.urgent(d)[0]
+            s, urgent = lcd.settings({"uv_mode": "strict", "hold_5v": 60} | (s or {})), pages.urgent(d)[0]
             for t in range(until):
                 d["status"]["power"]["undervoltage_now"] = any(a <= t < b for a, b in dips)
                 on = director.light(d, s, float(t), urgent)[0]
@@ -533,10 +533,10 @@ class Directing(unittest.TestCase):
             return out
         self.assertEqual(run([(100, 130)], 400), [(0, True), (100, False), (189, True)])      # 60 s after the last low report
         self.assertEqual(run([(100, 130)], 400, {"hold_5v": 20}), [(0, True), (100, False), (149, True)])
-        self.assertEqual(run([(100, 130)], 400, {"saver_5v": False}), [(0, True)])
+        self.assertEqual(run([(100, 130)], 400, {"uv_mode": "off"}), [(0, True)])
         self.assertEqual(run([(100, 130)], 400, {"saver": False})[1], (100, False))           # independent
-        self.assertEqual(run([], 10, {"saver_5v": False}, "low"), [(0, False)])
-        self.assertEqual(run([(100, 130)], 400, {"saver": False, "saver_5v": False}, "low"), [(0, True)])
+        self.assertEqual(run([], 10, {"uv_mode": "off"}, "low"), [(0, False)])
+        self.assertEqual(run([(100, 130)], 400, {"saver": False, "uv_mode": "off"}, "low"), [(0, True)])
         self.assertEqual(run([(100, 130)], 400, level="critical"), [(0, True)])               # those two outrank it
         self.assertEqual(run([(100, 130)], 400, mode="emergency"), [(0, True)])
         self.assertEqual(run([(100, 130)], 400, {"stealth": True}), [(0, False)])
@@ -550,9 +550,9 @@ class Directing(unittest.TestCase):
         self.assertEqual(run([(0, 1), (70, 71), (200, 201), (450, 451)], 900, {"hold_5v": 1800}), [(0, False)])
 
     def test_light_settings(self):
-        self.assertEqual([lcd.settings({"hold_5v": v})["hold_5v"] for v in (10, 1800, 9, 1801, "60", True, None, 90.0)], [10, 1800, 60, 60, 60, 60, 60, 60])
+        self.assertEqual([lcd.settings({"hold_5v": v})["hold_5v"] for v in (10, 1800, 9, 1801, "60", True, None, 90.0)], [10, 1800, 20, 20, 20, 20, 20, 20])
         old = lcd.settings({"enabled": True, "saver": True})          # a file from before the two were separate
-        self.assertEqual((old["saver"], old["saver_5v"], old["hold_5v"]), (True, True, 60))
+        self.assertEqual((old["saver"], old["uv_mode"], old["hold_5v"]), (True, "adaptive", 20))
 
 
 class Service(unittest.TestCase):
@@ -575,7 +575,7 @@ class Service(unittest.TestCase):
             self.opened.append(self.t)
             return self.sim
         lcd.log.setLevel("CRITICAL")
-        d = lcd.Daemon(lcd.Hardware(conf), factory, lambda: self.t, lambda motion: self.data, sleep=self.sim.sleep, state=self.state)
+        d = lcd.Daemon(lcd.Hardware(conf), factory, lambda: self.t, lambda motion: self.data, sleep=self.sim.sleep, state=self.state, guard=lcd.power.Guard())
         d.director.greet = False
         return d
 
@@ -637,7 +637,7 @@ class Service(unittest.TestCase):
         self.assertEqual(self.sim.faults, [])
 
     def test_the_report_says_when_the_light_returns(self):
-        self.put(enabled=True, personality=False)
+        self.put(enabled=True, personality=False, uv_mode="strict", hold_5v=60)
         d = self.daemon()
         self.spin(d, 20)
         self.assertIsNone(json.load(open(self.state))["light_at"])

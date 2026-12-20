@@ -18,7 +18,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN=/usr/local/bin
 KEPT=/var/lib/piratebox-lcd
 OLD=(piratebox_lcd.py piratebox_lcd_pages.py piratebox_lcd_panel.py piratebox_lcd_scenes.py piratebox_lcd_ui.py)
-NEW=(piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py)
+NEW=(piratebox_lcd_power.py piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py)
 
 lcd_ready() {
     python3 -c 'import json,sys,time

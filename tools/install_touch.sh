@@ -26,7 +26,7 @@ UNITS=/etc/systemd/system
 CONF=/etc/piratebox/touch.conf
 BUS1=$UNITS/piratebox-touch.service.d/bus.conf      # only for a keypad on bus 1
 KEPT=/var/lib/piratebox-touch
-LCD=(piratebox_touch.py piratebox_mpr121.py piratebox_lcd.py piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py piratebox_lcd_pages.py piratebox_lcd_panel.py piratebox_lcd_scenes.py piratebox_lcd_ui.py)
+LCD=(piratebox_touch.py piratebox_mpr121.py piratebox_lcd.py piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py piratebox_lcd_pages.py piratebox_lcd_panel.py piratebox_lcd_power.py piratebox_lcd_scenes.py piratebox_lcd_ui.py)
 TRIP=piratebox_trip.py
 PRIVATE=/run/piratebox-esp32/gnss-private.json
 
