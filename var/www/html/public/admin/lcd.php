@@ -7,7 +7,7 @@ piratebox_admin_session_start();
 // preview and read-only diagnostics. The preview works without an LCD.
 
 require_once __DIR__ . '/../../includes/mesh.php';
-require_once __DIR__ . '/../../includes/lcd.php';
+require_once __DIR__ . '/../../includes/touch.php';
 
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex');
@@ -121,7 +121,7 @@ $options = static function (string $name, array $all) use ($s, $h): void {
 
         <h2>With the five buttons <span class="section-tag">changes nothing</span></h2>
         <p class="muted">The menus as they work with the <a href="/admin/panel.php">touch panel</a>, with example data.</p>
-        <div id="panel-preview" data-fetch="/admin/panel.php?fetch=preview" data-token="<?= $h($_SESSION['csrf_token']) ?>"></div>
+        <div id="panel-preview" data-pad="12" data-labels="<?= $h(json_encode(array_values(piratebox_touch_labels(piratebox_touch_settings())))) ?>" data-fetch="/admin/panel.php?fetch=preview" data-token="<?= $h($_SESSION['csrf_token']) ?>"></div>
 
         <h2>Settings</h2>
         <form method="post" class="lcd-form">

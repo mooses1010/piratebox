@@ -4,8 +4,8 @@ Big figures, moving instruments, page turns, full-screen animations. Optional, o
 until chosen. Wiring, light and warnings: `docs/LCD-20X4.md`. Menus and buttons:
 `docs/TOUCH-PANEL.md`.
 
-**State on 2026-12-19: finished and tested in simulation, not yet installed and not
-yet seen on the real glass.** Section 8 installs it, section 9 says what to look at.
+**State on 2026-12-19: installed, running on the real LCD without transfer errors.**
+How it looks on the real glass is the operator's to judge: section 9.
 
 ## 1. Three levels
 

@@ -776,6 +776,25 @@ class Flair:
         rng = random.Random(self.rng.random())
         return name, paced(SHOWS[name][2](d, rng, level == "max", **more), STEP[level] / STEP["max"] * SPEED[s["fl_speed"]])
 
+    def pictures(self, page, d, s, seconds=6.0):
+        """Every animated picture of a page, one after the other, or None."""
+        from piratebox_lcd_gauges import GAUGES, Look
+        d = {"sun": {}, "trace": {}} | d
+        level = s["flair"] if s["flair"] in STEP else "flair"
+        able = [m for m in GAUGES.get(page, ()) if m(Look(self, d, s, level)) is not None]
+        if not able:
+            return None
+        step = self.step(s, level)
+
+        def play():
+            for make in able:
+                look, t = Look(self, d, s, level), 0.0
+                look.make = make
+                while t < seconds:
+                    yield look.draw(9.0 if s["fl_still"] else t), step
+                    t += step
+        return play()
+
     def dress(self, name, d, s, level, **more):
         """The bigger version of a familiar moment, or None."""
         show = {"hello": "boot" if s["fl_startup"] else None, "voyage": "voyage-ends" if more.get("ends") else "voyage-begins",

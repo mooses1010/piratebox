@@ -31,7 +31,9 @@ $py = static function (string $code, string $in = '') use ($repo): string {
 
 // --- PHP and Python agree ------------------------------------------------------
 $cases = [[], ['enabled' => true, 'reply' => false], ['enabled' => 1, 'timeout' => '30', 'trips' => null], ['timeout' => 9], ['timeout' => 600, 'min_ms' => 20, 'max_ms' => 3000, 'gap_ms' => 500, 'lock_after' => 240],
-    ['lock_after' => 241, 'max_ms' => 399], ['lock_after' => 5.5], ['unlock' => '1353'], ['unlock' => '1212'], ['unlock' => '13131'], ['unlock' => "514253\n"], ['unlock' => 514253], ['unlock' => '135135135'], ['timeout' => true]];
+    ['lock_after' => 241, 'max_ms' => 399], ['lock_after' => 5.5], ['unlock' => '1353'], ['unlock' => '1212'], ['unlock' => '13131'], ['unlock' => "514253\n"], ['unlock' => 514253], ['unlock' => '135135135'], ['timeout' => true],
+    ['unlock12' => '1 2 3 4 5'], ['unlock12' => '3 10 2 12 1 8'], ['unlock12' => "1 12 3 10 6 4\n"], ['thresholds' => '12'], ['thresholds' => '2'], ['thresholds' => 12], ['thresholds' => '9 9 9 9 9 9 9 9 9 9 9 60'], ['thresholds' => '9 9'],
+    ['key10' => 'shows', 'key11' => 'none', 'key12' => 'reboot'], ['key10' => null, 'key11' => ['x']]];
 $there = json_decode($py('print(json.dumps([l.touch.settings(c if isinstance(c, dict) else {}) for c in json.load(sys.stdin)]))', json_encode($cases)), true);
 foreach ($cases as $i => $c) {
     $here = piratebox_touch_clean($c);
@@ -46,6 +48,17 @@ for ($n = 0; $n < 400; $n++) {
     $all[] = $code;
 }
 ok('the same unlock sequences are allowed', json_decode($py('print(json.dumps([l.touch.good_unlock(c) for c in json.load(sys.stdin)]))', json_encode($all)), true) === array_map('piratebox_touch_good_unlock', $all));
+$all = [];
+for ($n = 0; $n < 500; $n++) {
+    $code = [];
+    for ($i = 0, $len = 4 + $n % 6; $i < $len; $i++) $code[] = ($n * 5 + $i * (5 + $n % 7)) % 13;
+    $all[] = implode(' ', $code);
+}
+$both = json_decode($py('print(json.dumps([l.touch.good_unlock12(c) for c in json.load(sys.stdin)]))', json_encode($all)), true);
+ok('the same keypad sequences are allowed, some of each', $both === array_map('piratebox_touch_good_unlock12', $all) && in_array(true, $both, true) && in_array(false, $both, true));
+$there = json_decode($py('import piratebox_mpr121 as m; print(json.dumps([[[k[0], k[1]] for k in l.touch.KEYS.values()], l.touch.CHOICES, l.touch.CHOSEN, l.touch.UNLOCK12, m.ELECTRODES, l.touch.Hardware("").electrodes]))'), true);
+ok('the same keys, choices and electrodes', $there === [array_map(static fn($k) => [$k[0], $k[1]], array_values(PIRATEBOX_TOUCH_KEYS)), PIRATEBOX_TOUCH_CHOICES, PIRATEBOX_TOUCH_CHOSEN, PIRATEBOX_TOUCH_UNLOCK12,
+    array_column(PIRATEBOX_TOUCH_KEYS, 2), array_column(PIRATEBOX_TOUCH_KEYS, 2)]);
 ok('the same pins', json_decode($py('print(json.dumps(["GPIO%d" % p for p in l.touch.PINS]))'), true) === array_column(PIRATEBOX_TOUCH_PINS, 0));
 $wiring = array_column(json_decode((string) file_get_contents("$web/data/gpio-wiring.json"), true), null, 'bcm');
 foreach (PIRATEBOX_TOUCH_PINS as [$gpio, $pin]) ok("$gpio in the wiring table", ($wiring[$gpio]['physical_pin'] ?? '') === (string) $pin);
@@ -95,23 +108,30 @@ ok('page answers, not cached', str_contains($head, ' 200 ') && str_contains($hea
 ok('no PHP errors', !preg_match('~(Warning|Notice|Fatal error|Deprecated)</b>~', $b));
 ok('says that no panel is approved', str_contains($b, 'No panel is approved'));
 ok('no lock button without the LCD program', !str_contains($b, 'name="lock"'));
-ok('never 5 V, and every pin', str_contains($b, 'Never 5 V') && str_contains($b, '<td>GPIO26</td><td>37</td>'));
-ok('nothing about hardware can be set here', !preg_match('/name="(approved|order|pins?)"/', $b));
+ok('never 5 V, and every pin', str_contains($b, 'never 5 V') && str_contains($b, 'Never 5 V') && str_contains($b, 'GPIO5, pin 29') && str_contains($b, '<td>GPIO26</td><td>37</td>'));
+ok('nothing about hardware can be set here', !preg_match('/name="(approved|order|pins?|bus|address|electrodes|panel)"/', $b));
 ok('no shutdown, restart or mode switch is offered', !preg_match('/name="[^"]*(shutdown|reboot|poweroff|emergency)/i', $b));
 [$x] = $get('/admin/panel.php', null, ['X-No-Socket: 1']);
 ok('without the software: plain words, the form still works', str_contains($x, 'not installed') && str_contains($x, 'name="unlock"') && !str_contains($x, '</b>:'));
 preg_match('/name="csrf_token" value="([0-9a-f]+)"/', $b, $m);
-$form = ['csrf_token' => $m[1], 'enabled' => 1, 'trips' => 1, 'timeout' => '45', 'lock_after' => '10', 'unlock' => '2 4 1 5 3', 'min_ms' => '50', 'max_ms' => '1000', 'gap_ms' => '150'];
+$form = ['csrf_token' => $m[1], 'enabled' => 1, 'trips' => 1, 'timeout' => '45', 'lock_after' => '10', 'unlock' => '2 4 1 5 3', 'min_ms' => '50', 'max_ms' => '1000', 'gap_ms' => '150',
+    'unlock12' => '3, 10, 2, 12, 1, 8', 'thresholds' => '9 9 9 9 9 9 9 9 9 9 9 14', 'key10' => 'shows', 'key11' => 'display', 'key12' => 'lock'];
 
 [, $head] = $get('/admin/panel.php', ['csrf_token' => 'bad'] + $form);
 ok('CSRF', str_contains($head, ' 403 ') && !file_exists(PIRATEBOX_TOUCH_FILE));
 $get('/admin/panel.php', $form);
 $s = piratebox_touch_settings();
-ok('saved', $s === ['enabled' => true, 'reply' => false, 'play' => false, 'trips' => true, 'night_wake' => false, 'hints' => false, 'timeout' => 45, 'min_ms' => 50, 'max_ms' => 1000, 'gap_ms' => 150, 'lock_after' => 10, 'unlock' => '24153']);
+ok('saved', $s === ['enabled' => true, 'reply' => false, 'play' => false, 'trips' => true, 'night_wake' => false, 'hints' => false, 'timeout' => 45, 'min_ms' => 50, 'max_ms' => 1000, 'gap_ms' => 150, 'lock_after' => 10, 'unlock' => '24153',
+    'unlock12' => '3 10 2 12 1 8', 'thresholds' => '9 9 9 9 9 9 9 9 9 9 9 14', 'key10' => 'shows', 'key11' => 'display', 'key12' => 'lock']);
 ok('the programs read the same', json_decode($py('print(json.dumps(l.touch.settings(l.touch.read_json(sys.stdin.read()))))', PIRATEBOX_TOUCH_FILE), true) == $s);
 $get('/admin/panel.php', ['unlock' => '1 2 3 4'] + $form);
 [$b] = $get('/admin/panel.php');
 ok('a weak sequence is refused with a reason, the old one stays', str_contains($b, 'too easy to touch by accident') && piratebox_touch_settings() === $s);
+foreach ([['unlock12' => '1 2 3 4 5'], ['thresholds' => '99'], ['thresholds' => ['x']], ['key10' => 'reboot'], ['key12' => ['lock']]] as $i => $bad) {
+    $get('/admin/panel.php', $bad + $form);
+    [$b] = $get('/admin/panel.php');
+    ok("bad keypad setting $i changes nothing", str_contains($b, 'Nothing was changed') && piratebox_touch_settings() === $s);
+}
 $get('/admin/panel.php', ['timeout' => '5'] + $form);
 [$b] = $get('/admin/panel.php');
 ok('a number outside its limits too', str_contains($b, 'outside its limits') && piratebox_touch_settings() === $s);
@@ -130,14 +150,21 @@ ok('asked to open', $r['locked'] === false && preg_match('/^[0-9a-f]{16}$/', $r[
 $d = json_decode($x, true);
 ok('live state', $d['touch']['state']['levels'] === [0, 1, 0, 0, 0] && $d['panel']['locked'] === true);
 
-$q = ['data' => 'home', 'edges' => [[500, 5, 1], [620, 5, 0]], 'until' => 800];
+$q = ['pad' => 5, 'data' => 'home', 'edges' => [[500, 5, 1], [620, 5, 0]], 'until' => 800];
 [, $head] = $get('/admin/panel.php?fetch=preview', json_encode($q));
 ok('the preview needs the token', str_contains($head, ' 403 '));
 $tok = ["X-CSRF-Token: $m[1]"];
 [$x] = $get('/admin/panel.php?fetch=preview', json_encode($q), $tok);
 $d = json_decode($x, true);
-ok('the preview opens the menu', ($d['ok'] ?? false) && $d['steps'][0]['k'][4] === 'Close menu' && $d['code'] === '24153' && count($d['steps'][0]['p']['cells']) === 80);
+ok('the preview opens the menu', ($d['ok'] ?? false) && $d['steps'][0]['k'][4] === 'Close menu' && implode('', $d['code']) === '24153' && count($d['steps'][0]['p']['cells']) === 80);
 file_put_contents("$tmp/t/answer.json", $x);
+[$x] = $get('/admin/panel.php?fetch=preview', json_encode(['data' => 'home', 'edges' => [[500, 3, 1], [620, 3, 0]], 'until' => 800]), $tok);
+$d = json_decode($x, true);
+ok('the keypad is the usual preview, with the chosen key', ($d['ok'] ?? false) && count($d['steps'][0]['k']) === 12 && $d['steps'][0]['k'][9] === 'Shows' && $d['code'][1] === 'SHOWS');
+[$b] = $get('/admin/panel-labels.php');
+ok('labels: real size, every word', str_contains($b, 'width="58.3mm"') && str_contains($b, '>SHOWS</text>') && substr_count($b, '<g transform') === 12 && !str_contains($b, '</b>:'));
+[$b] = $get('/admin/panel-labels.php?w=50,5&dx=99&look=dark&h=<x>');
+ok('labels: odd measures fall back', str_contains($b, 'width="60.5mm"') && str_contains($b, 'value="15.24"') && !str_contains($b, '<x>'));
 foreach (['', '[]', '{"edges":[["a",1,1],[1,2],{"x":1}],"data":["x"],"until":"z","locked":1}', str_repeat('[', 5000)] as $i => $odd) {
     [$x] = $get('/admin/panel.php?fetch=preview', $odd === '' ? ' ' : $odd, $tok);
     ok("odd question $i", (json_decode($x, true)['ok'] ?? null) === true);

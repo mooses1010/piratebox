@@ -1,7 +1,7 @@
-# Five capacitive touch buttons (docs/TOUCH-PANEL.md). Installed but NOT enabled:
+# The touch panel's input (docs/TOUCH-PANEL.md). Installed but NOT enabled:
 # tools/install_touch.sh activate, after the wiring checklist.
 #
-# Reads five GPIO inputs and passes button numbers on. Deliberately not the
+# Reads the keypad, or five GPIO inputs, and passes key numbers on. Deliberately not the
 # piratebox-gpio account: that one may run `systemctl poweroff` for the old
 # button. This one is created for the running service only and may do nothing.
 [Unit]
@@ -14,7 +14,7 @@ StartLimitBurst=4
 [Service]
 Type=simple
 DynamicUser=yes
-SupplementaryGroups=gpio
+SupplementaryGroups=gpio i2c
 ExecStart=/usr/bin/python3 -I /usr/local/bin/piratebox_touch.py daemon
 Restart=on-failure
 RestartSec=30
@@ -30,6 +30,8 @@ TasksMax=8
 
 DevicePolicy=closed
 DeviceAllow=/dev/gpiochip0 rw
+# The LCD's bus. A keypad on bus 1 gets that one instead, from `activate` (touch.conf: bus=1).
+DeviceAllow=/dev/i2c-7 rw
 NoNewPrivileges=yes
 ProtectHome=yes
 ProtectSystem=strict

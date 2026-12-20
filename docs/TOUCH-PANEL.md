@@ -1,54 +1,74 @@
-# The five-button touch panel and the onboard menus
+# The touch panel and the onboard menus
 
-Five TTP223 touch modules behind the enclosure's clear lid, menus on the 20x4 LCD,
-faces on the OLED, and a lock against accidental touches.
+A twelve-key capacitive keypad (MPR121) behind the enclosure's clear lid, menus on the
+20x4 LCD, faces on the OLED, and a lock against accidental touches.
 
-**State on 2026-12-18: software finished and tested without a panel. The buttons are
-not wired, not approved and not read.** What only the real hardware can tell is
-listed in section 4. The old mechanical button keeps working until section 9.
+**State on 2026-12-19: software finished and tested on a simulated keypad. The keypad has
+not arrived, is not wired, not approved and not read.** What only the real hardware can
+tell is in sections 4 and 12. The old mechanical button keeps working until section 9.
 
-Off three times over, like the LCD: `piratebox-touch.service` is not enabled,
-`/etc/piratebox/touch.conf` says `approved=no`, and the switch on the admin page is
-off. Without a panel the LCD behaves exactly as before (a test compares them).
+The first design, five single TTP223 modules, stays available as an alternative
+(`panel=ttp223`, section 13). Same menus, same filter, same lock.
 
-## 1. The buttons
+Off three times over: `piratebox-touch.service` is not enabled, `/etc/piratebox/touch.conf`
+says `approved=no`, and the switch on the admin page is off.
 
-| Button (top to bottom) | Label | Does |
-|---|---|---|
-| 1 | ▲ UP | previous entry or page; **YES** to a question |
-| 2 | OK | select; **NO** to a question |
-| 3 | ▼ DOWN | next entry or page |
-| 4 | BACK | one step back; leaves a question without doing anything |
-| 5 | MENU | main menu; again: closes it |
-
-Labels for the lid, in this order: `▲` `OK` `▼` `BACK` `MENU`, with the small figures
-1 to 5 beside them. The figures matter: questions and the unlock sequence use them.
-
-There are no hidden functions: no long press, no double tap, no two buttons at once.
-A tap counts when the finger leaves. The only place where a button means something
-else is a question, and the display then says so:
+## 1. The keys
 
 ```
- Start a new trip?
-
-1:YES  2:NO   4:BACK
+ 1 BACK      2 ▲      3 MENU
+ 4 ◀         5 OK     6 ▶
+ 7 NO        8 ▼      9 YES
+10 TALK     11 DISPLAY  12 LOCK
 ```
 
-YES is deliberately not on OK. Tapping OK twice by accident opens a question and
-answers it with NO.
+| Key | On a page | In a menu | In a list or detail | On a question |
+|---|---|---|---|---|
+| ▲ ▼ | less or more about the same thing | up, down | up, down | |
+| ◀ ▶ | other page | back, open | other trip, voyage or medal; else up, down | |
+| OK | what belongs to this page | open | next screen | nothing |
+| BACK | one step back | one step back | one step back | leaves it |
+| MENU | main menu; again: closes it | same | same | leaves it |
+| NO | keep this page here; again: let pages turn | three up | | **no** |
+| YES | animated picture of this page | three down | | **yes** |
+| TALK, DISPLAY, LOCK | open that menu or question; again: close it | same | same | leaves it |
+
+Labels to print at real size: `/admin/panel-labels.php`.
+
+**Sideways is "another one", up and down is "more of it".** Below *Power* lie the battery's
+details, below *Trip*, *Voyage* and *Navigation* the travel records, below *Health* services
+and hardware, below *Captain's Log* orders, figures and character. Down stops at the end.
+
+**YES on a page** plays that page's pictures from Flair (charge, 20 hours of voltage or air
+pressure, compass, satellites, mesh traffic...), also in Normal. Any key ends it. While an
+animation from the gallery runs, ◀ ▶ go to the previous or next one.
+
+**The last row can be changed** on the admin page: talk, display, lock, animations, trips,
+power, weather, mesh, time, or nothing. Everything stays in the menu too. The other nine are
+fixed, because questions and the help name them.
+
+No hidden functions: no long press, no double tap, no two keys at once. A tap counts when
+the finger leaves.
+
+### Asking and confirming never share a key
+
+Questions are opened by OK, ▶ or LOCK and answered by YES only. YES never opens one. Pressing
+the same key again, whichever it was, cannot confirm (tested for every key). OK does nothing
+on a question, so an accidental double tap leaves it standing:
+
+```
+  Start a new trip?
+
+
+NO  (tap one)    YES
+```
 
 ## 2. What the display does
 
-**Untouched**, the pages turn by themselves, as before. **Any touch** stops that at once:
-
-- **Up / Down**: the page before or after. Longer pages go screen by screen.
-- **OK**: what belongs to this page (keep it on screen, related pages, trip actions).
-- **Back**: the short help; on a kept page, the pages turn again.
-- **Menu**: the main menu.
-- For 2.5 seconds the last row shows the key `▲▼page 2:more 5:menu` (can be switched off).
-
-After 30 seconds without a touch (10 to 600, admin page) the pages turn again, an open
-question is dropped and nothing is done.
+**Untouched**, the pages turn by themselves, as before. **Any key** stops that at once. For
+2.5 seconds the last row shows `◀▶page ▲▼more OK:do` (can be switched off). After 30 seconds
+without a touch (10 to 600, admin page) the pages turn again, an open question is dropped and
+nothing is done.
 
 ```
 MENU            2/10      title, position
@@ -69,7 +89,7 @@ MENU            2/10      title, position
 | Talk to me ♥ | section 5 |
 | Display | keep one page, presentation (`docs/LCD-FLAIR.md`), page time, light off, status on the OLED |
 | Lock controls | section 3 |
-| How to use this | two screens of help |
+| How to use this | four screens of help |
 
 **Trips** use the Voyage Computer's own commands; the panel can give four of them:
 start, pause, resume, end. Every one asks first. Setting a trip to zero and deleting
@@ -91,36 +111,366 @@ where they are (SSH, `set_piratebox_mode.sh`).
 
 ## 3. The lock
 
-For transport, rain, cleaning or leaving the box alone. **Menu, "Lock controls", 1 for
-yes.** Or by itself after 1 to 240 minutes without a touch (admin page; off by default).
+For transport, rain, cleaning or leaving the box alone. **LOCK, then YES.** Also Menu, "Lock
+controls". Or by itself after 1 to 240 minutes without a touch (admin page; off by default).
 
-While locked, pages turn, the personality lives on and warnings appear as always. A tap
-does nothing but show for ten seconds:
+While locked, pages turn, the personality lives on and warnings appear as always. A tap does
+nothing but show for ten seconds where to tap. The picture at the right is the keypad:
 
 ```
-  CONTROLS LOCKED
- Tap in this order:
-    5 1 4 2 5 3
-    █ █ ▲
+CONTROLS       . . █
+LOCKED         . . .
+Tap MENU       . . .
+3 of 6         . . .
 ```
+
+Preset: BACK, LOCK, MENU, TALK, ▶, ◀: corner to corner, then right and left.
 
 | Rule | Why |
 |---|---|
 | The first touch only shows the instructions | it is never part of the sequence |
-| 6 single taps, at most 5 s apart | |
-| Never the same or a neighbouring button twice in a row | drops, wiping and sleeves touch neighbours or one spot |
-| Wrong button, overlap, unclear touch, waiting too long: from the beginning | half a sequence never waits for the rest |
+| 6 single taps (5 to 8 can be set), at most 5 s apart | |
+| Each key at least two rows or two columns from the last | drops, wiping and sleeves touch neighbours or one spot |
+| At least four different keys | |
+| Wrong key, overlap, unclear touch, waiting too long: from the beginning | half a sequence never waits for the rest |
 | 6 failed starts in two minutes: deaf for 1 min, then 2, 4, 8, 10 | constant noise gets few tries, and the display rests |
-| The tap that opens does nothing else | the next screen wants a new tap |
+| The tap that opens does nothing else, and the next one only clears the message | nothing happens by surprise after unlocking |
 | Kept over restarts and reboots (`/var/lib/piratebox-panel/lock.json`) | an unreadable file counts as locked |
 
-**Admin page:** "Lock the controls" / "Open the controls" on `/admin/panel.php` works
-also when the buttons do not. It needs the LCD service, not a working LCD. The sequence
-can be changed there (4 to 8 taps); weak ones are refused with the reason.
+**Admin page:** "Lock the controls" / "Open the controls" on `/admin/panel.php` works also
+when the keys do not. It needs the LCD service, not a working LCD. The sequence can be
+changed there; weak ones are refused with the reason.
 
 **This is no protection against people.** The display shows the sequence.
 
-### Why not "hold 1 and 2, tap 3 ten times"
+Simulated: an hour of drops and wiping over the lid never opened it. Perfectly clean random
+taps on all keys, day and night without a pause, opened it once in 8,400 simulated days (the
+five-button sequence: 3 in 120).
+
+Holding and two fingers at once are not used, although the chip can report both: whether they
+are reliable through this lid is not known, and water over two pads looks like two fingers.
+
+## 4. Wiring and acceptance
+
+### The board
+
+Red, 48 x 79 mm, chip and connector holes on the back, the twelve pads on the flat front. It is
+a copy of SparkFun's open keypad design (SEN-12017); its published drawings give the figures
+marked (S). **The copy itself is to be checked on arrival.**
+
+| | |
+|---|---|
+| Pads | 12.7 mm, 15.24 mm from middle to middle, so 2.5 mm apart (S). A fingertip can reach two: aim for the middle |
+| Electrode numbers, pad side, connector below | 3 7 11 / 2 6 10 / 1 5 9 / 0 4 8 (S, and as seen in the listing) |
+| Contacts | GND, SDA, SCL, IRQ, ADD, VCC (listing; the original has no ADD contact) |
+| Supply | 3.3 V; the chip allows 2.0 to 3.6 V. **Never 5 V, on no contact** |
+| Current | about 0.1 mA |
+| Pull-ups on SDA, SCL | none on the original (S). None are needed: the bus has them |
+| Address | 0x5A with ADD on ground. VCC gives 0x5B, SDA 0x5C, SCL 0x5D. (One table of datasheet Rev 4 swaps the first two; its pin description, NXP's AN3895 and every library say 0x5A for ground. `find` shows it) |
+| ADD on the board | the original ties it to ground through a solder jumper (S). If the copy leaves it open, wire it to GND: an open ADD has no defined address |
+| IRQ | **not needed, leave it open.** It only says "look"; the program looks 40 times a second anyway, and IRQ would cost a GPIO and a fifth wire |
+
+### Which bus: the LCD's (bus 7) is recommended
+
+| Contact | Wire | To |
+|---|---|---|
+| VCC | white | 3.3 V: spare contact of the breadboard that feeds OLED and clock |
+| GND | black | ground of the same breadboard |
+| SDA | purple | the LCD's SDA wire: **GPIO5, physical pin 29** |
+| SCL | grey | the LCD's SCL wire: **GPIO6, physical pin 31** |
+| ADD | | GND, only if the board does not do it |
+| IRQ | | nothing |
+
+The whole spare breadboard contact (bus 1: SDA pin 3, SCL pin 5) **also works**, with one line,
+`bus=1`, and no joint to make. Electrically and in load both are fine. Two things speak against it:
+
+1. **The automatic shutdown at low battery reads the voltage over bus 1 and nothing else.** A wire
+   pinched in the lid or a chip that holds the line would silence battery monitor, clock and OLED
+   together, and without readings there is no safe shutdown. This is why the LCD already has a bus
+   of its own. On bus 7 the same fault costs the LCD, without which the keypad has no menus anyway.
+2. **The OLED sends every picture in one piece, about 92 ms on bus 1**, and it draws one when it
+   answers a key. A short tap that falls into that time is not seen. IRQ would not help: the chip
+   does not remember what was touched. The LCD program sends in pieces of at most 25 ms.
+
+The chip has only these four addresses; none is in use on either bus.
+
+**Permissions follow the choice:** the input service may open the LCD's bus. `activate` gives it
+bus 1 instead only if `touch.conf` says so.
+
+### Before it goes behind the lid
+
+- **Solder from the back, and keep the front flat.** The holes go through the board: a normal pin
+  header leaves solder points on the pad side, about 1 mm high, and an air gap between board and lid.
+  Cut them flush, or leave the tape out there. An air gap weakens the signal far more than plastic does.
+- Tape (3M 300LSE) over the whole face, pressed on without bubbles. It is hard to remove: **only after step 7.**
+- Nothing metallic and no wires right behind the board; about 10 mm of air. Wires leave at the connector.
+- A thin lid is better. From NXP's guide, 12 mm pads: 1 mm of plastic gives about 54 counts, 2 mm
+  about 21, at 1.8 V. Below about 8 it becomes unreliable; then the lid is too thick.
+
+### Checklist
+
+Nothing before step 8 enables anything.
+
+1. [ ] Software installed (section 7). The board beside this page: numbers, contacts, jumper. **No
+       power:** measure ADD to GND (near 0 ohm: tied; open: wire it), and VCC to GND (no short).
+2. [ ] `ssh`, `sudo systemctl poweroff`, unplug. Wire VCC, GND, SDA, SCL as above. Nothing on IRQ.
+3. [ ] Power on. Multimeter at the board: 3.2 to 3.4 V between VCC and GND. LCD, OLED, clock and
+       battery monitor work as before (`/admin/`). If not: power off, take the four wires away.
+4. [ ] `piratebox_touch.py find --wired` (no sudo; reads only). Wanted: `bus 7, address 0x5a: an MPR121`.
+       Anything else goes into `touch.conf` (`bus`, `address`).
+5. [ ] Hands away, then `piratebox_touch.py watch --wired`: all twelve `free`. Touch each bare pad:
+       the right line reacts, and only that. Another order: `electrodes=` in `touch.conf`.
+6. [ ] **Held against the inside of the lid, as it will be mounted:** `piratebox_touch.py test --wired`.
+       It asks for five taps on each key, shows strength, noise and what neighbours feel, and ends
+       with twelve thresholds, or says which keys are not good. Keep the numbers.
+7. [ ] Enter them on `/admin/panel.php`, "Thresholds", save. `watch` again with the closed box: wet
+       cloth, drops, a palm, a bag, the radios sending, charger in and out. Taps may be refused;
+       they should hardly ever count. Then glue, and repeat step 6.
+8. [ ] `sudo nano /etc/piratebox/touch.conf`, `approved=yes`, then
+       `sudo bash tools/install_touch.sh activate`. Look at "Live keys" on `/admin/panel.php`, then
+       switch on "Use the panel" there.
+9. [ ] Use it for real: menus, a short trip from start to end, pictures, gallery, heart with the
+       smile on the OLED, a warning over an open menu, lock, rain on the locked panel, open, restart
+       with the lock on.
+10. [ ] Print the labels, put them on, repeat step 6: they are part of the thickness.
+11. [ ] Some days of normal use before section 9. Look at the counters on the admin page.
+
+## 5. Personality
+
+"Talk to me" has: say hello, show your heart, how are you, tell me something, who are you,
+toss a doubloon, pet the parrot, animations (`docs/LCD-FLAIR.md`), Silly Mode. Answers about its health come from real
+readings and nothing else. Who says hello four times in three minutes is noticed.
+
+**No XP, achievement or order counts any of it**, and the interface cannot write to the
+progression. The heart still comes by itself as set on the LCD page.
+
+**OLED and LCD** stay two independent displays:
+
+| | OLED |
+|---|---|
+| heart on the LCD | smiles, with two hearts |
+| trip started, paused, ended; locked, opened; talk | a fitting face and a word or two |
+| page turned, menu opened | a short glance or blink, only in Silly Mode |
+| level, achievement, order | its own pages as before; never covered by a face |
+| Emergency Mode, fault | its serious pages; no faces |
+| supply or sensor warning | face with the usual "!" |
+
+Faces are a layer over the OLED's own page and last for seconds. If the OLED is missing,
+nothing else notices.
+
+**If the LCD is missing, switched off or kept dark by a protection**, the same keys turn
+the OLED's pages: ◀ ▲ and ▶ ▼ back and forth, MENU to the first, BACK (or 30 s) lets them
+turn by themselves (five buttons: 1 and 3, 5, 4). No menus there:
+nothing may be started on a display that cannot show the question. If the controls are locked the OLED shows the sequence instead.
+
+## 6. Warnings, light, power
+
+- **Critical battery and shutdown** take the LCD and keep it. No button removes them.
+- **Other warnings** come at once over any menu, animation or message, for six seconds, and
+  again every 30 seconds while somebody is using the buttons. Then the menu is back where it
+  was, without the question.
+- **Entering Emergency Mode** closes the menus and shows its page. The menus still open.
+- **The light:** stealth, "always off", low battery and weak 5 V win over every touch,
+  including the 60-second wait. Only in *night hours* does a touch switch the light on, for as
+  long as the buttons are used; that first touch does nothing else. "Light off" in the menu
+  holds until the next touch, and never hides a critical warning.
+- No shutdown threshold or other power protection was changed.
+
+## 7. Installing, undoing
+
+```
+cd ~/piratebox
+sudo bash tools/install_keypad.sh install
+```
+
+Installs the keypad program (off), the menus for twelve keys, the admin page and the labels.
+Restarts one service, `piratebox-lcd`; if the LCD does not come back within 40 seconds the
+previous programs return by themselves. **It opens no bus for the keypad and enables nothing.**
+It needs the LCD, the touch panel software and Flair, which are on this box since 2026-12-19.
+
+| Command | Does |
+|---|---|
+| `sudo bash tools/install_keypad.sh undo FOLDER` | the programs before the keypad (the folder is printed by `install`) |
+| `sudo bash tools/install_touch.sh activate` | starts reading the panel; refuses while `approved=no` |
+| `... install_touch.sh deactivate` | stops that; everything else stays |
+| `... install_touch.sh install` | first installation of menus, lock, trips and OLED answers (done 2026-12-18) |
+| `... install_touch.sh retire-button --panel-accepted` | section 9 |
+| `... install_touch.sh restore-button` | brings the old button back |
+
+To take the keypad out: `deactivate`, power off, four wires away. Nothing else depends on it.
+
+A new installation (`recovery/install.conf`, `touch = yes`) gets the software and
+`approved=no`, never a running input service. The admin page's choices are in the backup.
+
+## 8. Settings, sensitivity, preview
+
+`/etc/piratebox/touch.conf` (root only) says what is wired: `approved`, `panel`, `bus`, `address`,
+`electrodes`, `order=reversed` for a panel mounted upside down. Everything else is on
+`/admin/panel.php`, kept in `/var/www/html/data/touch.json`: use the panel, timeout, trips at the
+panel, lock after, sequences, last row, thresholds, talk to me, OLED answers, night light, filter times.
+
+**Thresholds:** how many counts a reading must fall below its baseline to be a touch, one for all or
+one per electrode 0 to 11. Letting go counts at 60 % of it. 8 is a start, not a measured value.
+Two ways to measure: `test --wired` before approval, or afterwards "Live keys" on the admin page,
+which suggests all twelve once every key was tapped three times. A suggestion lies above the noise and
+above what neighbours cause, at about half of the weakest tap; if there is no such value it says so.
+
+**Live keys** shows for every key: place, electrode, state, reading, baseline, difference, thresholds,
+noise, weakest tap, taps accepted and refused; and transfer errors, lost connections, restarts of the
+chip. `watch --wired` shows the same on the command line while the service is stopped, once a second
+and four times a second during a touch.
+
+**Preview** ("Try it", also on `/admin/lcd.php`): keypad or five buttons, with LCD and OLED. It sends
+the presses with their times to the LCD program, which plays them through the real filter, menus and
+display code. It changes nothing: its actions are other objects than the real ones.
+
+| The filter refuses | Setting |
+|---|---|
+| anything in the first 3 s after a start, and a key touched since then until it was free for 1 s | |
+| two or more keys at once, also if they only overlap; it does not guess the stronger one | |
+| shorter than 40 ms, longer than 1.2 s | admin page |
+| sooner than 120 ms after the last tap | admin page |
+| a key that stays on for 8 s ("stuck"), or changes 14 times in a second ("noisy"), until it was free for 1 s; the others go on working | |
+| a key whose reading is outside the chip's range | |
+| everything while two keys are stuck or noisy ("panel wet or covered") | |
+| everything for 5 s after 6 refusals within 10 s | |
+
+## 9. Retiring the old mechanical button
+
+| Old button (GPIO25, pin 22) | Now |
+|---|---|
+| one press: status on the OLED | DISPLAY, "Status on the OLED" |
+| two presses: Silly Mode | TALK, "Silly Mode" |
+| held for 4 s: shutdown | **not on the panel.** `ssh`, then `sudo systemctl poweroff` |
+
+**Think about the last row first.** After this step there is no way to switch PirateBox
+off properly at the box itself; that needs a phone or computer with SSH. The automatic
+shutdown at low battery is separate and unchanged. If that is a concern, keep the button:
+it and the panel do not disturb each other.
+
+Once section 4 is complete:
+
+```
+sudo bash tools/install_touch.sh retire-button --panel-accepted
+```
+
+It refuses unless the panel is running. It removes the service, its program and the
+permission of the `piratebox-gpio` account to power off, and keeps copies in
+`/var/lib/piratebox-touch/old-button`. Then, with the power off, remove the two wires
+(pins 22 and 9).
+
+To be changed in the project afterwards, not before: `buttons = no` in
+`recovery/install.conf.example`; the rows of GPIO22, 23, 24, 25 and 27 in
+`docs/HARDWARE-INTEGRATION-DESIGN.md` section 2 and `data/gpio-wiring.json` (and its test);
+`shutdown_button` in `includes/capability_state.php`, which always says "available"; the
+button rows in `docs/CAPABILITY-REGISTRY.md` and `CLAUDE.md` section 2. The program, its
+tests and `setup_piratebox_button.sh` can stay in the project as a way back.
+
+The Emergency toggle's pin (GPIO17) is not touched by any of this.
+
+## 10. If something is wrong
+
+| What you see | Look at |
+|---|---|
+| Nothing reacts | `/admin/panel.php`, "State". Locked? Switched off? Then "Live keys" |
+| `no answer` | supply at the board, SDA and SCL swapped, `bus` and `address`; `find --wired` with the service stopped. It is tried again after 2, 5, 15, 60 s, then every 5 minutes |
+| `not an MPR121` | another device at that address, or another program set it up: power off and on |
+| `the keypad restarted by itself` | supply: loose wire, 3.3 V dipping. Nothing that was touched then counts |
+| Keys feel nothing or little | air gap, thick lid, threshold too high |
+| A key reacts with its neighbour (`overlap`, "Together") | aim for the middle; thresholds measured through the lid? "From neighbours" close to "Weakest tap" means too much plastic for this pad size |
+| A key says `stuck` | let go, dry the lid. After five minutes without any movement the chip gets a new baseline by itself, at most every ten minutes, then more rarely |
+| `panel wet or covered` | dry it; taps count again one second later |
+| `out of range` | that pad touches metal or is shorted |
+| Wrong key reacts | `electrodes=` or `order=reversed` in `touch.conf` |
+| Taps while nobody is there | measure again beside the radios and with the charger in; wires away from antennas; higher thresholds |
+| LCD dark or garbled since the keypad is connected | power off, unplug the keypad: the fault is in its wires |
+| "No answer yet" on starting a trip | hardware supervisor: `systemctl status piratebox-esp32-supervisor` |
+| "Trips are started and ended on the admin page here" | switched off on the admin page, or the supervisor is an older version |
+| Locked and the keys do not work | "Open the controls" on `/admin/panel.php` |
+| Emergency brake | `sudo bash tools/install_touch.sh deactivate` |
+
+## 11. How it is built
+
+```
+MPR121 -> piratebox_mpr121.py --+-> filter -> /run/piratebox-lcd/touch.sock -> piratebox_lcd.py
+5 GPIO -> lgpio ----------------+   (piratebox_touch.py, no rights)            + piratebox_lcd_ui.py (menus, lock)
+                                     |                                           |            |
+                                     | if the LCD program is not running         |            +-> trip-request.json -> hardware supervisor
+                                     v                                           v
+                              /run/piratebox-sensors/touch.sock -> piratebox_oled_daemon.py + piratebox_oled_panel.py
+```
+
+**The keypad driver** (`piratebox_mpr121.py`):
+
+- **Looks before it writes.** Three registers must read as an MPR121 has them, else the device is left alone.
+- **The chip does the measuring:** charge found by its own search at the start, readings averaged (a new
+  one every 16 ms), thresholds with hysteresis, two equal results in a row before a key changes.
+- **Baseline:** rises quickly, falls slowly, stands still during a touch. The chip's automatic
+  readjustment is off, so nothing moves under a finger or a wet lid. Only a key that was stuck and
+  completely still for five minutes, with no other key touched, makes the program take new baselines.
+- **Polling:** 40 times a second, 80 during a touch; every second the settings and all readings.
+- **A restart of the chip looks like fingers leaving.** Before any change is believed, the program asks
+  whether the chip is still set up. The same for a lost wire: nothing half-done becomes a tap.
+- **Errors:** two failed transfers are ignored, the third is a loss; then the waiting times of section 10.
+  A missing keypad costs 16 tries in the first hour. A wrong device is asked every five minutes.
+
+Linux has its own driver for this chip. Not used: it needs the boot configuration, and gives neither
+readings nor baselines, which calibration and diagnostics live from.
+
+- **The input service may do next to nothing.** An account that exists only while it runs, no
+  capabilities, no network, two device files. Deliberately *not* `piratebox-gpio`: that account may
+  switch the box off for the old button. It sends key numbers; it knows no commands.
+- **The LCD program knows five actions**: the four trip commands and Silly Mode.
+- **The menus are pure logic**, so the service, the preview and the tests run the same code. They learn
+  from each tap whether it came from twelve keys or five.
+- If the LCD cannot be used, ◀ ▲ and ▶ ▼ turn the OLED's pages, MENU goes to the first, BACK lets them
+  turn. The OLED program did not have to be changed.
+
+**Cost** (this Pi 3B+, real time, 50 s each, simulated chip):
+
+| | Nobody touches | 1.5 taps a second |
+|---|---|---|
+| Program, share of one core | 1.0 % | 1.6 % |
+| Transfers, bytes per second | 42, 246 | 58, 469 |
+| Time on the bus at 100 kHz, calculated | 2.2 % | 4.2 % |
+| Memory, without the I2C library | 12 MB | 12 MB |
+
+On bus 7 the Pi makes the clock itself, so the bus time is added to the processor's: expected 3 to 6 %
+of one core. To be measured on the real one.
+
+## 12. What was tested, and what was not
+
+**Automatic:** `tools/test_keypad.py` (driver and filter on a simulated MPR121 written from the
+datasheet: every key, missing, wrong device, wire off, restarts, garbled answers, overcurrent, water,
+palm, drift, dead pad, guided measurement; all screens, questions, lock, random walks, service),
+`tools/test_touch.py` (five buttons, as before), `tools/test_touch_web.php`, `tools/test_touch_js.py`.
+The five-button interface gave exactly the pictures of the version before in 48 random sessions.
+
+**Simulated only:** everything electrical. Open until the board is here:
+
+- whether the copy follows the original: contact order, ADD jumper, pull-ups, electrode order;
+- signal strength through this lid, this tape and the labels, and from that the thresholds;
+- how much neighbours feel through the plastic, where the field spreads;
+- water, cold, the radios nearby, dips of the supply (the datasheet wants less than 0.1 V of ripple);
+- processor time with the real library and bus; `install_keypad.sh` and the service as root;
+- how it looks in a browser and on paper.
+
+## 13. The alternative: five single buttons (TTP223)
+
+`panel=ttp223` in `touch.conf`; everything else in this guide applies, with these differences.
+
+| Button (top to bottom) | Label | Does |
+|---|---|---|
+| 1 | ▲ UP | previous entry or page; **YES** to a question |
+| 2 | OK | select; **NO** to a question |
+| 3 | ▼ DOWN | next entry or page |
+| 4 | BACK | one step back; leaves a question without doing anything |
+| 5 | MENU | main menu; again: closes it |
+
+Lock: Menu, "Lock controls", 1. Opens with 5 1 4 2 5 3 (4 to 8 taps, at least three buttons, never
+the same or a neighbour twice in a row).
+
+### Five buttons: why not "hold 1 and 2, tap 3 ten times"
 
 - **Holding is what a TTP223 is worst at.** It adjusts itself to what it feels; a resting
   finger slowly becomes the new "nothing", and the output drops by itself. Sources disagree
@@ -135,7 +485,7 @@ opened it. The worst case, perfectly clean random taps on all five buttons day a
 without a pause, opened it on 3 of 120 simulated days. Real rain also produces overlaps,
 which spoil a sequence.
 
-## 4. Wiring and acceptance
+### Five buttons: wiring and acceptance
 
 **Never 5 V.** At 5 V the module's output would put 5 V on the Pi's pin and destroy it.
 
@@ -171,7 +521,7 @@ Do these in order. Nothing before step 8 enables anything.
 7. [ ] `watch` again with the closed box: a wet cloth over the panel, a few drops, a palm, the
        box in a bag. Taps may be refused; they should hardly ever count. Note the totals.
 8. [ ] `sudo nano /etc/piratebox/touch.conf`, `approved=yes`, then
-       `sudo bash tools/install_touch.sh activate`, then "Use the buttons" on `/admin/panel.php`.
+       `sudo bash tools/install_touch.sh activate`, then "Use the panel" on `/admin/panel.php`.
 9. [ ] Use it for real: menus, a short trip from start to end, heart with the smile on the
        OLED, a warning (pull a commissioned sensor) over an open menu, lock, rain on the
        locked panel, open, restart with the lock on.
@@ -181,185 +531,4 @@ Mounting: flat against the lid without an air gap (thin double-sided tape over t
 module; an air gap costs far more sensitivity than plastic), wires leading away from the
 pads, no metal or wires right behind them. If the lid proves too thick, the modules have a
 pad for a small capacitor: bigger means *less* sensitive, so leave it empty.
-
-## 5. Personality
-
-"Talk to me" has: say hello, show your heart, how are you, tell me something, who are you,
-toss a doubloon, pet the parrot, animations (`docs/LCD-FLAIR.md`), Silly Mode. Answers about its health come from real
-readings and nothing else. Who says hello four times in three minutes is noticed.
-
-**No XP, achievement or order counts any of it**, and the interface cannot write to the
-progression. The heart still comes by itself as set on the LCD page.
-
-**OLED and LCD** stay two independent displays:
-
-| | OLED |
-|---|---|
-| heart on the LCD | smiles, with two hearts |
-| trip started, paused, ended; locked, opened; talk | a fitting face and a word or two |
-| page turned, menu opened | a short glance or blink, only in Silly Mode |
-| level, achievement, order | its own pages as before; never covered by a face |
-| Emergency Mode, fault | its serious pages; no faces |
-| supply or sensor warning | face with the usual "!" |
-
-Faces are a layer over the OLED's own page and last for seconds. If the OLED is missing,
-nothing else notices.
-
-**If the LCD is missing, switched off or kept dark by a protection**, the same buttons turn
-the OLED's pages: 1 and 3 back and forth, 5 to the first, 4 (or 30 s) lets them turn by
-themselves. No menus there: nothing may be started on a display that cannot show the
-question. If the controls are locked the OLED shows the sequence instead.
-
-## 6. Warnings, light, power
-
-- **Critical battery and shutdown** take the LCD and keep it. No button removes them.
-- **Other warnings** come at once over any menu, animation or message, for six seconds, and
-  again every 30 seconds while somebody is using the buttons. Then the menu is back where it
-  was, without the question.
-- **Entering Emergency Mode** closes the menus and shows its page. The menus still open.
-- **The light:** stealth, "always off", low battery and weak 5 V win over every touch,
-  including the 60-second wait. Only in *night hours* does a touch switch the light on, for as
-  long as the buttons are used; that first touch does nothing else. "Light off" in the menu
-  holds until the next touch, and never hides a critical warning.
-- No shutdown threshold or other power protection was changed.
-
-## 7. Installing, undoing
-
-```
-cd ~/piratebox
-sudo bash tools/install_touch.sh install
-```
-
-Installs the menus, the lock, the OLED's answers and the admin page, and restarts three
-PirateBox services one after the other: hardware supervisor (a few seconds without
-sensors), OLED (XP checked before and after), LCD. Each part that does not come back
-healthy is put back by itself. **It reads no new pin and enables no new service.**
-
-| Command | Does |
-|---|---|
-| `... install_touch.sh activate` | starts reading the buttons; refuses while `approved=no` |
-| `... install_touch.sh deactivate` | stops that; everything else stays |
-| `... install_touch.sh undo FOLDER` | LCD program and Voyage Computer as before (the folder is printed by `install`) |
-| `... install_touch.sh retire-button --panel-accepted` | section 9 |
-| `... install_touch.sh restore-button` | brings the old button back |
-
-A new installation (`recovery/install.conf`, `touch = yes`) gets the software and
-`approved=no`, never a running input service. The admin page's choices are in the backup.
-
-## 8. Settings, preview, diagnostics
-
-All on `/admin/panel.php`: use the buttons, timeout, trips at the panel, lock after, unlock
-sequence, talk to me, OLED answers, night light, filter times. Kept in
-`/var/www/html/data/touch.json`.
-
-**Preview** ("Try it", also on `/admin/lcd.php`): five buttons, LCD and OLED, upright or
-lying. It sends the presses with their times to the LCD program, which plays them through
-the real filter, menus and display code and returns the dots. "Touch 2 and 3 together" and
-"Brush over 1" show refusals, "Begin locked" the lock. It changes nothing: its actions are
-other objects than the real ones.
-
-**Live buttons** shows the five inputs, counts per button, what was refused and which
-buttons were touched together. `piratebox_touch.py watch --wired` shows the same on the
-command line while the service is stopped.
-
-| The filter refuses | Setting |
-|---|---|
-| anything in the first 3 s, and a button touched since the start until it was free for 1 s | |
-| two or more buttons at once, also if they only overlap | |
-| shorter than 40 ms, longer than 1.2 s | admin page |
-| sooner than 120 ms after the last tap | admin page |
-| a button that stays on for 8 s ("stuck"), or changes 14 times in a second ("noisy"), until it was free for 1 s; the others go on working | |
-| everything while two buttons are stuck or noisy ("panel wet or covered") | |
-| everything for 5 s after 6 refusals within 10 s | |
-
-## 9. Retiring the old mechanical button
-
-| Old button (GPIO25, pin 22) | Now |
-|---|---|
-| one press: status on the OLED | Menu, Display, "Status on the OLED" |
-| two presses: Silly Mode | Menu, Talk to me, "Silly Mode" |
-| held for 4 s: shutdown | **not on the panel.** `ssh`, then `sudo systemctl poweroff` |
-
-**Think about the last row first.** After this step there is no way to switch PirateBox
-off properly at the box itself; that needs a phone or computer with SSH. The automatic
-shutdown at low battery is separate and unchanged. If that is a concern, keep the button:
-it and the panel do not disturb each other.
-
-Once section 4 is complete:
-
-```
-sudo bash tools/install_touch.sh retire-button --panel-accepted
-```
-
-It refuses unless the panel is running. It removes the service, its program and the
-permission of the `piratebox-gpio` account to power off, and keeps copies in
-`/var/lib/piratebox-touch/old-button`. Then, with the power off, remove the two wires
-(pins 22 and 9).
-
-To be changed in the project afterwards, not before: `buttons = no` in
-`recovery/install.conf.example`; the rows of GPIO22, 23, 24, 25 and 27 in
-`docs/HARDWARE-INTEGRATION-DESIGN.md` section 2 and `data/gpio-wiring.json` (and its test);
-`shutdown_button` in `includes/capability_state.php`, which always says "available"; the
-button rows in `docs/CAPABILITY-REGISTRY.md` and `CLAUDE.md` section 2. The program, its
-tests and `setup_piratebox_button.sh` can stay in the project as a way back.
-
-The Emergency toggle's pin (GPIO17) is not touched by any of this.
-
-## 10. If something is wrong
-
-| What you see | Look at |
-|---|---|
-| Nothing reacts | `/admin/panel.php`, "State". Locked? Switched off? Then "Live buttons" |
-| A button says `stuck` | let go, dry the lid; if it stays, its pads or its wire |
-| `panel wet or covered` | dry it; taps count again one second later |
-| Many `overlap`, always the same pair ("Together") | those modules are too close or share a wire bundle; more distance, shorter wires |
-| Many `too short` | lid too thick or an air gap; last resort: shortest tap 20 ms |
-| The wrong button reacts | order of the wires; upside down: `order=reversed` |
-| Taps while nobody is there | `watch` beside the radio sending and the charger plugged in; keep the wires away from antennas |
-| "No answer yet" on starting a trip | hardware supervisor: `systemctl status piratebox-esp32-supervisor` |
-| "Trips are started and ended on the admin page here" | switched off on the admin page, or the supervisor is an older version |
-| Locked and the buttons do not work | "Open the controls" on `/admin/panel.php` |
-| Emergency brake | `sudo bash tools/install_touch.sh deactivate` |
-
-## 11. How it is built
-
-```
-5 x TTP223 -> piratebox_touch.py -> /run/piratebox-lcd/touch.sock -> piratebox_lcd.py
-              (filter, no rights)                                     + piratebox_lcd_ui.py (menus, lock)
-                     |                                                     |            |
-                     | if the LCD program is not running                   |            +-> /run/piratebox-lcd/trip-request.json
-                     v                                                     v                -> hardware supervisor (4 commands)
-              /run/piratebox-sensors/touch.sock -> piratebox_oled_daemon.py + piratebox_oled_panel.py
-```
-
-- **The input service may do next to nothing.** An account that exists only while it runs,
-  no capabilities, no network, one device file. It is deliberately *not* `piratebox-gpio`:
-  that account may switch the box off for the old button. It sends button numbers; it knows
-  no commands.
-- **The LCD program knows five actions**: the four trip commands and Silly Mode. The panel
-  adds no shell command and no administrative right to it.
-- **The menus are pure logic** (buttons, data and time in; four rows out), so the service,
-  the preview and the tests run the same code.
-- Special characters: never more than the display's eight at once, checked by the tests for
-  every screen. The heart still has all eight for itself while it plays.
-
-**Cost, measured on this Pi 3B+:** filter 0.07 ms per tap; one round of menus or pages
-about 1 ms plus 2 ms for reading reports, once or twice a second. LCD program 20 MB.
-Input service: 12 MB with the GPIO library loaded; next to no processor time is expected,
-as it sleeps until a line changes and looks once a second, but it has not run on real lines yet.
-
-## 12. What was tested, and what was not
-
-**Automatic, all passing:** `tools/test_touch.py` (filter, lock, every screen in four
-situations and two unit systems, questions, random walks, warnings, light, missing LCD or
-services, trips, preview), `tools/test_touch_web.php` (admin page over HTTP, rights, the
-same rules in PHP and Python), `tools/test_touch_js.py` (the page's script), and a run of
-the real OLED program in `tools/test_progression_reliability.py`.
-
-**Simulated only.** Everything in section 4: how the modules behave electrically, through
-this lid, beside each other, wet, beside the radios; the GPIO library with real lines; how
-quick and readable it feels; how it looks in a browser on a phone.
-
-**Found on the way:** the OLED's "smiling" mouths had been drawn upside down since the
-expressions were made. Fixed with this work, so all its happy faces now smile.
 

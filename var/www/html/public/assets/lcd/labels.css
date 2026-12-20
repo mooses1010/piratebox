@@ -1,0 +1,9 @@
+/* Keypad labels: only the drawing is printed, at its real size. */
+.labels-sheet { display: block; margin: 1rem 0; background: #fff; }
+@media print {
+    @page { margin: 12mm; }
+    html, body.labels-page { background: #fff !important; }
+    .labels-screen, body.labels-page footer { display: none !important; }
+    .labels-page .radio-page { margin: 0; padding: 0; border: 0; max-width: none; background: none; box-shadow: none; }
+    .labels-sheet { margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

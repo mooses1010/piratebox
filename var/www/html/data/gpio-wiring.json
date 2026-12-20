@@ -60,14 +60,14 @@
     "bcm": "GPIO5",
     "physical_pin": "29",
     "status": "Wired, in use",
-    "notes": "The 20x4 LCD's own I2C bus 7, at 3.3 V"
+    "notes": "The 20x4 LCD's own I2C bus 7, at 3.3 V. The planned touch keypad (MPR121, 0x5A) shares it"
   },
   {
     "function": "LCD SCL",
     "bcm": "GPIO6",
     "physical_pin": "31",
     "status": "Wired, in use",
-    "notes": "The 20x4 LCD's own I2C bus 7, at 3.3 V"
+    "notes": "The 20x4 LCD's own I2C bus 7, at 3.3 V. The planned touch keypad (MPR121, 0x5A) shares it"
   },
   {
     "function": "Touch button 1 (Up)",

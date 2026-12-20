@@ -1,13 +1,13 @@
 #!/bin/bash
 #
-# The five-button touch panel, step by step (docs/TOUCH-PANEL.md). Run as root:
+# The touch panel, step by step (docs/TOUCH-PANEL.md): keypad or five buttons. Run as root:
 #
 #   sudo bash tools/install_touch.sh install      menus, lock, admin page and preview.
 #                                                 Restarts three PirateBox services, one
 #                                                 after the other: hardware supervisor,
 #                                                 OLED, LCD. Reads no new GPIO pin.
 #   sudo bash tools/install_touch.sh undo FOLDER  puts the previous programs back
-#   sudo bash tools/install_touch.sh activate     starts reading the buttons; only after
+#   sudo bash tools/install_touch.sh activate     starts reading the panel; only after
 #                                                 /etc/piratebox/touch.conf says approved=yes
 #   sudo bash tools/install_touch.sh deactivate   stops that and keeps it from starting
 #   sudo bash tools/install_touch.sh retire-button --panel-accepted
@@ -24,8 +24,9 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN=/usr/local/bin
 UNITS=/etc/systemd/system
 CONF=/etc/piratebox/touch.conf
+BUS1=$UNITS/piratebox-touch.service.d/bus.conf      # only for a keypad on bus 1
 KEPT=/var/lib/piratebox-touch
-LCD=(piratebox_touch.py piratebox_lcd.py piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py piratebox_lcd_pages.py piratebox_lcd_panel.py piratebox_lcd_scenes.py piratebox_lcd_ui.py)
+LCD=(piratebox_touch.py piratebox_mpr121.py piratebox_lcd.py piratebox_lcd_flair.py piratebox_lcd_gauges.py piratebox_lcd_shows.py piratebox_lcd_pages.py piratebox_lcd_panel.py piratebox_lcd_scenes.py piratebox_lcd_ui.py)
 TRIP=piratebox_trip.py
 PRIVATE=/run/piratebox-esp32/gnss-private.json
 
@@ -120,14 +121,28 @@ undo)
     ;;
 activate)
     python3 -I "$BIN/piratebox_touch.py" check || { echo "Not activated: the checklist in docs/TOUCH-PANEL.md ends with approved=yes in $CONF." >&2; exit 1; }
-    systemctl enable --now piratebox-touch.service
-    sleep 4
+    # The service may open the LCD's bus. Bus 1 (clock, OLED, battery monitor) only if touch.conf says so.
+    if [ "$(python3 -I "$BIN/piratebox_touch.py" device)" = /dev/i2c-1 ]; then
+        mkdir -p -m 0755 "$(dirname "$BUS1")"
+        printf '# from tools/install_touch.sh activate: touch.conf says bus=1\n[Service]\nDeviceAllow=\nDeviceAllow=/dev/i2c-1 rw\n' >"$BUS1"
+        chmod 0644 "$BUS1"
+    else
+        rm -f "$BUS1"
+    fi
+    systemctl daemon-reload
+    systemctl enable piratebox-touch.service
+    systemctl restart piratebox-touch.service
+    sleep 5
     systemctl is-active piratebox-touch.service
-    echo "DONE. Switch the buttons on with 'Use the buttons' on /admin/panel.php."
+    python3 -c 'import json
+p = json.load(open("/run/piratebox-touch/state.json")).get("pad")
+print("Keypad: " + p["word"] if p else "Five GPIO inputs are read.")' || echo "No report yet. Look at: journalctl -u piratebox-touch"
+    echo "DONE. See 'Live keys' on /admin/panel.php, then switch on 'Use the panel' there."
     ;;
 deactivate)
     systemctl disable --now piratebox-touch.service
-    echo "DONE. The buttons are no longer read. Pages turn by themselves."
+    rm -f "$BUS1"
+    echo "DONE. The panel is no longer read. Pages turn by themselves."
     ;;
 retire-button)
     [ "${2:-}" = "--panel-accepted" ] || { echo "First finish the checklist in docs/TOUCH-PANEL.md, then add --panel-accepted. Nothing was changed." >&2; exit 1; }

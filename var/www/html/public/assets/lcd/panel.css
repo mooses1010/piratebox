@@ -9,6 +9,11 @@
 .panel-keys button { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 6.2rem; min-height: 3.6rem; padding: .2rem; border-radius: 10px;
     touch-action: none; user-select: none; -webkit-user-select: none; line-height: 1.2; }
 .flat .panel-keys button { flex: 1; width: auto; min-width: 0; }
+.pad12 .panel-keys, .pad12.flat .panel-keys { display: grid; grid-template-columns: repeat(3, 5.2rem); gap: .45rem; }
+.pad12 .panel-keys button { width: auto; min-width: 0; min-height: 5.2rem; }
+.panel-dots.pad12 { display: grid; grid-template-columns: repeat(3, minmax(0, 9rem)); }
+.panel-map td { text-align: center; padding: .5rem .8rem; }
+.panel-table tr.on { outline: 2px solid currentColor; }
 .panel-keys b { font-size: 1.15rem; }
 .panel-keys small { font-size: .72rem; overflow-wrap: anywhere; }
 .panel-keys button.down { outline: 3px solid currentColor; }
@@ -16,6 +21,10 @@
 .panel-dots li { min-width: 5.5rem; padding: .4rem .6rem; border: 1px solid rgba(128, 128, 128, .5); border-radius: 6px; }
 .panel-dots li.on { outline: 3px solid currentColor; }
 .panel-table { overflow-x: auto; }
+@media (max-width: 640px) {
+    .pad12.panel-box { flex-direction: column-reverse; align-items: center; }
+    .pad12 .panel-screens { width: 100%; }
+}
 @media (max-width: 480px) {
     .panel-box { gap: .5rem; }
     .panel-keys button { width: 4.4rem; }

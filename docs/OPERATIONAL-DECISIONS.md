@@ -6,6 +6,17 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Twelve-key touch keypad instead of five buttons (2026-12-19)
+
+- Full account: `docs/TOUCH-PANEL.md`. The MPR121 keypad is the intended panel; the five-button version stays as an alternative.
+- **On the LCD's bus 7, not on bus 1.** The automatic low-battery shutdown reads the voltage over bus 1 only, and a wire in the lid must not be able to silence it. `bus=1` stays possible with one line.
+- **No IRQ wire.** The program asks 40 times a second; the interrupt would cost a pin and say nothing more.
+- **Not the Linux kernel's driver:** no readings, no baselines, and it needs the boot configuration.
+- **Questions are opened by OK, right or LOCK and answered by YES only**, so no key can both ask and confirm.
+- **The unlock jumps across the keypad**, at least two rows or columns each time. Holds and two fingers stay unused until the hardware shows they are reliable.
+- **No automatic readjusting under a touch.** Only a key that was stuck and still for five minutes gets a new baseline, and seldom.
+- **A chip that restarts looks like fingers leaving.** Every change is checked against that before it counts.
+
 ## Flair, the LCD's animated presentation (2026-12-19)
 
 - Full account: `docs/LCD-FLAIR.md`.

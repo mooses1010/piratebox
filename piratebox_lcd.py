@@ -278,7 +278,8 @@ class Director:
         if not ui.opts["enabled"]:
             return
         b, began = event.get("tap"), pages.get(event, "t0", kind=float)
-        if b not in (1, 2, 3, 4, 5) or isinstance(b, bool) or began is None or not -0.5 <= now - began <= 5:
+        ui.use(event.get("keys", 5))
+        if not isinstance(b, int) or isinstance(b, bool) or not 1 <= b <= ui.pad or began is None or not -0.5 <= now - began <= 5:
             ui.lock.refused(now)
             return
         usable = usable and d is not None
@@ -297,10 +298,12 @@ class Director:
                 ui.actions.elsewhere({"locked": False})
                 ui.actions.react("happy", "Unlocked", 3.0, True)
             elif now < ui.lock.help_until:
-                ui.actions.elsewhere({"locked": True, "code": ui.lock.code, "got": ui.lock.got})
+                ui.actions.elsewhere({"locked": True, "code": "".join(str(k) if ui.pad == 5 else touch.KEYS[k][2] for k in ui.lock.code), "got": ui.lock.got})
         else:
             ui.touched = now
-            ui.actions.elsewhere({"nav": b})
+            nav = b if ui.pad == 5 else touch.OLED_KEY.get(b)
+            if nav is not None:
+                ui.actions.elsewhere({"nav": nav})
 
     def touch(self, b, began, now, d):
         ui = self.ui
@@ -308,6 +311,9 @@ class Director:
             if ui.drawn is not None:
                 return
             offered = isinstance(self.scene, flair.Reel) and not self.by_hand
+            if ui.pad == 12 and b in (4, 6) and self.by_hand and self.scene_name in shows.SHOWS:
+                names = list(shows.SHOWS)                    # through the gallery, sideways
+                ui.play = (names[(names.index(self.scene_name) + (1 if b == 6 else -1)) % len(names)], None)
             self.scene, self.page_until = None, now
             ui.touched = now
             if not offered:
@@ -528,7 +534,14 @@ class Director:
         return frame, on, min(1.0, max(0.002, min(wait, self.page_until - now)))
 
     def _show(self, name, d, s, now):
-        """A show somebody picked: at any level, also in Normal."""
+        """A show or a page's picture somebody asked for: at any level, also in Normal."""
+        if name.startswith("picture:"):
+            steps = self.flair.pictures(name[8:], d, s)
+            if steps is None:
+                self.ui.say(now, "No picture now.", "", "It needs figures", "that are missing.")
+            else:
+                self._play(name, steps, now, True)
+            return
         self.flair_faces = s["fl_oled"]
         self._play(*self.flair.make(name, d, s, s["flair"]), now, True)
 
@@ -735,11 +748,12 @@ class Pretend(lcd_ui.Actions):
 
 
 def play_panel(request, d, s):
-    """The five buttons without a panel: everything that was done since the
+    """The panel without one, five buttons or twelve keys: everything that was done since the
     page was opened is played again through the real filter, interface and
     display, then a few seconds more. Keeps nothing between two questions."""
+    pad = 12 if request.get("pad") == 12 else 5
     edges = [(e[0] / 1000, e[1], e[2]) for e in request.get("edges") or []
-             if isinstance(e, list) and len(e) == 3 and all(isinstance(v, int) for v in e) and 0 <= e[0] <= 900_000 and 1 <= e[1] <= 5 and e[2] in (0, 1)][:600]
+             if isinstance(e, list) and len(e) == 3 and all(isinstance(v, int) for v in e) and 0 <= e[0] <= 900_000 and 1 <= e[1] <= pad and e[2] in (0, 1)][:600]
     edges.sort(key=lambda e: e[0])
     until = request.get("until")
     until = min(900.0, max(0.0, until / 1000 if isinstance(until, int) else 0.0, edges[-1][0] if edges else 0.0))
@@ -748,11 +762,12 @@ def play_panel(request, d, s):
     d = copy.deepcopy(d)
     pretend = Pretend(d, request.get("silly") is True)
     ui = lcd_ui.Interface(pretend, lcd_ui.Lock(), random.Random(7))
+    ui.use(pad)
     ui.configure(opts)
     ui.lock.locked = request.get("locked") is True
     base = 1000.0                                           # any clock will do
     director = Director(random.Random(4), greet=False, ui=ui, flair_rng=random.Random(5))
-    sieve = touch.Filter(base - 5, opts)
+    sieve = touch.Filter(base - 5, opts, pad)
     film, out, report, wall = Film(), [], [], d["now"]
     now, end, todo = base - 1.5, base + until + (14.0 if request.get("ahead") is not False else 0.2), list(edges)
     sieve.tick(now)
@@ -762,10 +777,10 @@ def play_panel(request, d, s):
             t, b, level = todo.pop(0)
             events = sieve.edge(b - 1, level, t + base)
             for e in events + sieve.tick(now):
-                director.tap(e, now, d)
+                director.tap(e | {"keys": pad}, now, d)
                 report.append([round((e["t1"] - base) * 1000), e.get("tap") or e["refused"]])
         for e in sieve.tick(now):
-            director.tap(e, now, d)
+            director.tap(e | {"keys": pad}, now, d)
             report.append([round((e["t1"] - base) * 1000), e.get("tap") or e["refused"]])
         pretend.now = now
         d["now"] = wall + now - base
@@ -783,7 +798,7 @@ def play_panel(request, d, s):
             if seen is not None and key not in oled:
                 import piratebox_oled_panel
                 oled[key] = piratebox_oled_panel.picture(seen)
-            step = {"p": film.steps[-1]["p"], "k": ui.keys(now), "o": oled.get(key)}
+            step = {"p": film.steps[-1]["p"], "k": ui.keys(now) if pad == 5 else ui.keys12(now, director.scene and ("gallery" if director.by_hand and director.scene_name in shows.SHOWS else "other")), "o": oled.get(key)}
             ms = round(wait * 1000)
             if out and {k: out[-1][k] for k in ("p", "k", "o")} == step:
                 out[-1]["ms"] += ms
@@ -791,7 +806,7 @@ def play_panel(request, d, s):
                 out.append({"ms": ms} | step)
         now += wait
     return {"steps": out, "log": pretend.log[-8:], "touches": report[-12:], "locked": ui.lock.locked, "silly": pretend.is_silly,
-            "code": opts["unlock"]}
+            "code": [str(k) if pad == 5 else touch.KEYS[k][1] or touch.CHOICES[opts[touch.KEYS[k][0]]] or str(k) for k in ui.lock.code]}
 
 
 def gallery():
@@ -817,7 +832,7 @@ def answer(request):
         fresh = st is not None and abs(time.time() - (st.get("at") or 0)) < 40
         try:
             t = touch.read_hardware()
-            panel = {"approved": t.approved, "order": t.order}
+            panel = {"approved": t.approved, "order": t.order, "panel": t.panel, "keys": t.keys, "bus": t.bus, "address": f"0x{t.address:02x}", "electrodes": list(t.electrodes)}
         except (OSError, ValueError) as exc:
             panel = {"approved": False, "error": str(exc)}
         now_is = touch.read_json(touch.STATE)
@@ -911,7 +926,7 @@ class PanelActions(lcd_ui.Actions):
 
 
 class Daemon:
-    def __init__(self, hw, port_factory=None, clock=time.monotonic, gather=None, wait=None, sleep=time.sleep, state=None, actions=None, lock=None, inbox=None):
+    def __init__(self, hw, port_factory=None, clock=time.monotonic, gather=None, wait=None, sleep=time.sleep, state=None, actions=None, lock=None, inbox=None, pad=5):
         self.hw, self.clock, self.sleep = hw, clock, sleep
         self.open = port_factory or (lambda: open_bus(BUS, hw.address))
         self.gather = gather or pages.gather
@@ -924,6 +939,7 @@ class Daemon:
         self.last_error = None
         self.actions = actions or PanelActions()
         self.ui = lcd_ui.Interface(self.actions, lcd_ui.Lock(lock))
+        self.ui.use(pad)                        # a guess until the first tap, which says what it came from
         self.director = Director(ui=self.ui)
         self.inbox, self.taps = inbox, []
         self.d, self.d_at, self.settings = None, -1e9, settings(None)
@@ -1011,6 +1027,8 @@ class Daemon:
         if self.d is None or now - self.d_at >= (0.4 if self.ui.waiting() else 0.9 if self.director.scene or self.director.page == "time" else 2.0) or s != self.settings:
             self.d, self.d_at, self.settings = self.collect(s, now), now, s
         self.director.heart_asked, self.director.show_asked = asked == "heart", asked or None
+        if self.ui.play is not None and self.ui.play[0].startswith("picture:"):
+            self.d = self.d | gauges.extras(self.d)             # the last day's readings, also in Normal
         frame, light, wait = self.director.tick(self.d, s, now)
         try:
             if self.screen is None:
@@ -1241,7 +1259,11 @@ def main(argv=None):
             except OSError as exc:
                 log.warning("The touch panel cannot reach the LCD program (%s).", exc)
                 inbox = None
-            daemon = Daemon(read_hardware(), lock=touch.LOCK_FILE, inbox=inbox)
+            try:
+                pad = touch.read_hardware().keys
+            except (OSError, ValueError):
+                pad = 12
+            daemon = Daemon(read_hardware(), lock=touch.LOCK_FILE, inbox=inbox, pad=pad)
             for sig in (signal.SIGTERM, signal.SIGINT):
                 signal.signal(sig, lambda *_: (daemon.stop.set(), inbox and inbox.wake()))
             log.info("LCD service started; hardware %s.", "approved" if daemon.hw.approved else "NOT approved, the bus stays closed")

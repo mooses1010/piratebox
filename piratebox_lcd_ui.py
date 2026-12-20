@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""PirateBox's onboard interface: what five buttons do on the 20x4 LCD.
+"""PirateBox's onboard interface: what the touch panel does on the 20x4 LCD.
 Guide: docs/TOUCH-PANEL.md.
 
-  1 up / previous    2 select    3 down / next    4 back    5 main menu
+  twelve keys   BACK  up  MENU      five buttons   1 up / previous   2 select
+                left  OK  right                    3 down / next     4 back
+                NO   down  YES                     5 main menu
+                TALK DISPLAY LOCK (a choice)
+
+Both use the same menus, views, questions and actions. `pad` says which is there.
 
 Pure logic: button numbers, the pages' data and a clock in, four rows out. The
 LCD service, the OLED fallback, the admin page's preview and the tests all use
@@ -16,8 +21,8 @@ switching off a warning or a protection. No XP for anything.
 Rules that keep a touch from doing the wrong thing:
   - a tap counts only if it began after the present screen was really shown;
   - Select acts on the entry that was drawn, not on what has moved there since;
-  - questions are answered with 1 (yes) and 2 (no), so that a double tap on
-    Select can never confirm;
+  - questions are answered with 1 (yes) and 2 (no), or with YES and NO, which
+    never open one, so that no double tap can ever confirm;
   - a warning throws an open question away.
 """
 import collections
@@ -31,9 +36,17 @@ import piratebox_lcd_scenes as scenes
 from piratebox_lcd_pages import get, wrap
 from piratebox_lcd_panel import COLS, bar, centre, clean, pair
 from piratebox_quips import Quips
-from piratebox_touch import UNLOCK, settings as touch_settings
+from piratebox_touch import CHOICES, KEYS, UNLOCK, settings as touch_settings
 
-UP, SELECT, DOWN, BACK, HOME = 1, 2, 3, 4, 5
+UP, SELECT, DOWN, BACK, HOME = 1, 2, 3, 4, 5         # the five buttons, by number
+LEFT, RIGHT, NO, YES = 6, 7, 8, 9                    # only the keypad has these
+KEYPAD = {1: BACK, 2: UP, 3: HOME, 4: LEFT, 5: SELECT, 6: RIGHT, 7: NO, 8: DOWN, 9: YES}    # and 10 to 12 are shortcuts
+SHORTCUTS = {"talk": ("menu", "talk"), "display": ("menu", "display"), "lock": ("ask", "lock"), "shows": ("menu", "shows"), "trips": ("menu", "trips"),
+             "power": ("page", "power"), "weather": ("page", "weather"), "mesh": ("page", "mesh"), "time": ("page", "time")}
+LEAP = 3                     # entries that NO and YES go up and down in a menu
+# What is below an instrument page on the keypad: down goes on into these.
+DEEPER = {"overview": ("services",), "power": ("battery",), "health": ("services", "hardware"), "navigation": ("records",), "voyage": ("records",),
+          "trip": ("records",), "captain": ("orders", "logbook", "traits")}
 HINT_S = 2.5                 # the key to the buttons on the last row of a page
 NOTE_S = 2.2
 ANSWER_S = 8.0               # for the Voyage Computer to carry a command out
@@ -48,6 +61,12 @@ LEVELS = {"normal": "Normal", "flair": "Flair", "max": "Maximum Flair"}
 OFTEN = ("rare", "sometimes", "often")
 
 
+def label(key, opts=None):
+    """The word on the lid for one of the twelve keys."""
+    name, word, _ = KEYS[key]
+    return word or (CHOICES[opts[name]] if opts else "")
+
+
 # --- The lock ------------------------------------------------------------------------
 
 class Lock:
@@ -57,7 +76,9 @@ class Lock:
     def __init__(self, store=None, wall=time.time):
         self.store, self.wall = store, wall
         self.locked, self.request, self.since, self.by = False, None, None, None
-        self.code, self.got, self.last = UNLOCK, 0, -1e9
+        self.code, self.got, self.last = tuple(int(c) for c in UNLOCK), 0, -1e9      # the keys, by number
+        self.words = {}
+        self.map = False                     # show the place of the next key instead of all numbers
         self.help_until = self.deaf_until = -1e9
         self.fails = collections.deque(maxlen=LOCK_TRIES[0])
         self.storms, self.touched = 0, -1e9
@@ -134,7 +155,7 @@ class Lock:
             self._failed(now)
         elif now - self.last > LOCK_GAP_S and self.got:
             self._failed(now)
-        elif str(b) == self.code[self.got]:
+        elif b == self.code[self.got]:
             self.got += 1
             if self.got == len(self.code):
                 self.set(False, "panel")
@@ -150,8 +171,18 @@ class Lock:
         if self.got and now - self.last > LOCK_GAP_S:
             self._failed(now)
 
+    def use(self, code, on_map):
+        """Another sequence or another panel: what was begun is void."""
+        if (code, on_map) != (self.code, self.map):
+            self.code, self.map, self.got = code, on_map, 0
+
     def rows(self):
-        return [centre("CONTROLS LOCKED"), centre("Tap in this order:"), centre(" ".join(self.code)),
+        if self.map:
+            # The keypad itself, with the key to touch. One at a time: nothing to remember, nothing to read ahead.
+            want = self.code[self.got]
+            left = ["CONTROLS", "LOCKED", f"Tap {self.words.get(want) or 'key ' + str(want)}", f"{self.got + 1} of {len(self.code)}"]
+            return [f"{left[r]:<14} " + " ".join("█" if r * 3 + c + 1 == want else "." for c in range(3)) for r in range(4)]
+        return [centre("CONTROLS LOCKED"), centre("Tap in this order:"), centre(" ".join(map(str, self.code))),
                 centre(" ".join("█" if i < self.got else "▲" if i == self.got else " " for i in range(len(self.code))))]
 
 
@@ -217,6 +248,11 @@ def book(title, rows):
 # --- Views: more than the instrument pages say ------------------------------------------------
 
 def view_help(d, ui):
+    if ui.pad == 12 and not ui.locked_out:
+        return [["◀ ▶  other page", "▲ ▼  more, or less", "OK   what can I do", "BACK one step   1/4▼"],
+                ["On a page:", "NO  keeps it here", "YES shows a picture", "                2/4▼"],
+                ["On a question:", "YES does it. NO and", "BACK leave it.", "                3/4▼"],
+                ["Tap, then let go.", "Left alone, pages", "turn by themselves.", "                4/4▲"]]
     return [["1▲ up      2 select", "3▼ down    4 back", "5 main menu", "Tap, then let go.  ▼"],
             ["Question: 1 is yes,", "2 is no, 4 is back.", "Wait a little and the", "pages turn again.  ▲"]] if not ui.locked_out else \
         [["Controls are locked.", "Touch any button to", "see how to open", "them."]]
@@ -502,6 +538,7 @@ class Interface:
         self.actions, self.lock, self.rng = actions, lock or Lock(), rng or random.Random()
         self.quips = Quips(self.rng)
         self.opts = touch_settings(None)
+        self.pad = 5                    # keys on the panel: 5 or 12
         self.stack = []                 # what is open, the deepest last; empty: the pages rotate
         self.note = None                # (rows, until): a short message over everything
         self.held = None                # a page that stays
@@ -523,10 +560,24 @@ class Interface:
 
     def configure(self, opts):
         self.opts = opts
-        self.lock.code = opts["unlock"]
+        self._code()
         if not opts["enabled"]:
             self.close()
             self.held, self.seconds, self.dark = None, None, False
+
+    def use(self, pad):
+        """Which panel there is. Another one than before begins from the start."""
+        if pad in (5, 12) and pad != self.pad:
+            self.pad = pad
+            self.close()
+            self._code()
+
+    def _code(self):
+        if self.pad == 12:
+            self.lock.use(tuple(int(k) for k in self.opts["unlock12"].split()), True)
+            self.lock.words = {k: label(k, self.opts) for k in KEYS}
+        else:
+            self.lock.use(tuple(int(k) for k in self.opts["unlock"]), False)
 
     def close(self):
         self.stack, self.note, self.play, self.pending = [], None, None, None
@@ -593,6 +644,11 @@ class Interface:
         if self.pending:
             return
         top = self.stack[-1] if self.stack else None
+        if self.pad == 12:
+            if b >= 10:
+                self._shortcut(self.opts[KEYS[b][0]], now)
+                return
+            b = KEYPAD[b]
         if b == HOME:
             at_main = top is not None and top["kind"] == "menu" and top["name"] == "main"
             self.close()
@@ -605,7 +661,76 @@ class Interface:
         elif b == BACK:
             self.stack.pop()
         else:
-            getattr(self, "_" + top["kind"])(top, b, now, d)
+            getattr(self, "_" + top["kind"] + ("12" if self.pad == 12 else ""))(top, b, now, d)
+
+    def _shortcut(self, name, now):
+        """One of the keypad's last three keys: opens its thing, again closes it."""
+        what = SHORTCUTS.get(name)
+        if what is None:
+            return
+        top = self.stack[-1] if self.stack else None
+        again = len(self.stack) == 1 and (top["kind"], top["name"]) == what
+        self.close()
+        if name in ("talk", "shows") and not self.opts["play"]:
+            self.say(now, "Not today.", "", "Switched off on the", "admin page.")
+        elif not again:
+            self.open(what)
+            self.actions.react("blink")
+
+    # The keypad. Sideways: another one of the same kind. Up and down: within it.
+
+    def _page12(self, top, b, now, d):
+        name = top["name"]
+        if b == SELECT:
+            self.stack.append({"kind": "menu", "name": "page:" + name, "at": 0, "key": None})
+        elif b in (UP, DOWN):
+            top["i"] = max(0, min(len(self.page_screens(name, d)) - 1, top["i"] + (1 if b == DOWN else -1)))
+        elif b in (LEFT, RIGHT):
+            able = [p for p in pages.PAGES if p in self.able(d) or p == name]
+            top["name"], top["i"] = able[(able.index(name) + (1 if b == RIGHT else -1)) % len(able)], 0
+            self.actions.react("look_right" if b == RIGHT else "look_left")
+        elif b == NO:
+            if self.held == name:
+                self.do_release(now, d)
+            else:
+                self.open(("hold", name), now, d)
+        elif b == YES:
+            self.play = ("picture:" + name, None)         # the Director draws it
+
+    def _menu12(self, top, b, now, d):
+        if b in (NO, YES):                                # a leap, but never round the corner
+            items = self.entries(top, d)
+            at = next((i for i, e in enumerate(items) if e[0] == top["key"]), min(top["at"], len(items) - 1))
+            at = max(0, min(len(items) - 1, at + (LEAP if b == YES else -LEAP)))
+            top["at"], top["key"] = at, items[at][0]
+        elif b == LEFT:
+            self.stack.pop()
+        else:
+            self._menu(top, SELECT if b == RIGHT else b, now, d)
+
+    def _view12(self, top, b, now, d):
+        if b in (LEFT, RIGHT) and top["name"] in ("trip", "voyage", "medal"):
+            ids = [a["name"] for a in achievements(d, self)] if top["name"] == "medal" else [t.get("id") for t in view_trips(top["name"])(d, self)]
+            if top["arg"] in ids:
+                to = ids[(ids.index(top["arg"]) + (1 if b == RIGHT else -1)) % len(ids)]
+                top["arg"], top["i"] = to, 0
+                if len(self.stack) > 1:                   # BACK then lands on this one
+                    self.stack[-2]["key"] = str(to)
+        elif b not in (NO, YES):
+            self._view(top, {LEFT: UP, RIGHT: DOWN}.get(b, b), now, d)
+
+    def _ask12(self, top, b, now, d):
+        if b in (YES, NO):                                # every other key leaves the question standing
+            self._ask(top, 1 if b == YES else 2, now, d)
+
+    def page_screens(self, name, d):
+        """The screens of an instrument page; on the keypad also what lies below it."""
+        screens = pages.PAGES[name][1](d)
+        if self.pad != 12 or not screens:
+            return screens
+        if not d.get("trips_shown", True) and name in ("navigation", "voyage", "trip"):
+            return screens
+        return list(screens) + [s for v in DEEPER.get(name, ()) for s in VIEWS[v](d, self)]
 
     def _from_rotation(self, b, now, d, page, at):
         page = page if page in pages.PAGES else self.held or "overview"
@@ -619,7 +744,7 @@ class Interface:
         self.stack = [{"kind": "page", "name": page, "i": at}]
         if self.opts["hints"]:
             self.hint_until = now + HINT_S
-        self._page(self.stack[-1], b, now, d)
+        (self._page12 if self.pad == 12 else self._page)(self.stack[-1], b, now, d)
 
     def _page(self, top, b, now, d):
         if b == SELECT:
@@ -702,7 +827,7 @@ class Interface:
         elif kind == "hold":
             self.close()
             self.held = arg[0]
-            self.say(now, "This page stays:", SHORT[arg[0]], "", "4 lets pages turn")
+            self.say(now, "This page stays:", SHORT[arg[0]], "", "4 lets pages turn" if self.pad == 5 else "NO lets pages turn")
         elif kind == "do":
             getattr(self, "do_" + arg[0])(now, d, *arg[1:])
 
@@ -852,18 +977,18 @@ class Interface:
         top = self.stack[-1]
         if top["kind"] == "ask":
             q = QUESTIONS[top["name"]]
-            return [centre(q[0]), centre(q[1].format(n=len(self.lock.code))), "", "1:YES  2:NO   4:BACK"], "ask " + top["name"]
+            return [centre(q[0]), centre(q[1].format(n=len(self.lock.code))), "", "1:YES  2:NO   4:BACK" if self.pad == 5 else "NO  (tap one)    YES"], "ask " + top["name"]
         if top["kind"] == "menu":
             return self._draw_menu(top, d), "menu " + top["name"]
         if top["kind"] == "view":
             screens = self._screens(top, d)
             top["i"] = min(top["i"], len(screens) - 1)
             return screens[top["i"]], "view " + top["name"]
-        screens = pages.PAGES[top["name"]][1](d) or [[centre(SHORT[top["name"]]), "", centre("Nothing to show now"), ""]]
+        screens = self.page_screens(top["name"], d) or [[centre(SHORT[top["name"]]), "", centre("Nothing to show now"), ""]]
         top["i"] = min(top["i"], len(screens) - 1)
         rows = (list(screens[top["i"]]) + [""] * 4)[:4]
         if now < self.hint_until:
-            rows[3] = "▲▼page 2:more 5:menu"
+            rows[3] = "▲▼page 2:more 5:menu" if self.pad == 5 else hint12(rows)
         return rows, "page"
 
     def _draw_menu(self, top, d):
@@ -905,6 +1030,35 @@ class Interface:
             self.say(now, "No answer yet.", "Look at the trip", "before you try", "again.", seconds=5.0)
             self.actions.react("confused", "Hm?", 3.0, True)
 
+    def keys12(self, now, show=None):
+        """The same for the keypad. `show`: an animation is running, "gallery" if asked for."""
+        o, blank = self.opts, [""] * 12
+        if not o["enabled"]:
+            return blank
+        if self.lock.locked:
+            return ["Tap" if self.lock.code[self.lock.got] == k else "" for k in KEYS] if self.lock_help(now) else ["How to open"] * 12
+        if show:
+            out = ["End it"] * 12
+            if show == "gallery":
+                out[3], out[5] = "Previous animation", "Next animation"
+            return out
+        if self.note and now < self.note[1]:
+            return ["OK"] * 12
+        if self.pending:
+            return blank
+        top = self.stack[-1] if self.stack else None
+        last = [CHOICES[o[KEYS[k][0]]].capitalize() for k in (10, 11, 12)]
+        kind = top["kind"] if top else None
+        if kind == "ask":
+            return ["Back", "", "Menu", "", "", "", "NO", "", "YES"] + last
+        if kind == "menu":
+            return ["Back", "Up", "Close menu" if top["name"] == "main" else "Menu", "Back", "Open", "Open", f"{LEAP} up", "Down", f"{LEAP} down"] + last
+        if kind == "view":
+            return ["Back", "Up", "Menu", "Previous", "Next", "Next", "", "Down", ""] + last
+        kept = self.held is not None and (top is None or top["name"] == self.held)
+        return ["Back" if top else "Turn pages" if self.held else "Help", "Less", "Menu", "Previous page", "Actions", "Next page",
+                "Let pages turn" if kept else "Keep this page", "More", "Picture"] + last
+
     def keys(self, now):
         """What the five buttons do right now, for the preview and the tests."""
         if not self.opts["enabled"]:
@@ -924,6 +1078,14 @@ class Interface:
             return ["Previous page", "Actions", "Next page", "Back", "Menu"]
         home = "Close menu" if top["kind"] == "menu" and top["name"] == "main" else "Menu"
         return ["Up", "Select" if top["kind"] == "menu" else "Next", "Down", "Back", home]
+
+
+def hint12(rows):
+    """The key to the keypad on a page's last row, with arrows if the display has
+    room for them: it knows eight own characters at a time."""
+    from piratebox_lcd_panel import SYMBOLS
+    own = {c for row in rows[:3] for c in row if c in SYMBOLS} | set("◀▶▲▼")
+    return "◀▶page ▲▼more OK:do " if len(own) <= 8 else "</>page ^v more OK"
 
 
 def pages_frame(rows):

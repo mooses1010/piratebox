@@ -30,7 +30,7 @@ fieldsync = yes
 # Optional 20x4 LCD: software and preview only, the display itself stays off
 # until docs/LCD-20X4.md has been followed.
 lcd = no
-# Optional five-button touch panel: software only, the buttons stay off until
+# Optional touch panel (twelve-key keypad): software only, it stays off until
 # docs/TOUCH-PANEL.md has been followed. Needs the LCD for its menus.
 touch = no
 

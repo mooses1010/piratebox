@@ -884,7 +884,7 @@ class Service(unittest.TestCase):
     def test_units_give_no_rights(self):
         with open(os.path.join(ROOT, "etc/systemd/system/piratebox-touch.service")) as f:
             unit = f.read()
-        for line in ("DynamicUser=yes", "SupplementaryGroups=gpio", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "DeviceAllow=/dev/gpiochip0 rw", "DevicePolicy=closed"):
+        for line in ("DynamicUser=yes", "SupplementaryGroups=gpio i2c", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "DeviceAllow=/dev/gpiochip0 rw", "DevicePolicy=closed"):
             self.assertIn("\n" + line + "\n", unit)
         self.assertNotIn("\nUser=", unit)
 

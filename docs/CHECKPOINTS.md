@@ -2432,3 +2432,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Nothing is live yet.** To install: `sudo bash tools/install_flair.sh install` (restarts only `piratebox-lcd`; stays Normal).
 - **Verified in simulation:** Normal gives the same 36,400 pictures as `7813d3c` in four example situations; every animation fits the eight characters; load in section 7 of the guide. **Not seen on the real glass yet.**
 - **Roll back to:** `7813d3c`.
+
+## 2026-12-19 - Twelve-key touch keypad (MPR121): software ready, NOT installed
+- **Flair was installed the same day at 17:47**; the LCD has run on it since without transfer errors.
+- **New:** `piratebox_mpr121.py`, menus, lock and preview for twelve keys, guided measurement, live figures and thresholds on `/admin/panel.php`, labels on `/admin/panel-labels.php`, `tools/install_keypad.sh` with undo. `docs/TOUCH-PANEL.md`.
+- **Nothing is live and nothing is wired.** To install: `sudo bash tools/install_keypad.sh install` (restarts only `piratebox-lcd`; reads no keypad).
+- **Verified in simulation only:** driver against a simulated chip; five-button sessions give the same pictures as `a3dc05c`.
+- **Roll back to:** `a3dc05c`.

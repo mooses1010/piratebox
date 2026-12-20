@@ -3,7 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../includes/admin_channel.php';
 piratebox_admin_session_start();
 
-// Operator page for the five-button touch panel (docs/TOUCH-PANEL.md): state,
+// Operator page for the touch panel, keypad or five buttons (docs/TOUCH-PANEL.md): state,
 // lock, live diagnostics, preview and settings. The preview works without any
 // hardware and changes nothing.
 
@@ -57,6 +57,9 @@ $s = piratebox_touch_settings();
 $state = json_decode(piratebox_lcd_ask(['what' => 'state']) ?? 'null', true);
 $touch = $state['touch'] ?? null;
 $panel = $state['daemon']['panel'] ?? null;
+$five = ($touch['panel'] ?? 'mpr121') === 'ttp223';
+$labels = piratebox_touch_labels($s);
+$places = isset($touch['electrodes'][11]) ? array_combine(range(1, 12), $touch['electrodes']) : array_map(static fn($k) => $k[2], PIRATEBOX_TOUCH_KEYS);
 $h = static fn($v): string => htmlspecialchars((string) $v);
 $switch = static function (string $k, string $label, string $note = '') use ($s, $h): void {
     echo '<p><label><input type="checkbox" name="' . $k . '" value="1"' . ($s[$k] ? ' checked' : '') . '> ' . $h($label) . '</label>' . ($note === '' ? '' : ' <span class="muted">' . $h($note) . '</span>') . '</p>';
@@ -93,11 +96,12 @@ $number = static function (string $k, string $label, string $unit) use ($s, $h):
         <p><strong><?php
             if ($state === null) echo 'The display software is not installed.';
             elseif (isset($touch['error'])) echo 'The hardware file has an error: ' . $h($touch['error']);
-            elseif (!($touch['approved'] ?? false)) echo 'No panel is approved on this PirateBox. The five inputs are not read, whatever is chosen below.';
+            elseif (!($touch['approved'] ?? false)) echo 'No panel is approved on this PirateBox. It is not read, whatever is chosen below.';
             elseif (($touch['state'] ?? null) === null) echo 'A panel is approved, but its service is not running.';
             elseif (!$s['enabled']) echo 'The panel is connected; its buttons are switched off below.';
             else echo 'The panel is in use.';
         ?></strong></p>
+        <?php if (isset($touch['panel'])): ?><p>Set up for: <?= $five ? 'five single buttons on GPIO inputs' : 'the twelve-key keypad (MPR121), I2C bus ' . $h($touch['bus']) . ', address ' . $h($touch['address']) ?><?= ($touch['order'] ?? '') === 'reversed' ? ', mounted upside down' : '' ?>. <span class="muted">Only the file /etc/piratebox/touch.conf can change this.</span></p><?php endif; ?>
         <?php if ($panel !== null): ?>
         <p>The controls are <strong><?= $panel['locked'] ? 'locked' : 'open' ?></strong><?= $panel['locked'] && $panel['by'] ? ' (' . $h($panel['by']) . ($panel['since'] ? ', ' . $h(date('Y-m-d H:i', (int) $panel['since'])) : '') . ')' : '' ?>.</p>
         <form method="post">
@@ -109,12 +113,21 @@ $number = static function (string $k, string $label, string $unit) use ($s, $h):
 
         <h2>Try it <span class="section-tag">changes nothing</span></h2>
         <p class="muted">The real menu program with example data. A trip started here does not exist.</p>
-        <div id="panel-preview" data-fetch="/admin/panel.php?fetch=preview" data-token="<?= $h($_SESSION['csrf_token']) ?>"></div>
+        <div id="panel-preview" data-pad="<?= $five ? 5 : 12 ?>" data-labels="<?= $h(json_encode(array_values($labels))) ?>" data-fetch="/admin/panel.php?fetch=preview" data-token="<?= $h($_SESSION['csrf_token']) ?>"></div>
         <noscript><p>The preview needs JavaScript.</p></noscript>
 
-        <h2>Live buttons <span class="section-tag">read-only</span></h2>
-        <p class="muted">What the five inputs do now. To watch without any effect on the display, switch the buttons off below first.</p>
-        <div id="panel-live" data-fetch="/admin/panel.php?fetch=state"></div>
+        <h2>Live keys and sensitivity <span class="section-tag">read-only</span></h2>
+        <p class="muted">What the panel does now, once a second. To watch without any effect on the display, switch its use off below first.</p>
+        <div id="panel-live" data-fetch="/admin/panel.php?fetch=state" data-labels="<?= $h(json_encode(array_values($labels))) ?>"></div>
+        <details>
+            <summary>Measuring the keypad's sensitivity</summary>
+            <ol>
+                <li>With the board where it will be mounted, against the inside of the lid and without an air gap, switch "Use the panel" off below.</li>
+                <li>Hands away for ten seconds. Then tap every key five times, as you normally would, one at a time.</li>
+                <li>The table shows each key's weakest tap and what its neighbours made it feel. When all twelve are known, a suggestion appears with a button that fills it in below. Save it.</li>
+            </ol>
+            <p class="muted">A key does not react at all? Set all thresholds to 5 for the measurement. The same with step-by-step questions, and before the panel is approved: <code>piratebox_touch.py test --wired</code>.</p>
+        </details>
 
         <h2>Settings</h2>
         <form method="post" class="lcd-form">
@@ -122,17 +135,20 @@ $number = static function (string $k, string $label, string $unit) use ($s, $h):
             <fieldset>
                 <legend>Use</legend>
                 <?php
-                $switch('enabled', 'Use the buttons', '(only has an effect once the panel is approved)');
+                $switch('enabled', 'Use the panel', '(only has an effect once the panel is approved)');
                 $switch('trips', 'Start, pause, resume and end trips at the panel', '(always with a question first)');
-                $switch('hints', 'Show the key to the buttons for a moment on the first touch');
+                $switch('hints', 'Show what the keys do for a moment on the first touch');
                 $number('timeout', 'Without a touch, pages turn by themselves again after', 'seconds');
                 ?>
             </fieldset>
             <fieldset>
                 <legend>Lock</legend>
                 <?php $number('lock_after', 'Lock by itself after', 'minutes without a touch (0 = never)'); ?>
-                <p><label for="t-unlock">Taps that open it</label> <input type="text" id="t-unlock" name="unlock" value="<?= $h($s['unlock']) ?>" inputmode="numeric" maxlength="24" size="10" required></p>
-                <p class="muted">4 to 8 taps on at least three buttons, never the same or a neighbouring button twice in a row: rain, a wiping cloth or a sleeve cannot produce that. The display shows the sequence, so this is no secret and no protection against people.</p>
+                <p><label for="t-unlock12">Keypad: keys that open it</label> <input type="text" id="t-unlock12" name="unlock12" value="<?= $h($s['unlock12']) ?>" inputmode="numeric" maxlength="40" size="18" required>
+                    <span class="muted"><?= $h(implode(', ', array_map(static fn($k) => $labels[(int) $k] ?: "key $k", explode(' ', $s['unlock12'])))) ?></span></p>
+                <p class="muted">5 to 8 keys by number, 1 at the top left to 12 at the bottom right, like a telephone; at least four different ones, each at least two rows or two columns from the one before. The display shows where to tap next.</p>
+                <p><label for="t-unlock">Five buttons: taps that open it</label> <input type="text" id="t-unlock" name="unlock" value="<?= $h($s['unlock']) ?>" inputmode="numeric" maxlength="24" size="10" required></p>
+                <p class="muted">4 to 8 taps on at least three buttons, never the same or a neighbouring button twice in a row. Rain, a wiping cloth or a sleeve can hardly produce either sequence. The display shows it, so this is no secret and no protection against people.</p>
             </fieldset>
             <fieldset>
                 <legend>Character and displays</legend>
@@ -141,6 +157,17 @@ $number = static function (string $k, string $label, string $unit) use ($s, $h):
                 $switch('reply', 'The OLED answers the buttons with faces');
                 $switch('night_wake', 'A touch switches the LCD light on during night hours', '(never against stealth, a low battery or a weak 5 V supply)');
                 ?>
+            </fieldset>
+            <fieldset>
+                <legend>Keypad</legend>
+                <?php foreach (['key10' => 'Bottom left key', 'key11' => 'Bottom middle key', 'key12' => 'Bottom right key'] as $k => $label): ?>
+                <p><label for="t-<?= $k ?>"><?= $label ?></label> <select id="t-<?= $k ?>" name="<?= $k ?>">
+                    <?php foreach (PIRATEBOX_TOUCH_CHOICES as $c => $word): ?><option value="<?= $c ?>"<?= $s[$k] === $c ? ' selected' : '' ?>><?= $h($word === '' ? 'Nothing' : ucfirst(strtolower($word))) ?></option><?php endforeach; ?>
+                </select></p>
+                <?php endforeach; ?>
+                <p class="muted">Everything stays in the menu too, the lock included. The other nine keys are fixed. Print the labels again after a change.</p>
+                <p><label for="t-thresholds">Thresholds</label> <input type="text" id="t-thresholds" name="thresholds" value="<?= $h($s['thresholds']) ?>" inputmode="numeric" maxlength="60" size="38" placeholder="8"></p>
+                <p class="muted">How far a reading must fall to count as a touch, 3 (sensitive) to 60: one number for all, or twelve for electrodes 0 to 11 in this order. Empty: 8, until it was measured. Letting go counts at 60 % of it.</p>
             </fieldset>
             <fieldset>
                 <legend>Touch filter</legend>
@@ -154,7 +181,23 @@ $number = static function (string $k, string $label, string $unit) use ($s, $h):
             <button type="submit">Save</button>
         </form>
 
-        <h2>Wiring and labels</h2>
+        <h2>Labels and wiring</h2>
+        <p><a href="/admin/panel-labels.php">Labels for the lid</a>, to print at the keypad's real size.</p>
+        <h3>Keypad (MPR121)</h3>
+        <div class="panel-table"><table class="panel-map">
+            <?php foreach (array_chunk($labels, 3, true) as $row): ?><tr><?php foreach ($row as $n => $word): ?><td><b><?= $n ?></b> <?= $h($word ?: 'unused') ?><br><span class="muted">electrode <?= (int) $places[$n] ?></span></td><?php endforeach; ?></tr><?php endforeach; ?>
+        </table></div>
+        <div class="panel-table"><table>
+            <tr><th>Contact</th><th>Wire</th><th>Goes to</th></tr>
+            <tr><td>VCC</td><td>white</td><td>3.3 V, spare contact of the breadboard that feeds OLED and clock</td></tr>
+            <tr><td>GND</td><td>black</td><td>ground of the same breadboard</td></tr>
+            <tr><td>SDA</td><td>purple</td><td>the LCD's data wire, GPIO5, pin 29 (bus 7)</td></tr>
+            <tr><td>SCL</td><td>grey</td><td>the LCD's clock wire, GPIO6, pin 31 (bus 7)</td></tr>
+            <tr><td>ADD</td><td></td><td>ground, if the board does not do that itself: address 0x5a</td></tr>
+            <tr><td>IRQ</td><td></td><td>nothing</td></tr>
+        </table></div>
+        <p><strong>Only 3.3 V, never 5 V:</strong> the chip tolerates 3.6 V at most. The breadboard's own data contacts (bus 1) work too, with the drawbacks in docs/TOUCH-PANEL.md section 4, and need <code>bus=1</code> in /etc/piratebox/touch.conf.</p>
+        <h3>Five single buttons (TTP223)</h3>
         <div class="panel-table"><table>
             <tr><th>Button</th><th>Label</th><th>Signal</th><th>Pin</th></tr>
             <?php foreach (PIRATEBOX_TOUCH_PINS as $n => [$gpio, $pin, $label]): ?>

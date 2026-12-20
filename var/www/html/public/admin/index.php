@@ -369,7 +369,7 @@ $connStats = piratebox_get_connection_stats();
             <li><a href="/admin/gnss.php">GNSS</a> <span class="muted">(position, privacy)</span></li>
             <li><a href="/admin/clock.php">Clock</a> <span class="muted">(time sources, RTC)</span></li>
             <li><a href="/admin/lcd.php">LCD</a> <span class="muted">(optional 20x4 display, preview)</span></li>
-            <li><a href="/admin/panel.php">Touch panel</a> <span class="muted">(five buttons and menus, lock, preview)</span></li>
+            <li><a href="/admin/panel.php">Touch panel</a> <span class="muted">(keys and menus, lock, preview, labels)</span></li>
             <li><a href="/admin/local-info.php">Local Information</a> <span class="muted">(regional pack, edits, import/export)</span></li>
             <li><a href="/admin/uplink.php">Wi-Fi uplink</a> <span class="muted">(optional)</span></li>
             <li><a href="/">Back to PirateBox</a></li>
