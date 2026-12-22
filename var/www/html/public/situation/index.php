@@ -199,6 +199,13 @@ $alertsHtml = ob_get_clean();
                         <?php if ($ob['visibility_m'] !== null): ?><div class="sit-fact"><dt>Visibility</dt><dd><?= number_format((float) $ob['visibility_m'] / 1609, 1) ?> mi</dd></div><?php endif; ?>
                     </dl>
                     <p class="muted sit-small">Observed <?= $h(piratebox_fs_time((int) $ob['at'], $tz)) ?> at <?= $h(($ob['station_name'] ?? '') ?: ($ob['station'] ?? '')) ?><?= ($ob['temp_c'] ?? null) === null ? ' &middot; the station did not report a temperature' : '' ?><?= ($now - (int) $ob['at']) > 10800 ? ' &middot; <strong>' . $h(piratebox_fs_ago((int) $ob['at'], $now)) . '</strong>' : '' ?></p>
+                    <?php $sk = is_array($ob['skipped'] ?? null) ? $ob['skipped'] : null; $basis = $ob['basis'] ?? 'latest'; ?>
+                    <?php if ($sk && in_array($basis, ['earlier', 'nearby'], true)): ?>
+                        <?php $skWhen = is_numeric($sk['at'] ?? null) ? ' at ' . piratebox_fs_time((int) $sk['at'], $tz) : ''; ?>
+                        <p class="muted sit-small sit-standin"><?= $basis === 'earlier'
+                            ? 'The latest report' . $h($skWhen) . ' came without measurements; this is the one before it.'
+                            : $h((($sk['station_name'] ?? '') ?: ($sk['station'] ?? '')) ?: 'The usual station') . '&rsquo;s latest report' . $h($skWhen) . ' came without measurements; this is the nearest station with a complete one.' ?></p>
+                    <?php endif; ?>
                 <?php elseif ($forecast): ?>
                     <p class="muted">No recent observation was available at the last sync.</p>
                 <?php else: ?>

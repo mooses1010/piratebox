@@ -362,3 +362,49 @@ Wi-Fi uplink:
 - `stats.sessions` keeps its old meaning (all runs) for continuity. Displays now show `supply_runs` (full syncs) next to "routine checks" (`sessions - supply_runs`), in admin, the Situation Room and Live Display (FieldSync screen, and Captain's Log "Word from shore").
 - Routine runs are logged only when something changed or failed. Full syncs log their trigger.
 - Intervals, conditional requests, back-off and alert freshness are unchanged. Achievements already used `supply_runs`, so they were not inflated.
+
+## 16. Incomplete observations (2026-12-21)
+
+**What happened.** NWS sometimes publishes a station's "latest observation"
+with only some fields filled in: on 2026-12-21 the home station's 20:14
+report had visibility and nothing else (no temperature, humidity, wind,
+pressure or description), and NWS still served it as the latest 40 minutes
+later. FieldSync replaced the stored observation with whatever "latest"
+returned, so the complete 19:53 report was lost, and the Live Display showed
+an empty current-conditions panel - with "calm" under the missing wind,
+because its wording treated "not reported" like 0. Upstream gap plus two
+old weaknesses (both from 2026-12-04), not a regression and not a cache
+problem.
+
+**What FieldSync does now** (`choose_observation()` in
+`piratebox_fieldsync_providers.py`):
+
+- A report counts as **complete** when it has a measured temperature.
+- A complete latest report is used as before (`basis: "latest"`).
+- An incomplete latest report does not replace a good one. The newest
+  complete report **not older than 3 hours** is shown instead: the station's
+  previous report, with its own time (`basis: "earlier"`), or the latest
+  report from one of the **two nearest other airport stations** NWS lists
+  for the forecast grid, with its own station name and time
+  (`basis: "nearby"`). A tie keeps the home station. Either way the record
+  names the incomplete report it stands in for (`skipped`: station, time).
+- Nothing is merged or filled in: no field from the incomplete report, none
+  from the forecast. With no complete report recent enough, the incomplete
+  one is shown as it is, with its gaps.
+- If the station does not answer at all, a complete stored report is kept
+  while it is under 3 hours old (before, the observation was dropped).
+- A stored report is reused only for the **same forecast point**; a new
+  location starts afresh (no report from the old area at the new one).
+- The nearby stations cost requests only when the latest report is
+  incomplete (two small requests). The station list is read once and kept
+  with the grid metadata (refreshed with it every 30 days).
+
+**What the pages show.** Missing values read "not reported" (Live Display)
+or are left out (Situation Room); only a measured 0 is "calm". A kept or
+nearby report carries a note naming the incomplete report it replaces, and
+its own observed time and age as before. The FieldSync sync time stays a
+separate line ("synced ..."). Travel Mode hides this whole source, as before.
+
+Tests: `tools/test_fieldsync.py` `NwsObservation` (9),
+`tools/test_live_display.php` (payload and Situation Room),
+`tools/test_display_fit.py` `WeatherWords` (wording, the real display.js).

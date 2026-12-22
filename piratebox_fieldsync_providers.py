@@ -358,6 +358,25 @@ class NwsForecast(Provider):
     needs = ("latlon", "us")
     license_note = "U.S. Government work (public domain)"
 
+    @staticmethod
+    def _observation(http, station, station_name):
+        """One station's latest report, measurements as NWS gives them (None = not reported)."""
+        try:
+            ob = http.get_json(f"https://api.weather.gov/stations/{urllib.parse.quote(station)}/observations/latest",
+                               200_000, conditional=False)
+        except FetchError:
+            return None
+        op = (ob or {}).get("properties") or {}
+        val = lambda k: ((op.get(k) or {}).get("value"))
+        if not op.get("timestamp"):
+            return None
+        return {"at": ts_iso(op.get("timestamp")), "text": plain(op.get("textDescription"), 80),
+                "temp_c": val("temperature"), "dewpoint_c": val("dewpoint"),
+                "wind_kmh": val("windSpeed"), "wind_dir": val("windDirection"),
+                "gust_kmh": val("windGust"), "humidity": val("relativeHumidity"),
+                "pressure_pa": val("barometricPressure"), "visibility_m": val("visibility"),
+                "station": station, "station_name": station_name}
+
     def collect(self, loc, http, prev):
         key = f"{loc['lat']:.4f},{loc['lon']:.4f}"
         meta = (prev or {}).get("meta") or {}
@@ -401,30 +420,81 @@ class NwsForecast(Provider):
                                           "short": plain(per.get("shortForecast"), 60)})
             except FetchError:
                 pass  # hourly is a bonus; the daily forecast already succeeded
+        try:   # the station list: its own try, so a failure here costs no observation
+            if meta.get("stations") and (not meta.get("station") or "alt_stations" not in meta):
+                # Nearest first; the next two airports are kept as stand-ins
+                # for a report that arrives without its measurements.
+                st = http.get_json(meta["stations"] + "?limit=8", 300_000, conditional=False)
+                feats = [(f.get("properties") or {}) for f in ((st or {}).get("features") or [])]
+                if feats and not meta.get("station"):
+                    meta["station"] = feats[0].get("stationIdentifier")
+                    meta["station_name"] = plain(feats[0].get("name"), 80)
+                meta["alt_stations"] = [[sp.get("stationIdentifier"), plain(sp.get("name"), 80)] for sp in feats
+                                        if AIRPORT_STATION.match(str(sp.get("stationIdentifier") or ""))
+                                        and sp.get("stationIdentifier") != meta.get("station")][:2]
+        except FetchError:
+            pass
         try:
-            if not meta.get("station") and meta.get("stations"):
-                st = http.get_json(meta["stations"] + "?limit=3", 300_000, conditional=False)
-                feats = (st or {}).get("features") or []
-                if feats:
-                    sp = feats[0].get("properties") or {}
-                    meta["station"] = sp.get("stationIdentifier")
-                    meta["station_name"] = plain(sp.get("name"), 80)
             if meta.get("station"):
-                ob = http.get_json(f"https://api.weather.gov/stations/{urllib.parse.quote(meta['station'])}/observations/latest",
-                                   200_000, conditional=False)
-                op = (ob or {}).get("properties") or {}
-                val = lambda k: ((op.get(k) or {}).get("value"))
-                out["observation"] = {"at": ts_iso(op.get("timestamp")), "text": plain(op.get("textDescription"), 80),
-                                      "temp_c": val("temperature"), "dewpoint_c": val("dewpoint"),
-                                      "wind_kmh": val("windSpeed"), "wind_dir": val("windDirection"),
-                                      "gust_kmh": val("windGust"), "humidity": val("relativeHumidity"),
-                                      "pressure_pa": val("barometricPressure"), "visibility_m": val("visibility"),
-                                      "station": meta.get("station"), "station_name": meta.get("station_name")}
+                latest = self._observation(http, meta["station"], meta.get("station_name"))
+                # a stored report counts only for the same place (a new location starts afresh)
+                same_place = ((prev or {}).get("meta") or {}).get("point") == key
+                out["observation"] = choose_observation(latest, (prev or {}).get("observation") if same_place else None,
+                                                        lambda: [self._observation(http, sid, name)
+                                                                 for sid, name in meta.get("alt_stations") or []],
+                                                        http_now())
         except FetchError:
             pass  # observations are a bonus too
         if not out["periods"]:
             raise FetchError("forecast response had no periods")
         return out
+
+
+AIRPORT_STATION = re.compile(r"^K[A-Z0-9]{3}$")   # staffed/ASOS airport stations, not mesonet sites
+OBSERVATION_MAX_AGE = 3 * 3600   # an older report is no stand-in for "now"
+
+
+def observation_complete(o):
+    """A report counts as complete when it carries a measured temperature.
+    NWS sometimes publishes a station's latest report with only visibility
+    filled in; it must not replace a good one."""
+    return isinstance(o, dict) and o.get("temp_c") is not None and o.get("at")
+
+
+def choose_observation(latest, previous, nearby, now):
+    """Pick what "current conditions" shows (docs/FIELDSYNC-DESIGN.md).
+
+    The station's latest report when it is complete. Otherwise the newest
+    complete report not older than OBSERVATION_MAX_AGE: the one already
+    stored for the same station (its own time kept) or the latest from one
+    of the two nearest other airports (its own station and time). If the
+    station does not answer, a complete stored report is kept while recent.
+    Nothing is filled in from the forecast and nothing is merged; if no
+    complete report is recent enough, the incomplete latest one is kept as
+    it is. Every substitute names the incomplete report it stands in for
+    ("skipped").
+    `nearby` is called only when needed (it costs requests).
+    """
+    if latest is None:
+        # no answer this time: a complete stored report still counts while recent
+        if observation_complete(previous) and now - previous["at"] <= OBSERVATION_MAX_AGE:
+            return previous
+        return None
+    if observation_complete(latest):
+        return dict(latest, basis="latest")
+    skipped = {"station": latest.get("station"), "station_name": latest.get("station_name"), "at": latest.get("at")}
+    cands = []
+    if observation_complete(previous) and previous.get("station") == latest.get("station") \
+            and (previous.get("at") or 0) < (latest.get("at") or 0):
+        # the stored report may itself be a stand-in: take only its own measurements
+        prev = {k: v for k, v in previous.items() if k not in ("basis", "skipped")}
+        cands.append(dict(prev, basis="earlier"))
+    cands += [dict(o, basis="nearby") for o in (nearby() or []) if observation_complete(o)]
+    fresh = [c for c in cands if now - c["at"] <= OBSERVATION_MAX_AGE]
+    if not fresh:
+        return dict(latest, basis="latest")
+    best = max(fresh, key=lambda c: (c["at"], c["basis"] == "earlier"))   # a tie keeps the home station
+    return dict(best, skipped=skipped)
 
 
 def http_now():

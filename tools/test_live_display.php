@@ -242,6 +242,39 @@ $p2 = piratebox_display_build($now);
 t('node names hidden when the policy is absent', $p2['mesh']['nodes_visible'] === false && $p2['mesh']['nodes'] === []);
 t('mesh absent -> not_running state, no messages', $p2['mesh']['state'] === 'not_running' && $p2['mesh']['messages'] === []);
 
+// ---- an incomplete NWS report and its stand-in (FieldSync chooses; this passes it on honestly)
+$ob = ['at' => $now - 3600, 'text' => 'Cloudy', 'temp_c' => 1.7, 'dewpoint_c' => 1.1, 'wind_kmh' => 0, 'wind_dir' => null, 'gust_kmh' => null,
+       'humidity' => 96, 'pressure_pa' => 101520, 'visibility_m' => 16090, 'station' => 'KAAA', 'station_name' => 'Home Airport',
+       'basis' => 'earlier', 'skipped' => ['station' => 'KAAA', 'station_name' => 'Home Airport', 'at' => $now - 2400]];
+put("$fs/state/data/nws_forecast.json", ['periods' => [['name' => 'Tonight', 'start' => $now, 'end' => $now + 3600, 'day' => false, 'temp' => 40, 'unit' => 'F', 'short' => 'Rain']],
+    'observation' => $ob]);
+$w = piratebox_display_weather(piratebox_fs_load($now), $now)['observation'];
+t('stand-in keeps its own time and says what it replaces', $w['at'] === $now - 3600 && $w['basis'] === 'earlier'
+    && $w['skipped'] === ['station' => 'Home Airport', 'at' => $now - 2400]);
+put("$fs/state/data/nws_forecast.json", ['periods' => [], 'observation' => ['at' => $now - 600, 'temp_c' => null, 'wind_kmh' => null, 'visibility_m' => 16090]]);
+$w = piratebox_display_weather(piratebox_fs_load($now), $now)['observation'];
+t('older stored reports without basis read as the latest, missing stays missing', $w['basis'] === 'latest' && $w['skipped'] === null
+    && $w['temp_c'] === null && $w['wind_kmh'] === null);
+$sit = static function () use ($root): string {
+    $f = realpath(__DIR__ . '/../var/www/html/public/situation/index.php');
+    $code = '$_SERVER["REQUEST_METHOD"]="GET";$_SERVER["REMOTE_ADDR"]="10.0.0.50";$_GET=[];chdir(' . var_export(dirname($f), true) . ');include ' . var_export($f, true) . ';';
+    return (string) shell_exec('php -d display_errors=1 -d session.save_path=' . escapeshellarg($root) . ' -r ' . escapeshellarg($code) . ' 2>&1');
+};
+put("$fs/state/data/nws_forecast.json", ['periods' => [['name' => 'Tonight', 'start' => $now, 'end' => $now + 3600, 'day' => false, 'temp' => 40, 'unit' => 'F', 'short' => 'Rain']],
+    'observation' => array_merge($ob, ['basis' => 'nearby', 'station' => 'KBBB', 'station_name' => 'Next Airport'])]);
+$html = $sit();
+t('situation room names the nearby station and the incomplete report it replaces', str_contains($html, 'at Next Airport')
+    && str_contains($html, 'Home Airport&rsquo;s latest report at') && str_contains($html, 'this is the nearest station with a complete one'));
+put("$fs/state/data/nws_forecast.json", ['periods' => [['name' => 'Tonight', 'start' => $now, 'end' => $now + 3600, 'day' => false, 'temp' => 40, 'unit' => 'F', 'short' => 'Rain']],
+    'observation' => ['at' => $now - 600, 'text' => '', 'temp_c' => null, 'dewpoint_c' => null, 'wind_kmh' => null, 'wind_dir' => null, 'gust_kmh' => null,
+                      'humidity' => null, 'pressure_pa' => null, 'visibility_m' => 16090, 'station' => 'KAAA', 'station_name' => 'Home Airport']]);
+$html = $sit();
+t('situation room: an incomplete report shows only what was measured, never calm', str_contains($html, 'the station did not report a temperature')
+    && !str_contains($html, '<dt>Wind</dt>') && !str_contains($html, '<dt>Humidity</dt>') && !preg_match('/\bcalm\b/i', $html)
+    && !str_contains($html, 'sit-standin'));
+put("$fs/state/data/nws_forecast.json", ['periods' => [], 'observation' => array_merge($ob, ['basis' => 'made-up'])]);
+t('unknown basis is not passed on', piratebox_display_weather(piratebox_fs_load($now), $now)['observation']['basis'] === 'latest');
+
 // ---- nothing downloaded: never "no emergencies"
 rmrf("$fs/state");
 put("$fs/run/status.json", ['updated_at' => $now, 'phase' => 'offline', 'providers' => [], 'stats' => []]);

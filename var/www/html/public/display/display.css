@@ -231,6 +231,8 @@ html[data-motion="off"] .ld-dial-sec { transition: none; }
 .ld-wx-temp { font-size: min(calc(20 * var(--ld-vh, 1vh)), 16vw); line-height: .95; font-weight: 300; font-family: var(--font-heading); font-variant-numeric: tabular-nums; }
 .ld-wx-text { font-size: 2em; }
 .ld-wx-where { color: var(--text-muted); }
+/* Stand-in note: a kept or nearby report names the incomplete one it replaces. */
+.ld-wx-standin { color: var(--color-warning); font-size: .85em; margin-top: .25em; max-width: 36em; }
 .ld-wx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(11em, 1fr)); gap: calc(1.2 * var(--ld-vh, 1vh)) 1.6vw; }
 .ld-wx-grid .ld-stat { padding: calc(.9 * var(--ld-vh, 1vh)) 1vw; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--bg-panel) 70%, transparent); }
 .ld-windrose { position: absolute; right: .4em; top: .4em; width: 2.4em; height: 2.4em; }

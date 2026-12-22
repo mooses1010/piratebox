@@ -8,6 +8,7 @@ Run: python3 tools/test_fieldsync.py
 """
 import gzip
 import http.server
+import datetime as dt
 import json
 import os
 import shutil
@@ -567,6 +568,134 @@ class TestParsers(unittest.TestCase):
 
     def test_plain_strips_markup(self):
         self.assertEqual(prov.plain("<b>x</b> &lt;y&gt;"), "x <y>")
+
+
+# ------------------------------------------------------------------ weather observations
+
+class NwsObservation(unittest.TestCase):
+    """Current conditions when NWS publishes a station's latest report without
+    its measurements (2026-12-21: only visibility filled in). Invented stations
+    and an invented point; nothing real."""
+    NOW = 1_800_000_000
+    POINT = {"lat": 40.0, "lon": -100.0}
+
+    def iso(self, t):
+        return dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat()
+
+    def report(self, t, temp=5.0, text="Cloudy", vis=16090):
+        m = lambda v: {"value": v}
+        return {"properties": {"timestamp": self.iso(t), "textDescription": text, "temperature": m(temp),
+                               "dewpoint": m(None if temp is None else 1.0), "windSpeed": m(None if temp is None else 0),
+                               "windDirection": m(None), "windGust": m(None),
+                               "relativeHumidity": m(None if temp is None else 90.0),
+                               "barometricPressure": m(None if temp is None else 101500), "visibility": m(vis)}}
+
+    def http(self, obs, fail=()):
+        test = self
+
+        class H:
+            calls = []
+
+            def get_json(self, url, cap, conditional=True):
+                H.calls.append(url)
+                if any(f in url for f in fail):
+                    raise prov.FetchError("down")
+                if "/points/" in url:
+                    return {"properties": {"forecast": "https://x/forecast", "forecastHourly": None,
+                                           "observationStations": "https://x/stations", "gridId": "X", "timeZone": "UTC"}}
+                if url.endswith("/forecast"):
+                    return {"properties": {"periods": [{"name": "Tonight", "startTime": test.iso(test.NOW), "endTime": test.iso(test.NOW + 3600),
+                                                        "temperature": 40, "temperatureUnit": "F", "shortForecast": "Rain"}]}}
+                if "/stations?" in url:
+                    return {"features": [{"properties": {"stationIdentifier": s, "name": n}} for s, n in
+                                         [("KAAA", "Home Airport"), ("XMESO", "A mesonet site"), ("KBBB", "Next Airport"),
+                                          ("KCCC", "Third Airport"), ("KDDD", "Far Airport")]]}
+                for sid, body in obs.items():
+                    if f"/stations/{sid}/observations/latest" in url:
+                        return body
+                raise prov.FetchError("no such url in this test")
+        return H()
+
+    def collect(self, http, prev=None, now=None):
+        meta = {"point": "40.0000,-100.0000", "meta_at": self.NOW, "forecast": "https://x/forecast", "hourly": None,
+                "stations": "https://x/stations", "office": "X", "near": "Nowhere", "timezone": "UTC", "station": None}
+        orig = prov.http_now
+        prov.http_now = lambda: now or self.NOW
+        try:
+            return prov.NwsForecast().collect(self.POINT, http, dict(prev or {}, meta=dict((prev or {}).get("meta") or meta)))
+        finally:
+            prov.http_now = orig
+
+    def stored(self, obs):
+        return {"meta": {"point": "40.0000,-100.0000", "meta_at": self.NOW, "forecast": "https://x/forecast", "hourly": None,
+                         "stations": "https://x/stations", "office": "X", "near": "Nowhere", "timezone": "UTC",
+                         "station": "KAAA", "station_name": "Home Airport", "alt_stations": [["KBBB", "Next Airport"], ["KCCC", "Third Airport"]]},
+                "observation": obs}
+
+    def test_complete_latest_is_used_and_no_extra_requests(self):
+        h = self.http({"KAAA": self.report(self.NOW - 600)})
+        o = self.collect(h)["observation"]
+        self.assertEqual((o["station"], o["basis"], o["temp_c"]), ("KAAA", "latest", 5.0))
+        self.assertNotIn("skipped", o)
+        self.assertFalse(any("KBBB" in c or "KCCC" in c for c in h.calls))
+
+    def test_stand_ins_are_only_airports_and_never_the_home_station(self):
+        out = self.collect(self.http({"KAAA": self.report(self.NOW - 600)}))
+        self.assertEqual(out["meta"]["alt_stations"], [["KBBB", "Next Airport"], ["KCCC", "Third Airport"]])
+
+    def test_incomplete_latest_keeps_the_earlier_report_with_its_own_time(self):
+        earlier = self.collect(self.http({"KAAA": self.report(self.NOW - 2400, temp=1.7)}))["observation"]
+        h = self.http({"KAAA": self.report(self.NOW - 1200, temp=None, text=""),
+                       "KBBB": self.report(self.NOW - 2400, temp=2.2), "KCCC": self.report(self.NOW - 2400, temp=2.8)})
+        o = self.collect(h, prev=self.stored(earlier))["observation"]
+        self.assertEqual((o["basis"], o["station"], o["at"], o["temp_c"]), ("earlier", "KAAA", self.NOW - 2400, 1.7))
+        self.assertEqual(o["skipped"], {"station": "KAAA", "station_name": "Home Airport", "at": self.NOW - 1200})
+
+    def test_nearby_station_when_nothing_recent_from_home(self):
+        old = dict(self.collect(self.http({"KAAA": self.report(self.NOW - 4 * 3600, temp=1.0)}))["observation"])
+        h = self.http({"KAAA": self.report(self.NOW - 1200, temp=None, text=""),
+                       "KBBB": self.report(self.NOW - 2400, temp=2.2), "KCCC": self.report(self.NOW - 1800, temp=2.8)})
+        o = self.collect(h, prev=self.stored(old))["observation"]
+        self.assertEqual((o["basis"], o["station"], o["station_name"], o["at"], o["temp_c"]),
+                         ("nearby", "KCCC", "Third Airport", self.NOW - 1800, 2.8))
+        self.assertEqual(o["skipped"]["station"], "KAAA")
+
+    def test_nothing_is_merged_or_invented(self):
+        # the stand-in carries only its own measurements: not the incomplete report's visibility, not the forecast
+        h = self.http({"KAAA": self.report(self.NOW - 1200, temp=None, text="", vis=12345),
+                       "KBBB": self.report(self.NOW - 2400, temp=2.2, vis=None), "KCCC": self.report(self.NOW - 9 * 3600)})
+        o = self.collect(h)["observation"]
+        self.assertEqual((o["station"], o["visibility_m"], o["text"]), ("KBBB", None, "Cloudy"))
+
+    def test_without_a_recent_complete_report_the_incomplete_one_stays_as_it_is(self):
+        h = self.http({"KAAA": self.report(self.NOW - 1200, temp=None, text=""),
+                       "KBBB": self.report(self.NOW - 4 * 3600), "KCCC": self.report(self.NOW - 5 * 3600, temp=None)})
+        o = self.collect(h)["observation"]
+        self.assertEqual((o["basis"], o["station"], o["temp_c"], o["wind_kmh"], o["visibility_m"]), ("latest", "KAAA", None, None, 16090))
+        self.assertNotIn("skipped", o)
+
+    def test_no_answer_keeps_a_recent_report_only_for_the_same_place(self):
+        kept = self.collect(self.http({"KAAA": self.report(self.NOW - 1800)}))["observation"]
+        h = self.http({}, fail=("/observations/latest",))
+        self.assertEqual(self.collect(h, prev=self.stored(kept))["observation"]["at"], self.NOW - 1800)
+        self.assertIsNone(self.collect(h, prev=self.stored(kept), now=self.NOW + 3 * 3600)["observation"])   # too old now
+        moved = self.stored(kept)
+        moved["meta"] = dict(moved["meta"], point="41.0000,-101.0000")                                      # another place
+        out = prov.NwsForecast().collect(self.POINT, h, moved)
+        self.assertIsNone(out["observation"])
+
+    def test_a_kept_stand_in_is_not_kept_twice_as_its_own_report(self):
+        earlier = self.collect(self.http({"KAAA": self.report(self.NOW - 2400, temp=1.7)}))["observation"]
+        h = self.http({"KAAA": self.report(self.NOW - 1200, temp=None, text=""), "KBBB": self.report(self.NOW - 9000), "KCCC": self.report(self.NOW - 9000)})
+        first = self.collect(h, prev=self.stored(earlier))["observation"]
+        again = self.collect(h, prev=self.stored(first))["observation"]
+        self.assertEqual((again["basis"], again["at"], again["skipped"]["at"]), ("earlier", self.NOW - 2400, self.NOW - 1200))
+
+    def test_station_list_failure_costs_no_observation(self):
+        h = self.http({"KAAA": self.report(self.NOW - 600)}, fail=("/stations?",))
+        prev = self.stored(None)
+        prev["meta"].pop("alt_stations")
+        self.assertEqual(self.collect(h, prev=prev)["observation"]["basis"], "latest")
 
 
 # ------------------------------------------------------------------ net

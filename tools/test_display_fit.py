@@ -189,5 +189,34 @@ class AlertScrolling(unittest.TestCase):
         self.assertEqual(r, {"short": 0, "long": 1, "twice": 1, "left": 0, "reduced": 0})
 
 
+@unittest.skipUnless(jsdom_lite.find(), "libduktape not installed")
+class WeatherWords(unittest.TestCase):
+    """The real standInNote() and windStat() from display.js: missing wind is
+    "not reported", only a measured 0 is calm, and a kept or nearby report
+    says what it stands in for."""
+    SRC = JS_SRC[JS_SRC.index("    function standInNote(o) {"):JS_SRC.index("    // Forecast: one column per calendar day")]
+
+    def run_js(self, expr):
+        js = jsdom_lite.JS()
+        js.run("function el(t, c, x) { return { cls: c, text: x }; }"
+               "function stat(l, v, s) { return { label: l, value: v, sub: s, appendChild: function () {} }; }"
+               "function speed(k) { return k + ' km/h'; } function compass(d) { return d === null ? '' : 'N'; }"
+               "function fmtTime(t) { return 'T' + t; } function svgEl() { return {}; } function add(a) { return a; }"
+               + self.SRC)
+        return json.loads(js.run("JSON.stringify(" + expr + ")"))
+
+    def test_missing_wind_is_not_calm(self):
+        self.assertEqual(self.run_js("windStat({wind_kmh: null, wind_dir: null, gust_kmh: null})")["sub"], "not reported")
+        self.assertEqual(self.run_js("windStat({wind_kmh: 0, wind_dir: null, gust_kmh: null})")["sub"], "calm")
+        self.assertEqual(self.run_js("windStat({wind_kmh: 9, wind_dir: 0, gust_kmh: null})")["sub"], "N")
+
+    def test_stand_in_notes(self):
+        self.assertIsNone(self.run_js("standInNote({basis: 'latest', skipped: null})"))
+        e = self.run_js("standInNote({basis: 'earlier', skipped: {station: 'Home Airport', at: 5}})")
+        self.assertEqual(e["text"], "The latest report at T5 came without measurements; this is the one before it.")
+        n = self.run_js("standInNote({basis: 'nearby', skipped: {station: 'Home Airport', at: 5}})")
+        self.assertEqual(n["text"], "Home Airport's latest report at T5 came without measurements; this is the nearest station with a complete one.")
+
+
 if __name__ == "__main__":
     unittest.main()

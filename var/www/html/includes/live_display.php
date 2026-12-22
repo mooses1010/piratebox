@@ -151,6 +151,13 @@ if (!function_exists('piratebox_display_str')) {
                 'pressure_hpa' => isset($o['pressure_pa']) && is_numeric($o['pressure_pa']) ? round($o['pressure_pa'] / 100, 1) : null,
                 'visibility_km' => isset($o['visibility_m']) && is_numeric($o['visibility_m']) ? round($o['visibility_m'] / 1000, 1) : null,
                 'station' => piratebox_display_str($o['station_name'] ?? ($o['station'] ?? null), 80),
+                // "earlier": the station's previous complete report, kept because its latest came
+                // without measurements; "nearby": another station's. Both name what they stand in for.
+                'basis' => in_array($o['basis'] ?? null, ['latest', 'earlier', 'nearby'], true) ? $o['basis'] : 'latest',
+                'skipped' => is_array($o['skipped'] ?? null) ? [
+                    'station' => piratebox_display_str($o['skipped']['station_name'] ?? ($o['skipped']['station'] ?? null), 80),
+                    'at' => piratebox_display_int($o['skipped']['at'] ?? null),
+                ] : null,
             ];
         }
         $expired = 0;

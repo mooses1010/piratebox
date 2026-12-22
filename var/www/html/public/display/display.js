@@ -429,13 +429,14 @@
                 add(el('div', 'ld-wx-now'),
                     el('div', 'ld-wx-temp', o.temp_c !== null ? tempC(o.temp_c) + deg() : '—'),
                     el('div', 'ld-wx-text', o.text || 'Conditions not reported'),
-                    el('div', 'ld-wx-where', (o.station || w.near || '') + (o.at ? ' · observed ' + fmtTime(o.at) + ' ' + zoneLabel() + ' (' + ago(o.at) + ')' : '')))));
+                    el('div', 'ld-wx-where', (o.station || w.near || '') + (o.at ? ' · observed ' + fmtTime(o.at) + ' ' + zoneLabel() + ' (' + ago(o.at) + ')' : '')),
+                    standInNote(o))));
             var grid = el('div', 'ld-wx-grid');
             add(grid,
-                stat('Humidity', o.humidity !== null ? o.humidity + '%' : '—', o.dewpoint_c !== null ? 'dew point ' + tempC(o.dewpoint_c) + deg() : null),
+                stat('Humidity', o.humidity !== null ? o.humidity + '%' : '—', o.dewpoint_c !== null ? 'dew point ' + tempC(o.dewpoint_c) + deg() : o.humidity === null ? 'not reported' : null),
                 windStat(o),
                 stat('Pressure', o.pressure_hpa === null ? '—' : imperial() ? (o.pressure_hpa * 0.02953).toFixed(2) + ' inHg' : o.pressure_hpa + ' hPa',
-                    o.pressure_hpa === null ? null : imperial() ? o.pressure_hpa + ' hPa' : (o.pressure_hpa * 0.02953).toFixed(2) + ' inHg'),
+                    o.pressure_hpa === null ? 'not reported' : imperial() ? o.pressure_hpa + ' hPa' : (o.pressure_hpa * 0.02953).toFixed(2) + ' inHg'),
                 stat('Visibility', o.visibility_km !== null ? dist(o.visibility_km) : '—', o.visibility_km !== null && o.visibility_km >= 16 ? 'clear (sensor maximum)' : null));
             var p0 = w.periods[0];
             if (p0) add(grid, stat(p0.name || 'Next', p0.temp !== null ? tempF(p0.temp, p0.unit) + deg() : '—', (p0.short || '') + (p0.pop ? ' · ' + p0.pop + '% precip.' : '')));
@@ -524,9 +525,19 @@
         }
         var h = +fmtTime(t, { hour: 'numeric', minute: undefined, hourCycle: 'h23', hour12: undefined }); return h >= 7 && h < 18;
     }
+    // A kept or nearby report says what it stands in for, so an older or
+    // other-station reading is never taken for the latest one.
+    function standInNote(o) {
+        if (!o.skipped || (o.basis !== 'earlier' && o.basis !== 'nearby')) return null;
+        var sk = o.skipped, when = sk.at ? ' at ' + fmtTime(sk.at) : '';
+        return el('div', 'ld-wx-standin', o.basis === 'earlier'
+            ? 'The latest report' + when + ' came without measurements; this is the one before it.'
+            : (sk.station || 'The usual station') + "'s latest report" + when + ' came without measurements; this is the nearest station with a complete one.');
+    }
     function windStat(o) {
+        // Missing is "not reported"; only a measured 0 is calm.
         var st = stat('Wind', o.wind_kmh !== null ? speed(o.wind_kmh) : '—',
-            o.wind_kmh ? compass(o.wind_dir) + (o.gust_kmh ? ' · gusts ' + speed(o.gust_kmh) : '') : 'calm');
+            o.wind_kmh === null ? 'not reported' : o.wind_kmh ? compass(o.wind_dir) + (o.gust_kmh ? ' · gusts ' + speed(o.gust_kmh) : '') : 'calm');
         if (o.wind_kmh && o.wind_dir !== null) {
             var svg = svgEl('svg', { viewBox: '0 0 40 40', class: 'ld-windrose', 'aria-hidden': 'true' });
             add(svg, svgEl('circle', { cx: 20, cy: 20, r: 17, class: 'ld-windrose-ring' }));
