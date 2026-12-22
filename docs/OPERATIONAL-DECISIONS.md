@@ -6,6 +6,14 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Weather observations: an incomplete report never replaces a good one (Phase 3, 2026-12-21)
+
+- Full account: `docs/FIELDSYNC-DESIGN.md` section 16.
+- **A report counts only when it has a measured temperature.** NWS can serve a station's latest report with just visibility; it is not taken for current conditions.
+- **Stand-ins keep their own identity:** the same station's earlier report or a nearby airport's, each with its own station name and observation time, plus a note naming the report it replaces. The 3-hour limit runs from the report's observation time, never from a sync.
+- **Nothing is merged or filled in from the forecast.** With no recent complete report, the incomplete one is shown with its gaps; missing wind is "not reported", not "calm".
+- **A stored report is reused only for the same forecast point,** so no report from one place appears at another (Travel Mode hides the source entirely, as before).
+
 ## Readability, phones and accessibility (Phase 3, 2026-12-21)
 
 - Full account: `docs/READABILITY.md`.
