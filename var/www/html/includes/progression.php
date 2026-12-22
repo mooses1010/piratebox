@@ -32,12 +32,19 @@ declare(strict_types=1);
 // includes/device_memory.php and includes/capability_state.php already
 // follow.
 
-define('PIRATEBOX_PROGRESSION_PUBLIC_FILE', '/run/piratebox/progression-public.json');
-define('PIRATEBOX_PROGRESSION_STALE_AFTER', 300); // matches metrics.php's own status.json staleness window
+// Guarded so tests can point these at fixtures (same pattern as the other includes).
+if (!defined('PIRATEBOX_PROGRESSION_PUBLIC_FILE')) {
+    define('PIRATEBOX_PROGRESSION_PUBLIC_FILE', '/run/piratebox/progression-public.json');
+}
+if (!defined('PIRATEBOX_PROGRESSION_STALE_AFTER')) {
+    define('PIRATEBOX_PROGRESSION_STALE_AFTER', 300); // matches metrics.php's own status.json staleness window
+}
 
 // The daemon saves at least every 5 minutes. Figures older than this mean it
 // is not running, even though the 30s export itself is fresh.
-define('PIRATEBOX_PROGRESSION_SAVED_STALE_AFTER', 900);
+if (!defined('PIRATEBOX_PROGRESSION_SAVED_STALE_AFTER')) {
+    define('PIRATEBOX_PROGRESSION_SAVED_STALE_AFTER', 900);
+}
 
 if (!function_exists('piratebox_progression_is_stale')) {
     function piratebox_progression_is_stale(array $d, int $now): bool

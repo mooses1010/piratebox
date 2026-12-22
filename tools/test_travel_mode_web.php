@@ -4,7 +4,9 @@ declare(strict_types=1);
 // Travel Mode and the home location (docs/TRAVEL-MODE-DESIGN.md, "FieldSync
 // and the home location"): with Travel Mode on, no public page may show the
 // home place names, coordinates, home-area sources or distances from home.
-// Invented fixtures only (Testville, Exampleshire); nothing real is read.
+// Invented fixtures only (Testville, Exampleshire); nothing real is read:
+// FieldSync, sensors, history, status, GNSS, mode and mesh all come from the
+// test's own folder, so live readings can never decide the result.
 // Run: php tools/test_travel_mode_web.php
 
 $root = sys_get_temp_dir() . '/pbtravel-' . getmypid();
@@ -80,6 +82,44 @@ put("$root/state/data/news_state.json", $data([['id' => 'N2', 'title' => 'Exampl
 put("$root/state/data/news_noscope.json", $data([['id' => 'N3', 'title' => 'Testville fair opens']]));
 put("$root/state/data/future_thing.json", $data([['id' => 'X1', 'title' => 'Something in Testville', 'scope' => 'global']]));
 
+// Everything else the pages read comes from fixtures too, never from the box:
+// a sensor reading or chart point that happened to look like a fixture
+// coordinate (a live "45.68" once did) must not decide this test. The history
+// is invented and steady; its values cannot contain any token above.
+$FIX_TEMP_C = 21.5;
+$esp = ['generated_at' => $now, 'connected' => true, 'stale' => false, 'usb_unusable' => false, 'fw_version' => '0.3.0', 'uptime_ms' => 1000,
+        'capabilities' => ['temp_internal', 'bme280'], 'known_capabilities' => ['bme280'],
+        'sensors' => ['temp_internal' => ['ok' => true, 'value' => 39.0, 'unit' => 'C'],
+                      'bme280' => ['ok' => true, 'temp_c' => $FIX_TEMP_C, 'humidity_pct' => 41.0, 'pressure_hpa' => 1009.0,
+                                   'dew_point_c' => 8.0, 'age_s' => 2, 'chip_id' => '0x60'],
+                      'ds18b20' => ['bus_ok' => null, 'probes' => [], 'commissioned' => []]]];
+put("$root/esp32-public.json", $esp);
+put("$root/temp-unit.json", ['unit' => 'C']);
+$steady = static function (float $v) use ($now): array {
+    $raw = [];
+    for ($t = $now - 86400 + 300; $t <= $now - 60; $t += 1800) {
+        $raw[] = ['t' => $t, 'v' => $v];
+    }
+    return ['schema_version' => 1, 'raw' => $raw, 'hourly' => [], 'daily' => []];
+};
+foreach (['bme280_temp' => $FIX_TEMP_C, 'bme280_humidity' => 41.0, 'bme280_pressure' => 1009.0, 'bme280_dew_point' => 8.0] as $sig => $v) {
+    put("$root/history/$sig.json", $steady($v));
+}
+// Defined before each page loads (as the other web tests do). Files that are
+// not written here are simply missing: no status, no GNSS, no progression.
+$FIXTURE_DEFINES = [
+    'PIRATEBOX_ESP32_PUBLIC_FILE' => "$root/esp32-public.json",
+    'PIRATEBOX_HISTORY_DIR' => "$root/history",
+    'PIRATEBOX_TEMP_UNIT_FILE' => "$root/temp-unit.json",
+    'PIRATEBOX_SENSORS_PUBLIC_FILE' => "$root/absent/sensors-public.json",
+    'PIRATEBOX_STATUS_FILE' => "$root/absent/status.json",
+    'PIRATEBOX_GNSS_PRIVATE_FILE' => "$root/absent/gnss-private.json",
+    'PIRATEBOX_GNSS_POLICY_FILE' => "$root/absent/gnss-policy.json",
+    'PIRATEBOX_TRAVEL_UNITS_FILE' => "$root/absent/travel-units.json",
+    'PIRATEBOX_TRIP_REQUEST_FILE' => "$root/absent/trip-request.json",
+    'PIRATEBOX_PROGRESSION_PUBLIC_FILE' => "$root/absent/progression-public.json",
+];
+
 require $WEB . '/includes/fieldsync.php';
 
 // ------------------------------------------------------------------ the data layer
@@ -113,11 +153,16 @@ t('travel: no alerts (and none claimed as "no alerts")', $al['active'] === [] &&
 // ------------------------------------------------------------------ pages, rendered as a visitor would get them
 function render(string $file, string $script, array $get, bool $travel): array
 {
-    global $root;
-    $code = '$_SERVER["SCRIPT_NAME"] = ' . var_export($script, true) . '; $_SERVER["REQUEST_METHOD"] = "GET"; $_SERVER["REMOTE_ADDR"] = "10.0.0.50";'
+    global $root, $FIXTURE_DEFINES;
+    $defs = '';
+    foreach ($FIXTURE_DEFINES as $k => $v) {
+        $defs .= 'define(' . var_export($k, true) . ', ' . var_export($v, true) . ');';
+    }
+    $code = $defs . '$_SERVER["SCRIPT_NAME"] = ' . var_export($script, true) . '; $_SERVER["REQUEST_METHOD"] = "GET"; $_SERVER["REMOTE_ADDR"] = "10.0.0.50";'
         . ' $_GET = ' . var_export($get, true) . '; chdir(' . var_export(dirname($file), true) . '); include ' . var_export($file, true) . ';';
     // TMPDIR: the Live Display cache goes to the test folder, never the live one.
-    $env = ['PIRATEBOX_FS_TEST_ROOT' => $root, 'PIRATEBOX_FS_TEST_TRAVEL' => $travel ? '1' : '0', 'PATH' => getenv('PATH'), 'TMPDIR' => $root];
+    $env = ['PIRATEBOX_FS_TEST_ROOT' => $root, 'PIRATEBOX_FS_TEST_TRAVEL' => $travel ? '1' : '0', 'PATH' => getenv('PATH'), 'TMPDIR' => $root,
+            'PIRATEBOX_MODE_TEST_ROOT' => "$root/mode", 'PIRATEBOX_MESH_TEST_ROOT' => "$root/mesh"];
     $p = proc_open(['php', '-d', 'display_errors=stderr', '-d', 'session.save_path=' . $root, '-r', $code],
         [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
     $out = stream_get_contents($pipes[1]);
@@ -141,6 +186,12 @@ foreach ($pages as [$rel, $script, $get]) {
     t("travel page $label shows nothing about home", $hits === [], implode(', ', $hits));
     t("travel page $label: no PHP warnings", !preg_match('/(Warning|Fatal|Deprecated)/', $err), substr($err, 0, 300));
 }
+// The pages above read the fixtures, not the box: the Live Display's chart is
+// the invented steady history, so the result never depends on live readings.
+[$out] = render("$WEB/public/display/index.php", '/display/index.php', ['fetch' => 'data'], true);
+$pts = json_decode($out, true)['environment']['climate']['history']['temp']['points'] ?? [];
+$vals = array_values(array_filter(array_column($pts, 1), static fn($v) => $v !== null));
+t('display data charts the fixture history only', count($vals) >= 24 && array_unique($vals) === [$FIX_TEMP_C], count($vals) . ' points: ' . implode(',', array_slice(array_unique($vals), 0, 5)));
 [$out] = render("$WEB/public/situation/index.php", '/situation/index.php', [], true);
 t('travel situation page says local information is hidden, and why', str_contains($out, 'Travel Mode is on') && str_contains($out, 'does <em>not</em> mean there are no warnings'));
 t('travel situation page still shows distant hazards', str_contains($out, 'Far Ocean Ridge') && str_contains($out, 'Cyclone Faraway'));
