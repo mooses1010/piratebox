@@ -267,7 +267,13 @@ season attribute); Live Display data valid; admin pages refuse without the
 password (401, HTTP and HTTPS), so Phase 1 protection holds; all 25 live
 files identical to the repo; no new nginx errors; no failed services.
 
-**Not yet done - operator browser acceptance:** the visual checks in
+**Operator acceptance (2026-12-21):** desktop browser checks **passed**
+(visual check by the operator). **Phone, tablet and physical-keyboard checks
+are deferred, not manually verified**; the operator accepted the automated
+results for those and will report anything found in normal use. They do not
+block Phase 3.
+
+**Originally listed as needing operator browser acceptance:** the visual checks in
 section 8 (themes by eye, phone/tablet/desktop/ultrawide, iPhone chat
 keyboard, admin areas on a phone, OLED/LCD previews, posting, uploading
 and moderation on the live box). Nothing above is a substitute for it.
