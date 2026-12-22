@@ -212,6 +212,45 @@ http {
     c, hd, body = req("/uploads/shell.php/x.php")
     check("uploads: PATH_INFO trick does not execute PHP", "EXECUTED" not in body.replace("echo 'EXECUTED'", ""), (c, body[:60]))
 
+    # ---------------- files hidden by moderation (docs/COMMUNITY-BOARDS.md section 6),
+    # moved by the real includes/uploads_moderation.php, judged by the real nginx rules
+    def moderate(action, name):
+        code = "require '%s/var/www/html/includes/uploads_moderation.php'; echo piratebox_uploads_%s('%s') ?? 'null';" % (REPO, action, name)
+        return sh(["php", "-r", code], env=dict(os.environ, PIRATEBOX_TEST_UPLOADS_DIR=up.rstrip("/"))).stdout
+    SECRET = "hidden-content-marker"
+    write(up + "taken-down.html", "<script>%s</script>\n" % SECRET)
+    write(up + "taken-down.php", "<?php echo 'EXECUTED'; // %s\n" % SECRET)
+    check("moderation: hide moves the files", moderate("hide", "taken-down.html") == "taken-down.html" and moderate("hide", "taken-down.php") == "taken-down.php"
+          and os.path.isfile(up + ".hidden/taken-down.html") and not os.path.exists(up + "taken-down.html"))
+    leaks = []
+    for path in ("/uploads/.hidden/taken-down.html", "/uploads/.hidden/taken-down.php", "/uploads/.hidden/", "/uploads/.hidden",
+                 "/uploads/%2ehidden/taken-down.html", "/uploads/%2Ehidden/taken-down.html", "/uploads/.hidden%2ftaken-down.html",
+                 "/uploads//.hidden/taken-down.html", "/uploads/./.hidden/taken-down.html", "/uploads/x/../.hidden/taken-down.html",
+                 "/uploads/notes.txt/../.hidden/taken-down.html", "/x/../uploads/.hidden/taken-down.html", "/uploads/.HIDDEN/taken-down.html",
+                 "/uploads/.hidden/taken-down.php/x.php", "/uploads/taken-down.html", "/.hidden/taken-down.html",
+                 "/uploads/.hidden/taken-down.html?download=1", "/uploads/.hidden/taken-down.html%00.txt"):
+        c, hd, body = req(path, extra=("--path-as-is",))
+        if c == 200 or SECRET in body or "EXECUTED" in body.replace("echo 'EXECUTED'", ""):
+            leaks.append((path, c))
+    check("moderation: a hidden file cannot be reached by any URL form (%d tried)" % 18, leaks == [], leaks)
+    c, hd, _ = req("/uploads/.hidden/taken-down.html")
+    check("moderation: hidden file refused (403), not listed", c == 403, c)
+    c, hd, body = req("/uploads/.hidden/", extra=("--path-as-is",))
+    check("moderation: hidden folder has no listing", "taken-down" not in body, (c, body[:80]))
+    write(up + "taken-down.html", "a newer file with the same name\n")
+    got = moderate("restore", "taken-down.html")
+    check("moderation: restore never replaces a newer file (renamed)", got == "taken-down_1.html"
+          and open(up + "taken-down.html").read() == "a newer file with the same name\n", got)
+    c, hd, body = req("/uploads/taken-down_1.html")
+    check("moderation: restored file served again, as a download", c == 200 and SECRET in body and H(hd, "content-disposition") == "attachment", (c, hd))
+    check("moderation: restored file keeps the sandbox and nosniff", H(hd, "content-security-policy") == "sandbox" and has_sec(hd), hd)
+    check("moderation: restored PHP still never executed", moderate("restore", "taken-down.php") == "taken-down.php"
+          and "EXECUTED" not in req("/uploads/taken-down.php")[2].replace("echo 'EXECUTED'", ""))
+    os.symlink("/etc/hostname", up + ".hidden/link.txt")
+    check("moderation: a link in the hidden folder is never restored", moderate("restore", "link.txt") == "null" and not os.path.lexists(up + "link.txt"))
+    for bad in ("../notes.txt", ".incoming-abc123", "/etc/hostname"):
+        check("moderation: name %r refused" % bad, moderate("restore", bad) == "null" and moderate("hide", bad) == "null")
+
     # ---------------- public site, captive portal, headers
     c, hd, body = req("/")
     check("home page works (PHP)", c == 200 and body.startswith("home:"), (c, body[:60]))

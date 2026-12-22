@@ -60,7 +60,7 @@ if (!function_exists('piratebox_uploads_dir')) {
     function piratebox_uploads_move(string $from, string $to, string $name): ?string
     {
         $src = "$from/$name";
-        if (!is_file($src)) {
+        if (is_link($src) || !is_file($src)) {   // only real files: a link could point anywhere
             return null;
         }
         if (!is_dir($to) && !@mkdir($to, 0755) && !is_dir($to)) {

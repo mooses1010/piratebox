@@ -30,7 +30,7 @@
 
 set -euo pipefail
 
-SITE_ROOT="/var/www/html"
+SITE_ROOT="${PIRATEBOX_DATA_TEST_SITE_ROOT:-/var/www/html}"   # test override: tools/test_data_backup_restore.py
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "${1:-}" ]; then
     echo "Usage: $0 <path-to-backup.tar.gz> [--yes]" >&2
@@ -40,7 +40,7 @@ fi
 ARCHIVE="$1"
 ASSUME_YES="${2:-}"
 
-if [ "$(id -u)" -ne 0 ]; then
+if [ "$(id -u)" -ne 0 ] && [ -z "${PIRATEBOX_DATA_TEST_SITE_ROOT:-}" ]; then
     echo "restore_piratebox_data.sh: must be run as root (sudo) - it needs to write files owned by www-data." >&2
     exit 1
 fi
@@ -53,13 +53,15 @@ fi
 # Sanity-check this actually looks like one of backup_piratebox_data.sh's
 # own archives before extracting it anywhere - refuses an arbitrary or
 # unrelated tarball rather than blindly trusting the filename/extension.
-if ! tar -tzf "$ARCHIVE" 2>/dev/null | grep -qE '^(data|uploads)/'; then
+# (grep reads the whole listing: with pipefail, grep -q stopping early made
+# tar fail on a broken pipe and refused good archives now and then.)
+if ! tar -tzf "$ARCHIVE" 2>/dev/null | grep -E '^(data|uploads)/' > /dev/null; then
     echo "restore_piratebox_data.sh: $ARCHIVE doesn't look like a backup_piratebox_data.sh archive (expected top-level data/ and uploads/ entries) - refusing." >&2
     exit 1
 fi
 
 if [ "$ASSUME_YES" = "--progression" ]; then
-    DIR="/var/lib/piratebox-oled"
+    DIR="${PIRATEBOX_DATA_TEST_LIB:-/var/lib}/piratebox-oled"
     STAGING=$(mktemp -d)
     trap 'rm -rf "$STAGING"' EXIT
     tar -xzf "$ARCHIVE" -C "$STAGING" progression 2>/dev/null || {
@@ -117,10 +119,28 @@ tar -xzf "$ARCHIVE" -C "$STAGING"
 
 if [ -d "$STAGING/data" ]; then
     for f in "$STAGING"/data/*; do
-        [ -e "$f" ] || continue
+        [ -f "$f" ] || continue
         name=$(basename "$f")
-        cp "$f" "$SITE_ROOT/data/$name"
-        chown www-data:www-data "$SITE_ROOT/data/$name"
+        # Message ID counters (docs/COMMUNITY-BOARDS.md section 1) only go
+        # up: restoring an older backup keeps the live counter when it is
+        # higher, so no number is ever handed out twice. A backup without
+        # counters (older than 2026-12-21) leaves the live ones alone.
+        case "$name" in
+            *.meta.json)
+                new_id=$(grep -o '[0-9][0-9]*' "$f" | head -n 1 || true)
+                live_id=$(grep -o '[0-9][0-9]*' "$SITE_ROOT/data/$name" 2>/dev/null | head -n 1 || true)
+                if [ -n "$live_id" ] && [ "${#live_id}" -le 15 ] && [ "${#new_id}" -le 15 ] && [ "$live_id" -ge "${new_id:-0}" ]; then
+                    echo "  kept the live ID counter for ${name%.meta.json} ($live_id, backup had ${new_id:-none})"
+                    continue
+                fi
+                ;;
+        esac
+        # Copy beside the live file, then rename over it: a visitor posting
+        # during the restore sees the old file or the restored one, never
+        # half of one (which the board would set aside as damaged).
+        cp "$f" "$SITE_ROOT/data/.$name.restoring"
+        chown www-data:www-data "$SITE_ROOT/data/.$name.restoring"
+        mv -f "$SITE_ROOT/data/.$name.restoring" "$SITE_ROOT/data/$name"
     done
 fi
 

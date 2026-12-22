@@ -168,7 +168,8 @@ Lost & Found message is "Code not found" to a finder.
 on the same filesystem, name and upload time kept). nginx already refuses
 every path under `/uploads/` that starts with a dot, and the file list skips
 dot entries, so a hidden file can be neither seen nor downloaded. Restore moves
-it back; if the name was taken meanwhile it gets `_1` (never replaces a file).
+it back; if the name was taken meanwhile it gets `_1` (never replaces a file). Only
+real files are moved, never links; a name with a folder or a leading dot is refused.
 "Purge all uploads", `purge_uploads.sh`, the data backup and the restore script
 all include hidden files.
 
@@ -220,6 +221,22 @@ visible again (they were never deleted), and its `?fetch=1` would include the
 `nonce` field (a random string). The `*.meta.json` files and `flood.json` are
 simply unused by it; IDs keep counting from the highest stored ID.
 
+## 10a. Backups
+
+| What | Data backup (`tools/backup_piratebox_data.sh`, daily timer) | Disaster recovery (`recovery/backup.py`) |
+|---|---|---|
+| Boards, with hidden flags | yes | yes (community) |
+| ID counters (`*.meta.json`) | yes | yes (community) |
+| Shared files, hidden ones too, with dates | yes | yes (community) |
+| Damaged files set aside (`*.corrupt-*`) | no (kept on the card) | yes (community) |
+| `flood.json`, `data/mode-request/`, locks, half uploads | no - working state | no - listed as transient |
+
+`tools/restore_piratebox_data.sh` keeps the live ID counter when it is higher
+than the backup's (an older backup never makes a number come round again), and
+replaces each file by rename, so a visitor posting during a restore never
+meets half a file. `tools/test_data_backup_restore.py` restores both kinds of
+backup onto empty scratch sites and checks all of this.
+
 ## 11. Tests
 
 | Test | What |
@@ -227,4 +244,5 @@ simply unused by it; IDs keep counting from the highest stored ID.
 | `tools/test_community_boards.py` | real pages in PHP's test server on scratch data: old files keep working (order, fields, IDs continue), damaged file kept aside, `<` kept and escaped everywhere, IDs after clear / lost counter / 40 concurrent posters / cap, badge endpoint (no session, ETag, hidden left out), flood limits and kept text, no addresses stored, Lost & Found cannot be blocked by others, expired sessions on every form, duplicates (sequential and simultaneous), moderation with undo and refusals, file hide/restore/name clash/escape attempts, uploads (JSON, plain, too big for PHP, expired, missing file, dangerous names), DST-correct device times |
 | `tools/test_community_js.py` | the real `community.js` in Duktape: no newer syntax, badges (first visit, hidden, cleared, older numbering, open page, no storage, not on HTTPS admin), chat (follows the server, text never markup, expired-session retry with same nonce, no loop, failure keeps text, nonce rules, double tap), upload (too big, token refresh, errors) |
 | `tools/test_upload_limits.py` | the limit order across config.php, php.ini and nginx |
-| `tools/test_recovery_backup.py` | backup groups cover the new files |
+| `tools/test_data_backup_restore.py` | both backup systems: new data saved and restored onto empty sites, working state left out, counters never lowered by an older backup |
+| `tools/test_web_security.py` | hidden files unreachable by 18 URL forms in the real nginx rules; restored files served as before (download, sandbox, nosniff, PHP never run); links and odd names refused |

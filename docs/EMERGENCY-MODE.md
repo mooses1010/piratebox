@@ -108,6 +108,16 @@ force (changes nothing) and checks the mode is unchanged. Any failure rolls
 back automatically. It never reboots, never restarts nginx/PHP/OLED/LCD,
 never enters Emergency Mode.
 
+## 5a. Backups
+
+The saved choice (`/var/lib/piratebox-mode/state`) is in disaster recovery's
+*settings* group and the three units in its system configuration, so a rebuilt
+box comes back in the mode it was left in. The history log
+(`mode-transitions.log`) is in both backups. The daily data backup and its
+restore deliberately leave the mode alone: restoring posts must never switch
+the box into or out of Emergency Mode. Requests in flight
+(`data/mode-request/`) are never saved.
+
 ## 6. Tests
 
 `tools/test_emergency_mode.py`, all in scratch folders as an ordinary user

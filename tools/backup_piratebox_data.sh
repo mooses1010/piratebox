@@ -28,8 +28,8 @@
 
 set -euo pipefail
 
-SITE_ROOT="/var/www/html"
-BACKUP_DIR="$HOME/piratebox-data-backups"
+SITE_ROOT="${PIRATEBOX_DATA_TEST_SITE_ROOT:-/var/www/html}"   # test override: tools/test_data_backup_restore.py
+BACKUP_DIR="${PIRATEBOX_DATA_TEST_BACKUP_DIR:-$HOME/piratebox-data-backups}"
 RETAIN=30
 
 if [ "$#" -gt 0 ]; then
@@ -91,7 +91,7 @@ fi
 # added 2026-12-16. Group-readable by `gpio`, which moose is in. Both are
 # replaced atomically, so a plain copy is always a whole file. The neighbouring
 # .previous copy goes along in case the main one is ever damaged.
-PROGRESSION_DIR="/var/lib/piratebox-oled"
+PROGRESSION_DIR="${PIRATEBOX_DATA_TEST_LIB:-/var/lib}/piratebox-oled"
 mkdir -p "$STAGING/progression"
 for f in progression.json progression.json.previous silly-mode.json; do
     if [ -r "$PROGRESSION_DIR/$f" ]; then
@@ -104,8 +104,8 @@ done
 # Voyage Computer: finished trips, lifetime totals and records (2026-12-18).
 # Distances and heights only, no places. To restore: stop
 # piratebox-esp32-supervisor, copy trips.json back, start it again.
-if [ -r /var/lib/piratebox-esp32/trips.json ]; then
-    cp /var/lib/piratebox-esp32/trips.json "$STAGING/progression/trips.json"
+if [ -r "${PIRATEBOX_DATA_TEST_LIB:-/var/lib}/piratebox-esp32/trips.json" ]; then
+    cp "${PIRATEBOX_DATA_TEST_LIB:-/var/lib}/piratebox-esp32/trips.json" "$STAGING/progression/trips.json"
 fi
 
 tar -czf "$ARCHIVE" -C "$STAGING" data uploads progression
