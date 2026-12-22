@@ -2458,3 +2458,10 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Corrected:** the UPS HAT (D) cannot cut its output by software; `POWER-UPS-DESIGN.md` section 17 had assumed so.
 - **Verified in simulation only**, no real shutdown. All 96 test files pass; the installer was tried with four kinds of failure. Low-battery protection unchanged.
 - **Roll back to:** `3391bc7`.
+
+## 2026-12-21 - Web security settings and Travel Mode for FieldSync: live, HTTPS not enforced
+- **New:** shared files served as sandboxed downloads (pictures, sound, video inline), security headers everywhere, pace limit on admin, public session cookie HttpOnly/SameSite=Lax/strict, SSH-tunnel admin route, Travel Mode hiding the home area on FieldSync pages and in the Local pack (`docs/WEB-SECURITY.md`, `TRAVEL-MODE-DESIGN.md` section 8).
+- **Installed by the operator at 17:12** (`tools/install_web_security.sh`; backup `~/piratebox-backups/web-security-20261221-171232`); web deployed 17:15 (`VERSION` = `d180c6c`).
+- **Verified live:** public pages, all captive probes and the captive-portal API, upload and download through the real form (HTML as sandboxed download, PNG inline, bytes identical), staging and PHP in uploads refused, HTTP admin still open (certificate page, then password), HTTPS admin 401 with the CA, no HSTS, no 429s, clean nginx/PHP logs; Travel Mode rendered from the deployed code with live data: no home names or coordinates on any public page, saved setting unchanged (off). Not verified: a real browser, logged-in admin screens and previews (operator).
+- **HTTPS admin is NOT enforced**; not pushed to GitHub yet (operator's order: after enforcement).
+- **Roll back:** `sudo tools/install_web_security.sh rollback`; web: `7ab146e`.

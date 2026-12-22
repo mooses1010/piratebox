@@ -1,7 +1,7 @@
 # Web security settings
 
-Status (2026-12-21): **built and tested in isolation; not yet installed on the
-box.** Installation is one operator command (section 6). HTTPS admin
+Status (2026-12-21): **installed on the box at 17:12 and verified live; HTTPS admin not
+enforced yet.** Installation is one operator command (section 6). HTTPS admin
 enforcement is a separate, later step and is not part of this.
 
 This document describes the protections themselves; it does not catalogue
