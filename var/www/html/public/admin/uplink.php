@@ -93,6 +93,7 @@ $tok = $h($_SESSION['csrf_token']);
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="sit-page admin-fs">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; Wi-Fi uplink</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/uplink.php'); ?>
         <h1>Wi-Fi uplink</h1>
         <?= piratebox_admin_channel_banner() ?>
         <p class="muted">Optional: let PirateBox use its <strong>built-in</strong> Wi-Fi to reach the internet for <a href="/admin/fieldsync.php">FieldSync</a> when no Ethernet with internet is available. Visitors keep using PirateBox's own Wi-Fi exactly as before and <strong>never</strong> get internet access through it. Ethernet is always preferred.</p>

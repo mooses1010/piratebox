@@ -14,13 +14,13 @@
     --bg-panel-hover: #343455;
     --bg-input: #000;
     --text-primary: #ddd9e8;
-    --text-on-accent: #fff;
-    --text-muted: #606085;
-    --accent: #8c8dff;
+    --text-on-accent: #14142a;
+    --text-muted: #a0a0ba;
+    --accent: #9697ff;
     --accent-hover: #a0a1ff;
     --border-subtle: #343a40;
     --color-warning: #ffb347;
-    --color-danger: #ff4444;
+    --color-danger: #ff7777;
     --color-success: #4ade80;
 }
 
@@ -43,6 +43,12 @@
     --radius-control: 0;
     --shadow-panel: 0 .125rem .25rem rgba(0, 0, 0, .075);
     --page-texture: none;
+    /* A solid alarm surface with white text (911 bar, unread badges, Live
+       Display alert tags), the same in every theme unless one overrides it:
+       the danger colours are tuned as text on panels and are too light to
+       carry white text. 6.5:1 (docs/READABILITY.md section 2). */
+    --danger-strong: #b3261e;
+    --text-on-danger: #fff;
 }
 
 body {
@@ -75,8 +81,8 @@ h2 {
 
 .badge {
     display: none;
-    background-color: var(--color-danger);
-    color: var(--text-on-accent);
+    background-color: var(--danger-strong);
+    color: var(--text-on-danger);
     border-radius: 10px;
     padding: 2px 6px;
     font-size: 0.7rem;
@@ -103,7 +109,8 @@ input[type="text"],
 textarea {
     font-family: inherit;
     font-size: 1rem;
-    width: 96%;
+    width: 100%;
+    box-sizing: border-box;   /* lines up with buttons; was 96% to make room for padding */
     padding: 0.5rem;
     border: 1px solid var(--accent);
     background: var(--bg-input);
@@ -137,11 +144,15 @@ button:hover {
     box-shadow: var(--shadow-panel)
 }
 
+/* Disabled: clearly unavailable (no accent, dashed edge) yet still
+   readable in every theme - muted text is 4.5:1 or better on this surface. */
 button:disabled {
-    background: #444;
-    border-color: #444;
-    color: #888;
+    background: var(--bg-panel-hover);
+    border-color: var(--border-subtle);
+    border-style: dashed;
+    color: var(--text-muted);
     cursor: wait;
+    box-shadow: none;
 }
 
 /* Table Styling */
@@ -1520,7 +1531,7 @@ ul#chat li.empty-state {
 
 .utility-card:hover {
     background: var(--bg-panel-hover);
-    color: var(--text-on-accent);
+    color: var(--text-primary);
     text-decoration: none;
 }
 
@@ -2338,13 +2349,15 @@ a.maplib-btn-secondary {
 }
 
 .radio-tx-badge.tx-licensed {
-    background: #3a2f14;
+    background: var(--bg-panel);
+    background: color-mix(in srgb, var(--color-warning) 12%, var(--bg-panel));
     color: var(--color-warning);
     border: 1px solid var(--color-warning);
 }
 
 .radio-tx-badge.tx-open {
-    background: #14301f;
+    background: var(--bg-panel);
+    background: color-mix(in srgb, var(--color-success) 12%, var(--bg-panel));
     color: var(--color-success);
     border: 1px solid var(--color-success);
 }
@@ -2458,8 +2471,8 @@ a.maplib-btn-secondary {
 }
 
 .doc-figure figcaption {
-    font-size: 0.75rem;
-    color: #a0a0c0;
+    font-size: 0.8rem;
+    color: var(--text-primary);
     margin-top: 0.4rem;
     line-height: 1.4;
 }
@@ -2801,7 +2814,7 @@ select {
     --bg-input: #000;
     --text-primary: #3ddc72;
     --text-on-accent: #00170a;
-    --text-muted: #2f6b45;
+    --text-muted: #469e66;
     --accent: #4dff88;
     --accent-hover: #8dffb8;
     --border-subtle: #1f4a2c;
@@ -2818,7 +2831,7 @@ select {
     --bg-input: #000;
     --text-primary: #ffb000;
     --text-on-accent: #1a0f00;
-    --text-muted: #7a5220;
+    --text-muted: #bd7f31;
     --accent: #ffcf66;
     --accent-hover: #ffe0a0;
     --border-subtle: #4a3410;
@@ -2838,12 +2851,12 @@ select {
     --bg-input: #000;
     --text-primary: #c9b8a8;
     --text-on-accent: #1c1210;
-    --text-muted: #6b5f52;
+    --text-muted: #968776;
     --accent: #d99a5b;
     --accent-hover: #e8b47e;
     --border-subtle: #3a2f27;
     --color-warning: #d9a34a;
-    --color-danger: #c2634a;
+    --color-danger: #c8725b;
     --color-success: #8fae6b;
 }
 
@@ -2859,7 +2872,7 @@ select {
     --bg-input: #fffdf7;
     --text-primary: #3a2a1a;
     --text-on-accent: #fdf6e8;
-    --text-muted: #8a7454;
+    --text-muted: #746146;
     --accent: #6b3a1f;
     --accent-hover: #8b4a28;
     --border-subtle: #c9b48a;
@@ -2963,7 +2976,7 @@ button, input[type="text"], input[type="search"], textarea, select,
     --border-subtle: #c3ccd8;
     --color-warning: #8a5a00;
     --color-danger: #b3261e;
-    --color-success: #1e7a3c;
+    --color-success: #1d773a;
 }
 
 /* High Contrast - maximum legibility: white on black, yellow accents. */
@@ -3164,12 +3177,12 @@ html[data-theme="wired"] .hero-actions a {
     --text-primary: #3d2630;
     --text-on-accent: #ffffff;
     --text-muted: #85606e;
-    --accent: #c2416e;
+    --accent: #b83b67;
     --accent-hover: #9c2f57;
     --border-subtle: #f0c3d1;
     --color-warning: #94570a;
     --color-danger: #b3261e;
-    --color-success: #2f7a4a;
+    --color-success: #2d7446;
 }
 
 html[data-theme="sakura"] {
@@ -3289,7 +3302,7 @@ html[data-theme="sakura"] body::after {
     --accent-hover: #f2c66f;
     --border-subtle: #4a4f3b;
     --color-warning: #f2c23c;
-    --color-danger: #ff6f52;
+    --color-danger: #ff765a;
     --color-success: #a3d670;
 }
 
@@ -5106,7 +5119,7 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
 .mesh-seg { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
 .mesh-seg button { padding: .3rem .7rem; border-radius: 1rem; border: 1px solid var(--border-subtle); background: var(--bg-panel); color: var(--text-primary); font: inherit; font-size: .85rem; cursor: pointer; }
 .mesh-seg button.is-active { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
-.mesh-seg button:disabled { opacity: .45; cursor: not-allowed; }
+.mesh-seg button:disabled { color: var(--text-muted); background: var(--bg-panel-hover); border-style: dashed; cursor: not-allowed; }
 
 /* messages */
 .mesh-msg-layout { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: var(--mesh-gap); align-items: stretch; }
@@ -5178,7 +5191,7 @@ html[data-motion="off"][data-theme="magi"] .hero .hero-tagline::before {
 .mesh-state { font-size: .78rem; padding: 0 .45rem; border-radius: 1rem; border: 1px solid var(--border-subtle); }
 
 /* channels */
-.mesh-chan-card.is-restricted { opacity: .8; }
+.mesh-chan-card.is-restricted { border-style: dashed; }
 .mesh-chan-card .mesh-btn { margin-top: .2rem; }
 
 /* nodes */
@@ -5724,7 +5737,7 @@ span.li-dot { background: var(--c, var(--accent)); }
 
 /* Refinement phase (2026-12-06 c) */
 /* Emergency: 911 as one large tap target; supplemental lines 2 x 2 on wide screens. */
-.em-911 { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; margin: .2rem 0 .7rem; padding: .7rem 1rem; border-radius: var(--radius-panel); background: var(--color-danger); color: #fff; text-decoration: none; }
+.em-911 { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; margin: .2rem 0 .7rem; padding: .7rem 1rem; border-radius: var(--radius-panel); background: var(--danger-strong); color: var(--text-on-danger); text-decoration: none; }
 .em-911:hover, .em-911:focus-visible { filter: brightness(1.08); outline: 3px solid var(--text-primary); outline-offset: 2px; }
 .em-911-num { font-size: 1.6rem; font-weight: 800; letter-spacing: .02em; }
 .em-911-what { font-size: .95rem; opacity: .95; }
@@ -5869,4 +5882,146 @@ a.button-link:hover, a.button-link:focus { background: var(--accent); color: var
 .community-tabs a.active { border-color: var(--accent); background: var(--bg-panel); }
 .inline-form { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.25rem 0.5rem 0.25rem 0; }
 .moderation-actions { margin-top: 0.5rem; }
-.message-card.moderation-hidden { opacity: 0.65; border-left-style: dashed; }
+.message-card.moderation-hidden { border-left-style: dashed; background: var(--bg-page); }   /* marked, not faded: stays readable */
+
+/* =====================================================================
+   Phase 3: readability and phones (2026-12-21, docs/READABILITY.md).
+   One block, last in the file, so it is easy to review and to undo.
+   It adds and refines; it does not restyle any theme. Colour fixes live
+   in the theme tokens above (tools/check_contrast.py measures them all).
+   ===================================================================== */
+
+/* -- 1. Text never forces the page sideways --------------------------- */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+img, video { max-width: 100%; height: auto; }
+/* Visitor text, file names, addresses and table cells may hold one very long
+   word or URL: let it break rather than widen the page. (word-break first
+   for browsers without overflow-wrap: anywhere.) */
+.message-card, .message-card p, ul#chat li, .chat-text, .chat-name, .help-url,
+.form-notice, .utility-breadcrumb, .admin-areas-what {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+/* Table cells and figures: break only a word too long for the line. This
+   (unlike "anywhere") leaves their minimum width alone, so columns and
+   numbers are never squeezed letter by letter; wide tables scroll instead. */
+td, dd, .stat-value, .stat-sub { overflow-wrap: break-word; }
+.panel-table { overflow-x: auto; }
+pre { overflow-x: auto; max-width: 100%; }
+
+/* -- 2. Comfortable line length on wide and ultrawide screens --------- */
+/* Most pages already sit in a capped column (.radio-page 900px, .sit-page
+   1100px, .help-section 700px). These were the uncapped ones. */
+.message-container { max-width: 48rem; }
+body.chat-page > h1, body.chat-page > .form-notice, ul#chat, #chat-form { max-width: 56rem; margin-left: auto; margin-right: auto; }
+body.admin-home > :not(.navbar) { max-width: 900px; margin-left: auto; margin-right: auto; }
+body.admin-home > .stat-grid { padding-left: 0; padding-right: 0; }
+
+/* -- 3. Visible focus everywhere -------------------------------------- */
+/* Zero specificity (:where), so every component's own focus style still wins;
+   browsers without :where keep their native ring. The accent is 3:1 or more
+   against every theme background (WCAG 1.4.11). */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+}
+:where(input, select, textarea):focus-visible { outline-offset: 0; }
+[tabindex="-1"]:focus { outline: none; }
+
+/* Skip link (includes/navbar.php): hidden until a keyboard reaches it. */
+.skip-link {
+    position: absolute; left: .5rem; top: -10rem; z-index: 1000;
+    padding: .6rem 1rem; background: var(--bg-panel); color: var(--accent);
+    border: 2px solid var(--accent); font-weight: bold; text-decoration: none;
+}
+.skip-link:focus { top: .5rem; }
+
+/* -- 4. Touch: targets of at least 44px where a finger is the pointer -- */
+@media (pointer: coarse) {
+    button, .button-link, a.button-link, .navbar-toggler, select, input[type="text"], input[type="search"],
+    input[type="number"], input[type="password"], input[type="file"], summary { min-height: 44px; }
+    .navbar-toggler { min-width: 44px; }
+    /* iOS zooms into any field under 16px when it is focused, then stays zoomed. */
+    input, select, textarea, .theme-switcher { font-size: max(16px, 1rem); }
+    summary { padding-top: .5rem; padding-bottom: .5rem; box-sizing: border-box; }
+    input[type="checkbox"], input[type="radio"] { width: 1.35rem; height: 1.35rem; }
+}
+
+/* The navigation menu on phones: whole rows to tap, not just the words. */
+@media (max-width: 768px) {
+    .navbar-menu.active { gap: 0; }
+    .navbar-menu.active > li > a { display: block; padding: .7rem 1rem; }
+    .navbar-menu.active > li + li { border-top: 1px solid var(--border-subtle); }
+    .navbar-menu.active .theme-switcher, .navbar-menu.active .lang-switcher select { margin: .4rem auto; }
+}
+
+/* -- 5. Chat on phones: the input stays above the keyboard ------------ */
+/* 100vh on iOS counts the area behind the browser's own bars, so the input
+   could sit under them; dvh is the visible height. While the keyboard is
+   open, community.js sets --pb-visible-height from visualViewport (iOS does
+   not shrink dvh for the keyboard). Older browsers keep 100vh. */
+body.chat-page {
+    height: 100vh;
+    height: 100dvh;
+    height: var(--pb-visible-height, 100dvh);
+}
+@supports not (height: 100dvh) { body.chat-page { height: var(--pb-visible-height, 100vh); } }
+ul#chat { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+@media (max-width: 560px) {
+    body.chat-page { padding: .5rem .5rem max(.5rem, env(safe-area-inset-bottom)); gap: .5rem; }
+    body.chat-page > h1 { margin: .25rem 0; font-size: 1.4rem; }
+    #chat-form .input-group { flex-wrap: wrap; }
+    #chat-form input[name="name"] { flex: 1 1 100%; }
+    #chat-form input[name="message"] { flex: 1 1 0; }
+    #chat-form button { flex: 0 0 auto; padding-left: 1rem; padding-right: 1rem; }
+}
+/* Landscape phones: every pixel of height counts. */
+@media (max-height: 480px) and (orientation: landscape) {
+    body.chat-page > h1 { display: none; }
+    body.chat-page { gap: .4rem; padding-top: .4rem; }
+}
+
+/* -- 6. Motion ----------------------------------------------------------- */
+/* The upload stripe was the one animation neither the system setting nor
+   PirateBox's own "animations off" choice stopped. The progress bar itself
+   still fills, so nothing is lost. */
+@media (prefers-reduced-motion: reduce) {
+    button.upload-animation:disabled { animation: none; }
+    .upload-progress-bar { transition: none; }
+    html { scroll-behavior: auto; }
+}
+html[data-motion="off"] button.upload-animation:disabled { animation: none; }
+
+/* -- 7. Status that can be read, not only seen ------------------------- */
+.upload-progress-label { display: block; margin-top: .3rem; font-size: .9rem; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+
+/* -- 8. Admin areas (includes/admin_nav.php) ---------------------------- */
+.admin-navbar { flex-wrap: wrap; gap: .5rem 1rem; }
+.admin-navbar-back { color: var(--accent); padding: .4rem 0; }
+.admin-home-title { margin: .5rem auto 1rem; }
+.admin-areas { margin: 0 auto 2rem; }
+.admin-areas-list {
+    list-style: none; margin: 0; padding: 0;
+    display: grid; gap: .5rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
+.admin-areas-list li {
+    display: flex; flex-direction: column; gap: .15rem;
+    background: var(--bg-panel); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-panel); padding: .6rem .8rem;
+}
+.admin-areas-list a { font-weight: bold; color: var(--accent); text-decoration: none; padding: .15rem 0; }
+.admin-areas-list a:hover, .admin-areas-list a:focus-visible { text-decoration: underline; }
+.admin-areas-list a[aria-current="page"] { color: var(--text-primary); }
+.admin-areas-list a[aria-current="page"]::after { content: " (this page)"; font-weight: normal; color: var(--text-muted); }
+.admin-areas-what { font-size: .88rem; color: var(--text-muted); }
+.admin-jump { margin: -.5rem 0 1.2rem; }
+.admin-jump > summary { cursor: pointer; color: var(--accent); font-size: .95rem; width: max-content; max-width: 100%; }
+.admin-jump[open] > summary { margin-bottom: .5rem; }
+@media (pointer: coarse) { .admin-areas-list a { min-height: 44px; display: flex; align-items: center; } }
+
+/* -- 9. Small presentation fixes ---------------------------------------- */
+/* Placeholder text is a hint, not a label: muted (4.5:1 in every theme). */
+::placeholder { color: var(--text-muted); opacity: 1; }
+/* The skip link's landing spot: takes no room in any layout (chat is a flex column). */
+#main-content { position: absolute; }

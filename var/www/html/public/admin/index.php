@@ -311,26 +311,21 @@ $connStats = piratebox_get_connection_stats();
     <link rel="stylesheet" href="../assets/styles.css">
 </head>
 
-<body>
-    <nav class="navbar">
-        <div class="navbar-brand">
-            <img src="../assets/500px-PirateBox-logo.svg.png" alt="PirateBox Logo">
+<body class="admin-home">
+    <a class="skip-link" href="#admin-areas">Skip to admin areas</a>
+    <nav class="navbar admin-navbar" aria-label="PirateBox">
+        <a class="navbar-brand" href="/admin/">
+            <img src="../assets/500px-PirateBox-logo.svg.png" alt="">
             PirateBox Admin
-        </div>
-        <ul class="navbar-menu">
-            <li><a href="/admin/fieldsync.php">FieldSync</a></li>
-            <li><a href="/admin/mesh.php">Mesh</a></li>
-            <li><a href="/admin/gnss.php">GNSS</a> <span class="muted">(position, privacy)</span></li>
-            <li><a href="/admin/clock.php">Clock</a> <span class="muted">(time sources, RTC)</span></li>
-            <li><a href="/admin/oled.php">OLED</a> <span class="muted">(presentation, preview, gallery)</span></li>
-            <li><a href="/admin/lcd.php">LCD</a> <span class="muted">(optional 20x4 display, preview)</span></li>
-            <li><a href="/admin/panel.php">Touch panel</a> <span class="muted">(keys and menus, lock, preview, labels)</span></li>
-            <li><a href="/admin/mode.php">Normal / Emergency Mode</a> <span class="muted">(see and switch, saved across restarts)</span></li>
-            <li><a href="/admin/community.php">Community moderation</a> <span class="muted">(hide, restore or delete single messages, posts and files)</span></li>
-            <li><a href="/admin/local-info.php">Local Information</a> <span class="muted">(regional pack, edits, import/export)</span></li>
-            <li><a href="/admin/uplink.php">Wi-Fi uplink</a> <span class="muted">(optional)</span></li>
-            <li><a href="/">Back to PirateBox</a></li>
-        </ul>
+        </a>
+        <a class="admin-navbar-back" href="/">Back to PirateBox</a>
+    </nav>
+
+    <h1 class="admin-home-title">Admin</h1>
+    <?php require_once __DIR__ . '/../../includes/admin_nav.php'; ?>
+    <nav class="admin-areas" id="admin-areas" tabindex="-1" aria-label="Admin areas">
+        <h2 class="visually-hidden">Admin areas</h2>
+        <?= piratebox_admin_areas_html('', false) ?>
     </nav>
 
     <?= piratebox_admin_channel_banner() ?>

@@ -175,7 +175,9 @@ $admin = (string) file_get_contents($ROOT . '/public/admin/local-info.php');
 li_ok('admin page checks CSRF with hash_equals', strpos($admin, "hash_equals(\$_SESSION['csrf_token']") !== false);
 li_ok('admin page refuses writes on plain visitor Wi-Fi', strpos($admin, "\$canWrite = \$channel !== 'visitor_wifi'") !== false && strpos($admin, '!$canWrite') !== false);
 li_ok('admin page validates imports', strpos($admin, 'piratebox_local_validate(json_decode') !== false);
-li_ok('admin linked from admin index', strpos((string) file_get_contents($ROOT . '/public/admin/index.php'), '/admin/local-info.php') !== false);
+// The admin home lists its areas from includes/admin_nav.php (Phase 3).
+li_ok('admin linked from admin index', strpos((string) file_get_contents($ROOT . '/public/admin/index.php'), 'piratebox_admin_areas_html') !== false
+    && strpos((string) file_get_contents($ROOT . '/includes/admin_nav.php'), "'/admin/local-info.php'") !== false);
 li_ok('state dir is gitignored', strpos((string) file_get_contents(__DIR__ . '/../.gitignore'), 'var/www/html/data/utility/local/state/') !== false);
 
 // ---------------------------------------------------------------- admin page (2026-12-06)

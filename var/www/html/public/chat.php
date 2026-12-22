@@ -110,8 +110,10 @@ $nonce = piratebox_form_nonce();
     <form id="chat-form" method="post" action="chat.php" data-submit-once>
         <?= piratebox_form_hidden($nonce) ?>
         <div class="input-group">
-            <input type="text" name="name" placeholder="Anonymous" maxlength="32" value="<?= $postError !== null ? htmlspecialchars(piratebox_form_old('name')) : '' ?>">
-            <input type="text" name="message" placeholder="Message" maxlength="2000" autofocus value="<?= $postError !== null ? htmlspecialchars(piratebox_form_old('message')) : '' ?>">
+            <label class="visually-hidden" for="chat-name">Your name (optional)</label>
+            <input type="text" id="chat-name" name="name" autocomplete="nickname" placeholder="Anonymous" maxlength="32" value="<?= $postError !== null ? htmlspecialchars(piratebox_form_old('name')) : '' ?>">
+            <label class="visually-hidden" for="chat-message">Message</label>
+            <input type="text" id="chat-message" name="message" enterkeyhint="send" placeholder="Message" maxlength="2000" autofocus value="<?= $postError !== null ? htmlspecialchars(piratebox_form_old('message')) : '' ?>">
             <button type="submit">Send</button>
         </div>
         <div class="char-counter">

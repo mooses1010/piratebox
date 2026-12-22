@@ -37,6 +37,7 @@ $navItems = [
         </div>
     </div>
 <?php endif; ?>
+<a class="skip-link" href="#main-content">Skip to content</a>
 <nav class="navbar">
     <a class="navbar-brand" href="/">
         <img src="/assets/500px-PirateBox-logo.svg.png" alt="PirateBox Logo">
@@ -51,5 +52,6 @@ $navItems = [
         <li><?= piratebox_render_theme_switcher() ?></li>
     </ul>
 </nav>
+<span id="main-content" tabindex="-1"></span>
 <?php // Community pages: chat, unread badges, forms, upload (plain ES5, docs/COMMUNITY-BOARDS.md). ?>
 <script src="/assets/community.js" defer></script>

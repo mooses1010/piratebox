@@ -89,6 +89,7 @@ $csrf = piratebox_form_session();
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="radio-page">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; Normal / Emergency Mode</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/mode.php'); ?>
         <h1>Normal / Emergency Mode <span class="section-tag">operator only</span></h1>
         <?= piratebox_admin_channel_banner() ?>
 

@@ -116,6 +116,7 @@ $withPos = count(array_filter($nodes, static fn($n) => $n['position'] !== null))
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="sit-page mesh-page mesh-app">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; <a href="/admin/mesh.php">Mesh Communications</a> &rsaquo; Private map</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/mesh.php'); ?>
         <h1>Mesh map <span class="mesh-tag">operator only</span></h1>
         <?= piratebox_admin_channel_banner() ?>
         <?php if (!$netOk): ?>

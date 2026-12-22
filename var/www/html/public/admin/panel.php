@@ -89,6 +89,7 @@ $number = static function (string $k, string $label, string $unit) use ($s, $h):
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="radio-page">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; <a href="/admin/lcd.php">LCD</a> &rsaquo; Touch panel</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/panel.php'); ?>
         <h1>Touch panel <span class="section-tag">operator only</span></h1>
         <?= piratebox_admin_channel_banner() ?>
         <?php if ($result !== null): ?><p><strong class="<?= $result[0] ? 'status-ok' : 'status-bad' ?>"><?= $h($result[1]) ?></strong></p><?php endif; ?>
@@ -186,7 +187,7 @@ $number = static function (string $k, string $label, string $unit) use ($s, $h):
         <h2>Labels and wiring</h2>
         <p><a href="/admin/panel-labels.php">Labels for the lid</a>, to print at the keypad's real size.</p>
         <h3>Keypad (MPR121)</h3>
-        <div class="panel-table"><table class="panel-map">
+        <div class="panel-table"><table class="panel-map" role="presentation">
             <?php foreach (array_chunk($labels, 3, true) as $row): ?><tr><?php foreach ($row as $n => $word): ?><td><b><?= $n ?></b> <?= $h($word ?: 'unused') ?><br><span class="muted">electrode <?= (int) $places[$n] ?></span></td><?php endforeach; ?></tr><?php endforeach; ?>
         </table></div>
         <div class="panel-table"><table>

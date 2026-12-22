@@ -152,7 +152,14 @@
             }
             var n = badgeCount(info, seen);
             if (el) {
+                // The number for the eye, "3 new" for a screen reader.
                 el.textContent = n > 0 ? (n > 99 ? '99+' : String(n)) : '';
+                if (n > 0) {
+                    var sr = document.createElement('span');
+                    sr.className = 'visually-hidden';
+                    sr.textContent = ' new';
+                    el.appendChild(sr);
+                }
                 el.style.display = n > 0 ? 'inline-block' : 'none';
             }
         }
@@ -303,6 +310,22 @@
         });
 
         list.scrollTop = list.scrollHeight;
+
+        // Phones: keep the input above the on-screen keyboard. iOS does not
+        // shrink 100dvh for the keyboard, so follow the visible viewport and
+        // keep the newest message in view (docs/READABILITY.md section 5).
+        var vv = window.visualViewport;
+        if (vv && document.body && /(^|\s)chat-page(\s|$)/.test(document.body.className)) {
+            var fit = function () {
+                if (vv.scale && vv.scale > 1.05) return;          // pinch-zoomed: leave the layout alone
+                var atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 50;
+                document.documentElement.style.setProperty('--pb-visible-height', Math.round(vv.height) + 'px');
+                if (atEnd) list.scrollTop = list.scrollHeight;
+            };
+            vv.addEventListener('resize', fit);
+            fit();
+        }
+
         poll();
         setInterval(poll, 1500);
         document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
@@ -318,7 +341,14 @@
         var fileInput = form.querySelector('input[name="file"]');
         var btn = form.querySelector('button[type="submit"]');
         var label = form.querySelector('label');
-        var progressWrap = $('upload-progress'), bar = $('upload-progress-bar');
+        var progressWrap = $('upload-progress'), bar = $('upload-progress-bar'), barLabel = $('upload-progress-label');
+
+        function showProgress(loaded, total) {
+            var pct = total > 0 ? Math.round(loaded / total * 100) : 0;
+            if (bar) bar.style.width = pct + '%';
+            if (progressWrap) progressWrap.setAttribute('aria-valuenow', String(pct));
+            if (barLabel) barLabel.textContent = pct + '% sent' + (total > 0 ? ' (' + mib(loaded) + ' of ' + mib(total) + ' MiB)' : '');
+        }
         var status = $('upload-status'), chosen = $('selected-filename');
         var max = parseInt(fileInput.getAttribute('data-max-size'), 10);
 
@@ -329,7 +359,8 @@
             else btn.className = btn.className.replace(/\s*upload-animation/g, '');
             if (label) label.style.display = on ? 'none' : '';
             if (progressWrap) progressWrap.hidden = !on;
-            if (bar && on) bar.style.width = '0%';
+            if (barLabel) barLabel.hidden = !on;
+            if (on) showProgress(0, 0);
         }
 
         fileInput.addEventListener('change', function () {
@@ -360,7 +391,7 @@
                 var data = new FormData(form);
                 request(form.getAttribute('action') || '/upload.php', {
                     method: 'POST', body: data,
-                    progress: function (loaded, total) { if (bar) bar.style.width = Math.round(loaded / total * 100) + '%'; }
+                    progress: showProgress
                 }, function (code, json) {
                     if (code === 200 && json && json.ok) {
                         setNotice(status, 'Shared: ' + json.name + ' - updating the list...', 'good');

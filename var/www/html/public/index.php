@@ -313,9 +313,10 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
         <span id="selected-filename" class="muted" aria-live="polite"></span>
         <p id="upload-status" class="form-notice" role="status" hidden></p>
         <button type="submit">Upload</button>
-        <div class="upload-progress" id="upload-progress" hidden>
+        <div class="upload-progress" id="upload-progress" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
             <div class="upload-progress-bar" id="upload-progress-bar"></div>
         </div>
+        <span class="upload-progress-label" id="upload-progress-label" aria-hidden="true" hidden></span>
     </form>
 
     <?php if ($freeBytes !== false): ?>

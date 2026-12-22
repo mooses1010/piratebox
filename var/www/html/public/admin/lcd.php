@@ -77,6 +77,7 @@ $options = static function (string $name, array $all) use ($s, $h): void {
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="radio-page">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; LCD</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/lcd.php'); ?>
         <h1>20x4 LCD <span class="section-tag">operator only</span></h1>
         <?= piratebox_admin_channel_banner() ?>
         <?php if ($result !== null): ?><p><strong class="<?= $result[0] ? 'status-ok' : 'status-bad' ?>"><?= $h($result[1]) ?></strong></p><?php endif; ?>

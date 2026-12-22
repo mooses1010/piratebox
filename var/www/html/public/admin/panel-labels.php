@@ -44,6 +44,7 @@ $arrow = [2 => 'M0 -3.4 L3.6 2.4 L-3.6 2.4 Z', 8 => 'M0 3.4 L3.6 -2.4 L-3.6 -2.4
     <div class="radio-page">
         <div class="labels-screen">
             <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; <a href="/admin/panel.php">Touch panel</a> &rsaquo; Labels</p>
+            <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/panel.php'); ?>
             <h1>Keypad labels <span class="section-tag">operator only</span></h1>
             <p>Print at 100 % ("actual size"), not "fit to page", and check the 50 mm line with a ruler. The label goes on the <strong>outside</strong> of the lid, over the keypad behind it. Paper or film there adds to what a finger has to be felt through, so measure the sensitivity again with it in place. No metallic film.</p>
             <form method="get" class="lcd-form">

@@ -142,6 +142,7 @@ $csrf = piratebox_form_session();
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="radio-page">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; Community moderation</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/community.php'); ?>
         <h1>Community moderation <span class="section-tag">operator only</span></h1>
         <?= piratebox_admin_channel_banner() ?>
         <p class="muted">Hide takes an entry off the public pages at once and can be undone. Restore brings it back exactly as it was. Only hidden entries can be deleted for good. Clearing a whole board is on the <a href="/admin/#maintenance">admin home page</a>.</p>

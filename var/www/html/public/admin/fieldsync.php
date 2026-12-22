@@ -114,6 +114,7 @@ $locField = static function (string $prof, string $key, string $label, string $h
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="sit-page admin-fs">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; FieldSync</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/fieldsync.php'); ?>
         <h1>FieldSync</h1>
         <?= piratebox_admin_channel_banner() ?>
         <p class="muted">Refreshes the <a href="/situation/">Situation Room</a> whenever PirateBox is plugged into Ethernet with internet access. Outbound HTTPS to the listed sources only; visitors never get internet access, and nothing about them is uploaded.</p>

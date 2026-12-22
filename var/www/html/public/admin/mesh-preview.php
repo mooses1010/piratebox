@@ -38,6 +38,7 @@ $feed = piratebox_mesh_feed(piratebox_mesh_preview_status($now, $home, $scenario
 <body>
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <p class="utility-breadcrumb sit-page"><a href="/admin/">Admin</a> &rsaquo; <a href="/admin/mesh.php">Mesh Communications</a> &rsaquo; Layout preview</p>
+    <div class="sit-page"><?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/mesh.php'); ?></div>
     <nav class="sit-page mesh-preview-switch" aria-label="Sample scenario">
         <span class="muted sit-small">Sample scenario:</span>
         <?php foreach (PIRATEBOX_MESH_PREVIEW_SCENARIOS as $k => $label): ?>

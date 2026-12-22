@@ -123,18 +123,18 @@ class Badges(Base):
         self.assertEqual(self.badge(js), ["", "none"])
         self.assertEqual(self.ev(js, "localStorage.getItem('piratebox_last_chat_id')"), "99")
         self.poll(js, counts(101, range(2, 102)))
-        self.assertEqual(self.badge(js), ["2", "inline-block"])
+        self.assertEqual(self.badge(js), ["2 new", "inline-block"])   # "2" shown, " new" for screen readers
 
     def test_hidden_and_cleared_entries_stop_counting(self):
         js = self.make(BADGES + "localStorage.setItem('piratebox_last_chat_id', '10');")
         js.run("respond(0, 200, %s);" % json.dumps(counts(13, [9, 10, 11, 12, 13])))
-        self.assertEqual(self.badge(js)[0], "3")
+        self.assertEqual(self.badge(js)[0], "3 new")
         self.poll(js, counts(13, [9, 10, 11, 13]))          # operator hid #12
-        self.assertEqual(self.badge(js)[0], "2")
+        self.assertEqual(self.badge(js)[0], "2 new")
         self.poll(js, counts(13, []))                        # board cleared
         self.assertEqual(self.badge(js), ["", "none"])
         self.poll(js, counts(14, [14]))                      # new message after the clear
-        self.assertEqual(self.badge(js)[0], "1")
+        self.assertEqual(self.badge(js)[0], "1 new")
 
     def test_mark_from_older_numbering_is_reset(self):
         js = self.make(BADGES + "localStorage.setItem('piratebox_last_message_id', '57');")
@@ -142,7 +142,7 @@ class Badges(Base):
         self.assertEqual(self.badge(js, "badge-messages"), ["", "none"])
         self.assertEqual(self.ev(js, "localStorage.getItem('piratebox_last_message_id')"), "4")
         self.poll(js, counts(-1, [], 5, [0, 1, 2, 3, 4, 5]))
-        self.assertEqual(self.badge(js, "badge-messages")[0], "1")
+        self.assertEqual(self.badge(js, "badge-messages")[0], "1 new")
 
     def test_open_board_counts_as_read(self):
         js = self.make(BADGES + "localStorage.setItem('piratebox_last_bulletin_id', '1');", path="/bulletin.php")
@@ -237,6 +237,22 @@ class Chat(Base):
         self.assertEqual(self.ev(js, "REQS.filter(function (r) { return r.method === 'POST'; }).length"), 1)
         self.assertEqual(self.ev(js, "REQS.length"), 2)
 
+    def test_keyboard_keeps_input_visible(self):
+        # iPhone: the visible viewport shrinks for the keyboard; the page follows it.
+        pre = ("document.body.className = 'chat-page'; var VVF = null;"
+               "document.documentElement.style.setProperty = function (k, v) { this[k] = v; };"
+               "window.visualViewport = { height: 640, scale: 1, addEventListener: function (t, f) { if (t === 'resize') VVF = f; } };")
+        js = self.make(pre + CHAT, "/chat.php")
+        self.assertEqual(self.ev(js, "document.documentElement.style['--pb-visible-height']"), "640px")
+        js.run("window.visualViewport.height = 352.4; VVF();")                    # keyboard opened
+        self.assertEqual(self.ev(js, "document.documentElement.style['--pb-visible-height']"), "352px")
+        js.run("window.visualViewport.height = 200; window.visualViewport.scale = 2; VVF();")   # pinch zoom: leave alone
+        self.assertEqual(self.ev(js, "document.documentElement.style['--pb-visible-height']"), "352px")
+
+    def test_no_viewport_api_is_harmless(self):
+        js = self.make("document.body.className = 'chat-page';" + CHAT, "/chat.php")
+        self.assertEqual(self.ev(js, "ids()"), [1, 2])
+
     def test_empty_message_not_sent(self):
         js = self.make(CHAT, "/chat.php")
         js.run("respond(0, 200, []); send('   ');")
@@ -249,7 +265,8 @@ var form = el('form', { id: 'upload-form', action: '/upload.php' }, [
     el('input', { name: 'csrf_token', value: 'OLD' }), el('label', {}, [file]), el('button', { type: 'submit' })]);
 document.body.appendChild(form);
 document.body.appendChild(el('p', { id: 'upload-status' }));
-document.body.appendChild(el('div', { id: 'upload-progress' }, [el('div', { id: 'upload-progress-bar' })]));
+document.body.appendChild(el('div', { id: 'upload-progress', role: 'progressbar', 'aria-valuenow': '0' }, [el('div', { id: 'upload-progress-bar' })]));
+document.body.appendChild(el('span', { id: 'upload-progress-label' }));
 document.body.appendChild(el('span', { id: 'selected-filename' }));
 function choose(name, size) { file.files = [{ name: name, size: size }]; file.fire('change'); }
 """
@@ -276,6 +293,16 @@ class Upload(Base):
         js.run("respond(1, 200, {ok: true, name: 'notes.txt', size: 1000});")
         self.assertEqual(self.ev(js, "ASSIGNED"), "/?shared=1#files")
         self.assertIn("Shared: notes.txt", self.status(js)[0])
+
+    def test_progress_is_announced_and_written(self):
+        js = self.make(UPLOAD)
+        js.run("choose('big.iso', 50 * 1048576); form.fire('submit'); respond(0, 200, {csrf_token: 'T'});")
+        self.assertEqual(self.ev(js, "[q('#upload-progress').hidden, q('#upload-progress-label').hidden]"), [False, False])
+        js.run("REQS[1].upload.onprogress({lengthComputable: true, loaded: 21 * 1048576, total: 50 * 1048576});")
+        self.assertEqual(self.ev(js, "[q('#upload-progress').getAttribute('aria-valuenow'), q('#upload-progress-bar').style.width, q('#upload-progress-label').textContent]"),
+                         ["42", "42%", "42% sent (21 of 50 MiB)"])
+        js.run("respond(1, 500, {ok: false, error: 'save', message: 'The file could not be saved.'});")
+        self.assertEqual(self.ev(js, "[q('#upload-progress').hidden, q('#upload-progress-label').hidden]"), [True, True])
 
     def test_server_and_network_errors_are_shown_and_form_comes_back(self):
         js = self.make(UPLOAD)

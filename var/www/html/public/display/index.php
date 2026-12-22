@@ -103,6 +103,7 @@ header('X-Content-Type-Options: nosniff');
 
 <body class="ld">
     <a class="ld-skip" href="/">Exit Live Display</a>
+    <h1 class="ld-visually-hidden">PirateBox Live Display</h1>
     <div id="ld-app" class="ld-app">
         <header class="ld-top" id="ld-top">
             <div class="ld-brand">

@@ -245,6 +245,7 @@ $LIMIT_LABELS = [
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="sit-page mesh-page">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; Mesh Communications</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/mesh.php'); ?>
         <h1>Mesh Communications</h1>
         <?= piratebox_admin_channel_banner() ?>
         <p class="sit-small"><a href="/mesh/">Visitor page</a> &middot; <a href="/admin/mesh-map.php">Private map (exact positions)</a> &middot; <a href="/admin/mesh-preview.php">Layout preview with sample data</a></p>
@@ -420,7 +421,7 @@ $LIMIT_LABELS = [
                 <input type="hidden" name="csrf_token" value="<?= $tok ?>"><input type="hidden" name="action" value="op_send">
                 <label>Channel <select name="channel"><?php foreach ($st['channels'] ?? [] as $c): ?><option value="<?= (int) $c['index'] ?>"><?= $h($c['name']) ?></option><?php endforeach; ?></select></label>
                 <?php if (!empty($caps['direct_messages'])): ?><label>or direct to <select name="dest"><option value="">(channel broadcast)</option><?php foreach (array_slice($st['nodes'] ?? [], 0, 100) as $n): ?><option value="<?= $h($n['node_id']) ?>"><?= $h(($n['name'] ?? $n['short'] ?? '?') . ' ' . $n['node_id']) ?></option><?php endforeach; ?></select></label><?php endif; ?>
-                <textarea name="text" rows="2" maxlength="<?= (int) min($pol['limits']['max_text_bytes'], ($caps['max_text_bytes'] ?? 200) ?: 200) ?>" required></textarea>
+                <textarea name="text" aria-label="Message text" rows="2" maxlength="<?= (int) min($pol['limits']['max_text_bytes'], ($caps['max_text_bytes'] ?? 200) ?: 200) ?>" required></textarea>
                 <button type="submit">Queue message</button>
                 <p class="muted sit-small">Operator messages use the reserved capacity and skip guest limits, but still respect spacing, de-duplication and the master switch above.</p>
             </form>

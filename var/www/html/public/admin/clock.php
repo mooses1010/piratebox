@@ -37,6 +37,7 @@ $use = ['selected' => ['In use', 'status-ok'], 'combined' => ['In use, combined'
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="radio-page">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; Clock</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/clock.php'); ?>
         <h1>Clock <span class="section-tag">read-only</span></h1>
         <?= piratebox_admin_channel_banner() ?>
         <p class="time-verdict"><strong class="<?= in_array($view['level'], ['synced', 'holdover'], true) ? 'status-ok' : ($view['level'] === 'rtc' ? '' : 'status-bad') ?>"><?= $h($view['label']) ?></strong> <?= $h($view['detail']) ?></p>

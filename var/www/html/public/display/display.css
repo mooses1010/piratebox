@@ -5,6 +5,12 @@
    behind the content. This file adds the fullscreen layout, the screens,
    and a few display-only flourishes per theme. Local assets only. */
 
+/* Readable data colours (2026-12-21, docs/READABILITY.md): rain blue mixed
+   with the theme's own text colour passes 4.5:1 in all 19 themes (light
+   ones included). Where color-mix() is unknown the variable is ignored and
+   the text simply keeps the theme's text colour. */
+:root { --ld-rain-text: color-mix(in srgb, #5fb4ff 40%, var(--text-primary)); }
+
 /* ------------------------------------------------------------ frame */
 html, body.ld { height: 100%; }
 body.ld {
@@ -83,7 +89,7 @@ body[data-screen="clock"] .ld-chip-clock { display: none; }
 }
 .ld-rib-critical { border-left-color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 26%, var(--bg-panel)); }
 .ld-rib-kind { font-family: var(--font-mono); font-size: .72em; letter-spacing: .16em; padding: .1em .5em; border: 1px solid currentColor; }
-.ld-rib-alert .ld-rib-kind { background: var(--color-danger); color: #fff; border-color: transparent; }
+.ld-rib-alert .ld-rib-kind { background: var(--danger-strong); color: var(--text-on-danger); border-color: transparent; }
 .ld-rib-detail { color: var(--text-primary); opacity: .85; }
 
 /* Stage + screens -------------------------------------------------- */
@@ -234,7 +240,7 @@ html[data-motion="off"] .ld-dial-sec { transition: none; }
 .ld-wx-hour { display: flex; flex-direction: column; align-items: center; gap: calc(.3 * var(--ld-vh, 1vh)); padding: calc(.8 * var(--ld-vh, 1vh)) 0; border-radius: var(--radius-control); background: color-mix(in srgb, var(--bg-panel) 60%, transparent); }
 .ld-wx-h { color: var(--text-muted); font-size: .8em; }
 .ld-wx-small { width: 2.4em; height: 2.4em; }
-.ld-wx-pop { color: #5fb4ff; font-size: .75em; min-height: 1em; }
+.ld-wx-pop { color: var(--ld-rain-text); font-size: .75em; min-height: 1em; }
 
 /* --------------------------------------------------------- forecast */
 .ld-fc-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: .8vw; flex: 1; min-height: 0; }
@@ -258,7 +264,7 @@ html[data-motion="off"] .ld-dial-sec { transition: none; }
 
 /* ------------------------------------------------------------ alerts */
 .ld-al-head { display: flex; gap: 1em; align-items: baseline; }
-.ld-official { font-family: var(--font-mono); font-size: .8em; letter-spacing: .22em; padding: .2em .7em; background: var(--color-danger); color: #fff; }
+.ld-official { font-family: var(--font-mono); font-size: .8em; letter-spacing: .22em; padding: .2em .7em; background: var(--danger-strong); color: var(--text-on-danger); }
 .ld-al-scope { color: var(--text-muted); }
 .ld-al-list { display: grid; gap: calc(1.2 * var(--ld-vh, 1vh)) 1.2vw; flex: 1; min-height: 0; }
 .ld-al-n2 { grid-template-columns: 1fr 1fr; }
@@ -274,7 +280,7 @@ html[data-motion="off"] .ld-dial-sec { transition: none; }
 .ld-alert-unknown { border-left-style: dashed; }
 .ld-alert-top { display: flex; gap: .5em; font-family: var(--font-mono); font-size: .72em; letter-spacing: .12em; text-transform: uppercase; }
 .ld-alert-top span { padding: .1em .5em; border: 1px solid var(--border-subtle); }
-.ld-sev-extreme .ld-alert-sev, .ld-sev-severe .ld-alert-sev { background: var(--color-danger); color: #fff; border-color: transparent; }
+.ld-sev-extreme .ld-alert-sev, .ld-sev-severe .ld-alert-sev { background: var(--danger-strong); color: var(--text-on-danger); border-color: transparent; }
 .ld-alert-event { margin: 0; font-size: 1.9em; line-height: 1.1; font-family: var(--font-heading); }
 .ld-alert-area { margin: 0; color: var(--text-primary); opacity: .85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ld-alert-when { margin: 0; font-weight: 600; color: var(--color-warning); }
@@ -311,7 +317,7 @@ html[data-motion="off"] .ld-pt-home-ring, html[data-motion="off"] .ld-pulse, htm
 .ld-lg-h::before { background: var(--accent); }
 .ld-w-grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: calc(1.2 * var(--ld-vh, 1vh)) 1vw; min-height: 0; }
 .ld-mag { flex: none; display: grid; place-items: center; width: 2.3em; height: 2.3em; border-radius: 50%; font-weight: 700; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--color-warning) 30%, transparent); }
-.ld-mag-hi { background: var(--color-danger); color: #fff; }
+.ld-mag-hi { background: var(--danger-strong); color: var(--text-on-danger); }
 .ld-mag-lo { background: color-mix(in srgb, var(--text-muted) 30%, transparent); }
 .ld-lvl-red { background: var(--color-danger); }
 .ld-lvl-orange { background: var(--color-warning); }
@@ -423,7 +429,7 @@ html[data-motion="off"] .ld-pt-home-ring, html[data-motion="off"] .ld-pulse, htm
 .ld-cap-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 1.2vw; flex: 1; min-height: 0; }
 .ld-ach { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: calc(.8 * var(--ld-vh, 1vh)) 1vw; }
 .ld-ach li { display: flex; gap: .6em; align-items: center; min-width: 0; }
-.ld-ach-medal { font-size: 1.5em; color: #ffc94a; flex: none; }
+.ld-ach-medal { font-size: 1.5em; color: var(--color-warning); flex: none; }
 .ld-ach-off { opacity: .45; }
 .ld-ach-off .ld-ach-medal { color: var(--text-muted); }
 .ld-timeline { list-style: none; margin: 0; padding: 0 0 0 1em; border-left: 2px solid var(--border-subtle); display: grid; gap: calc(.9 * var(--ld-vh, 1vh)); }
@@ -712,7 +718,7 @@ html[data-motion="off"] .ld-heading-title::after, html[data-motion="off"] .ld-pa
 .ld-hr-lbl { position: absolute; transform: translate(-50%, -135%); font-size: 1.05em; white-space: nowrap; text-shadow: 0 0 .3em var(--bg-panel); }
 .ld-hr-col { justify-self: center; display: flex; flex-direction: column; align-items: center; gap: .25em; width: max-content; text-align: center; }
 .ld-hr-h { font-size: .8em; color: var(--text-muted); white-space: nowrap; }
-.ld-hr-p { font-size: .72em; color: #5fb4ff; min-height: 1em; }
+.ld-hr-p { font-size: .72em; color: var(--ld-rain-text); min-height: 1em; }
 .ld-hr-w { font-size: .64em; color: var(--text-muted); white-space: nowrap; }
 .ld-hr-legend { display: flex; gap: 1.4em; font-size: .7em; color: var(--text-muted); }
 .ld-lg-line::before { content: ""; display: inline-block; width: 1.4em; height: 3px; background: var(--accent); vertical-align: middle; margin-right: .4em; }
@@ -730,7 +736,7 @@ html[data-motion="off"] .ld-heading-title::after, html[data-motion="off"] .ld-pa
 .ld-fc-when { font-size: .66em; text-transform: uppercase; letter-spacing: .12em; color: var(--text-muted); }
 .ld-fc-part .ld-fc-short { min-height: 0; font-size: .8em; color: var(--text-primary); line-height: 1.2; }
 .ld-fc-meta { display: flex; flex-wrap: wrap; gap: .2em .7em; font-size: .74em; color: var(--text-muted); }
-.ld-fc-meta .ld-fc-pop-label { color: #5fb4ff; }
+.ld-fc-meta .ld-fc-pop-label { color: var(--ld-rain-text); }
 .ld-fc-part .ld-bar { margin-top: auto; }
 .ld-fc-temps { margin-top: .2em; }
 
@@ -770,7 +776,7 @@ html[data-motion="off"] .ld-heading-title::after, html[data-motion="off"] .ld-pa
 .ld-lg-g::before { border-radius: 0; transform: rotate(45deg); border: 2px solid var(--color-warning); }
 .ld-map-credit { font-size: .62em; color: var(--text-muted); text-align: right; opacity: .8; }
 .ld-fire-tag { font-size: .66em; letter-spacing: .08em; text-transform: uppercase; padding: .05em .45em; border-radius: 999px; vertical-align: .15em; border: 1px solid var(--border-subtle); color: var(--text-muted); font-weight: 600; }
-.ld-fire-active .ld-fire-tag { background: var(--color-danger); color: #fff; border-color: transparent; }
+.ld-fire-active .ld-fire-tag { background: var(--danger-strong); color: var(--text-on-danger); border-color: transparent; }
 .ld-fire-contained, .ld-fire-quiet { opacity: .72; }
 .ld-fire-contained .i-fire, .ld-fire-quiet .i-fire { fill: color-mix(in srgb, var(--text-muted) 70%, #ff7a3c); }
 .ld-w-grid .ld-panel { overflow: hidden; }
@@ -900,7 +906,7 @@ html[data-motion="off"] .ld-heading-title::after, html[data-motion="off"] .ld-pa
 .ld-hr-base { stroke: color-mix(in srgb, var(--text-muted) 55%, transparent); stroke-width: 1; }
 .ld-hr-pop-na { fill: none; stroke: color-mix(in srgb, var(--text-muted) 45%, transparent); stroke-width: 1; stroke-dasharray: 2 4; }
 .ld-hr-scale { position: absolute; left: -.2em; transform: translate(-100%, -50%); font-size: .72em; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ld-hr-scale-p { color: color-mix(in srgb, #5fb4ff 80%, var(--text-muted)); }
+.ld-hr-scale-p { color: var(--ld-rain-text); }
 .ld-wx-hourly .ld-hr-plot { margin-left: 2.6em; }
 .ld-hr-lbl { font-size: 1.15em; }
 .ld-hr-h { font-size: .9em; color: var(--text-primary); }
@@ -1047,7 +1053,7 @@ html[data-theme="christmas"] .ld-clock-face { width: min(calc(46 * var(--ld-vh, 
 .ld-fc-part-head { display: flex; justify-content: space-between; align-items: baseline; gap: .3em; }
 .ld-fc-part-head .ld-fc-when { font-size: .72em; }
 .ld-fc-part .ld-fc-ptemp { font-size: 1.7em; line-height: 1; }
-.ld-fc-part .ld-fc-ptemp-lo { color: color-mix(in srgb, #9fb4ff 55%, var(--text-primary)); }
+.ld-fc-part .ld-fc-ptemp-lo { color: color-mix(in srgb, #9fb4ff 40%, var(--text-primary)); }
 .ld-fc-part > .ld-fc-ico { flex: 1 1 auto; width: 100%; height: auto; min-height: 2.6em; max-height: calc(12 * var(--ld-vh, 1vh)); aspect-ratio: auto; margin: 0 auto; }
 .ld-fc-part > .ld-fc-short { font-size: 1.02em; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ld-fc-part .ld-fc-popline { font-size: .9em; text-align: left; }
@@ -1119,7 +1125,7 @@ html[data-theme="christmas"] .ld-screen { top: 20px; }
 .ld-mesh-radios { list-style: none; margin: calc(.8 * var(--ld-vh, 1vh)) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: calc(.6 * var(--ld-vh, 1vh)) 1.2vw; }
 .ld-mesh-radios li { display: flex; align-items: baseline; gap: .6vw; padding: calc(.5 * var(--ld-vh, 1vh)) 1vw; border-radius: var(--radius-panel); border: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--bg-panel) 70%, transparent); }
 .ld-mesh-radios li.is-off { opacity: .6; }
-.ld-mesh-radios li.is-on b::before { content: "●"; color: var(--ok, #3c9); margin-right: .4vw; }
+.ld-mesh-radios li.is-on b::before { content: "●"; color: var(--color-success); margin-right: .4vw; }
 
 /* Captain screen: standing orders above the ship's log (2026-12-16) */
 .ld-order { display: grid; gap: calc(.2 * var(--ld-vh, 1vh)); margin: 0 0 calc(1 * var(--ld-vh, 1vh)); min-width: 0; }

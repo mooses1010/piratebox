@@ -65,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 $policy = piratebox_gnss_policy();
-$trips = piratebox_gnss_private()['trips'];
+$trips = piratebox_gnss_private()['trips'] ?? null;   // missing or unreadable private file: no trips shown
 $running = is_array($trips['trip'] ?? null) ? $trips['trip'] : null;
 $trip = piratebox_trip_view($access, true);
 $log = $netOk ? piratebox_trip_log(true, true) : null;
@@ -86,6 +86,7 @@ $tick = static fn(string $k): string => $policy[$k] ? ' checked' : '';
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="radio-page">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; GNSS</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/gnss.php'); ?>
         <h1>GNSS <span class="section-tag">operator only</span></h1>
         <?= piratebox_admin_channel_banner() ?>
         <?php if ($result !== null): ?><p><strong class="<?= $result[0] ? 'status-ok' : 'status-bad' ?>"><?= htmlspecialchars($result[1]) ?></strong></p><?php endif; ?>
@@ -123,7 +124,7 @@ $tick = static fn(string $k): string => $policy[$k] ? ' checked' : '';
         </details>
         <?php endforeach; ?>
         <?php endif; ?>
-        <?php if ($log !== null): ?>
+        <?php if ($log !== null && $trip !== null): ?>
         <h2>Lifetime and records</h2>
         <div class="stat-grid trip-more">
             <?php foreach (piratebox_trip_totals($log, $trip['unit']) as [$label, $value, $sub]): ?>

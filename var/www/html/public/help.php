@@ -73,10 +73,10 @@ $piratebox_locale = piratebox_get_locale();
         <div class="table-wrapper">
             <table>
                 <tbody>
-                    <tr><td>Connected to PirateBox</td><td><strong class="status-ok">Yes</strong> - you're reading this page from it</td></tr>
-                    <tr><td>Internet access</td><td>Not provided - PirateBox is intentionally offline</td></tr>
-                    <tr><td>PirateBox services</td><td>Local only - everything here is served from this device</td></tr>
-                    <tr><td>Local address</td><td class="help-url">http://piratebox/ <span class="muted">(or http://10.0.0.1/)</span></td></tr>
+                    <tr><th scope="row">Connected to PirateBox</th><td><strong class="status-ok">Yes</strong> - you're reading this page from it</td></tr>
+                    <tr><th scope="row">Internet access</th><td>Not provided - PirateBox is intentionally offline</td></tr>
+                    <tr><th scope="row">PirateBox services</th><td>Local only - everything here is served from this device</td></tr>
+                    <tr><th scope="row">Local address</th><td class="help-url">http://piratebox/ <span class="muted">(or http://10.0.0.1/)</span></td></tr>
                 </tbody>
             </table>
         </div>

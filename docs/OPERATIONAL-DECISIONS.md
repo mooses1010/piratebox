@@ -6,6 +6,16 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Readability, phones and accessibility (Phase 3, 2026-12-21)
+
+- Full account: `docs/READABILITY.md`.
+- **Fix contrast in the theme tokens, not per page.** Lightness-only changes to muted, accent, danger and success colours where they fell short; hues and each theme's character kept (Lowlight's page and main text unchanged, Terminal/Amber keep their phosphor colours).
+- **One shared alarm surface** (`--danger-strong` with white text) for badges, the 911 bar and Live Display alert tags: the danger colours are text colours and could not carry white text.
+- **States are shown by edges and backgrounds, not by fading** (disabled, hidden, restricted): faded text failed contrast.
+- **Admin areas are listed in the page, not in the hidden phone menu**, from one list in `includes/admin_nav.php`; no change to the visitor navigation.
+- **Chat follows the visible viewport** on phones (iOS does not shrink `100dvh` for the keyboard); older browsers keep the CSS height.
+- **Automated checks only, stated as such:** the box has no browser engine and none was installed; looks, text over pictures and the iPhone keyboard need the operator's eyes.
+
 ## Community boards and Emergency Mode reliability (Phase 2, 2026-12-21)
 
 - Full account: `docs/COMMUNITY-BOARDS.md`, `docs/EMERGENCY-MODE.md`.

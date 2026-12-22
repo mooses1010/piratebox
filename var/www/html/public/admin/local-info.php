@@ -262,6 +262,7 @@ $catTitles = array_column($cats, 'title', 'id');
     <?php require_once __DIR__ . '/../../includes/navbar.php'; ?>
     <div class="sit-page li-admin">
         <p class="utility-breadcrumb"><a href="/admin/">Admin</a> &rsaquo; Local Information</p>
+        <?php require_once __DIR__ . '/../../includes/admin_nav.php'; echo piratebox_admin_jump('/admin/local-info.php'); ?>
         <h1>Local Information</h1>
         <?= piratebox_admin_channel_banner() ?>
         <p class="sit-small"><a href="/utility/local/">Visitor page</a> &middot; Edits are stored separately from the shipped packs, so PirateBox updates never overwrite them. The region is never chosen automatically.</p>
@@ -270,7 +271,7 @@ $catTitles = array_column($cats, 'title', 'id');
 
         <section class="sit-card">
             <div class="sit-card-head"><h2>Regional packs</h2></div>
-            <table class="li-table">
+            <div class="li-table-wrap"><table class="li-table">
                 <thead><tr><th>Pack</th><th>Origin</th><th>Entries</th><th>Researched</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($packs as $p): ?>
@@ -286,11 +287,11 @@ $catTitles = array_column($cats, 'title', 'id');
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
-            </table>
+            </table></div>
             <details class="li-import"><summary><h3>Import a pack</h3></summary>
             <p class="sit-small">A JSON file in the <code>piratebox-local-pack</code> v2 format (the same format as the export below). It is validated: unknown fields are dropped, links must be http(s) or site-relative, phone numbers must look like phone numbers. Imported packs are not activated automatically.</p>
             <form method="post" enctype="multipart/form-data" class="pb-form-plain li-import-form"><input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>"><input type="hidden" name="action" value="import">
-                <input type="file" name="packfile" accept="application/json,.json" required> <button type="submit"<?= $canWrite ? '' : ' disabled' ?>>Validate and import</button></form>
+                <input type="file" name="packfile" aria-label="Local Information pack (JSON file)" accept="application/json,.json" required> <button type="submit"<?= $canWrite ? '' : ' disabled' ?>>Validate and import</button></form>
             </details>
             <h3>Export</h3>
             <p class="sit-small"><a href="/utility/local/export.php?sheet=all&amp;format=json">Active pack with your edits (JSON)</a> &middot; <a href="/utility/local/export.php?sheet=all&amp;format=csv">All entries (CSV)</a> &middot; edits only: <code><?= $h('data/utility/local/state/edits/' . ($activeId ?? '') . '.json') ?></code></p>
