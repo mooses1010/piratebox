@@ -225,8 +225,8 @@ The two concerns written above stay true and are what the acceptance below must 
 the low-battery shutdown depends on bus 1 alone, and the OLED's transfers share the bus with the
 keypad's 40 reads a second.
 
-**Status 2026-12-21: bus 1 approved by the operator for continued testing; final hardware
-acceptance pending** (through the lid, thresholds, steps 7-11). Bare-board results: 0 transfer
+**Status 2026-12-21: bus 1 approved by the operator for continued use; panel activated 23:17
+(checklist step 8); final hardware acceptance pending** (through the lid, thresholds, steps 7-11). Bare-board results: 0 transfer
 errors in about 55 minutes of polling, no missed taps with Maximum Flair, UPS, clock and OLED
 unaffected (`docs/data/keypad-bus1-2026-12-21.md`). **When the larger OLED is installed, repeat
 step 5 (coexistence) with it before final acceptance:** it shares bus 1 and sends more bytes.

@@ -95,7 +95,12 @@ not entered. **Next:** `test --wired` through the lid, then thresholds (operator
 step 3's pull-up note, and a short run with the OLED in Normal. Only one keypad program at
 a time (a `test` started during a `watch` resets the chip).
 
-**Hard limits until the operator accepts the hardware:** no `approved=yes`, no
+**Update 2026-12-21 23:25: the panel is ACTIVATED** (operator: `approved=yes`, `activate`, "Use the
+panel" on). The hard limits below are superseded by that; see `docs/CHECKPOINTS.md` "Keypad panel
+activated". Open: a real shutdown from the panel, key 1 (BACK) threshold, permanent mounting
+(wire routing requirement), the larger OLED's coexistence run.
+
+**Hard limits until the operator accepts the hardware (superseded 23:17, kept for history):** no `approved=yes`, no
 `install_touch.sh activate`, "Use the panel" stays off, no menu actions. `watch` and
 `test` on bus 1 need `bus=1` in `touch.conf` - a root file the **operator** edits
 (`sudo nano /etc/piratebox/touch.conf`); this session's sudo covers only the web deploy
