@@ -212,6 +212,7 @@ class WeatherWords(unittest.TestCase):
 
     def test_stand_in_notes(self):
         self.assertIsNone(self.run_js("standInNote({basis: 'latest', skipped: null})"))
+        self.assertIsNone(self.run_js("standInNote({at: 5, temp_c: 1})"))      # data stored before this change: no note
         e = self.run_js("standInNote({basis: 'earlier', skipped: {station: 'Home Airport', at: 5}})")
         self.assertEqual(e["text"], "The latest report at T5 came without measurements; this is the one before it.")
         n = self.run_js("standInNote({basis: 'nearby', skipped: {station: 'Home Airport', at: 5}})")

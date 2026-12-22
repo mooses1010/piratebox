@@ -691,6 +691,22 @@ class NwsObservation(unittest.TestCase):
         again = self.collect(h, prev=self.stored(first))["observation"]
         self.assertEqual((again["basis"], again["at"], again["skipped"]["at"]), ("earlier", self.NOW - 2400, self.NOW - 1200))
 
+    def test_repeated_syncs_never_restart_the_three_hours(self):
+        # the window runs from the report's own observation time, not from any sync
+        earlier = self.collect(self.http({"KAAA": self.report(self.NOW - 2400, temp=1.7)}))["observation"]
+        h = self.http({"KAAA": self.report(self.NOW - 1200, temp=None, text=""), "KBBB": self.report(self.NOW - 9 * 3600), "KCCC": self.report(self.NOW - 9 * 3600)})
+        stored = self.stored(earlier)
+        for later in range(0, 3 * 3600, 1800):                        # a sync every 30 minutes
+            o = self.collect(h, prev=stored, now=self.NOW + later)["observation"]
+            stored = self.stored(o)
+            if self.NOW + later - (self.NOW - 2400) <= prov.OBSERVATION_MAX_AGE:
+                self.assertEqual((o["basis"], o["at"], o["station_name"]), ("earlier", self.NOW - 2400, "Home Airport"))
+                self.assertEqual(o["skipped"]["at"], self.NOW - 1200)
+            else:                                                       # 3 h after it was observed: no longer a stand-in
+                self.assertEqual((o["basis"], o["at"], o["temp_c"]), ("latest", self.NOW - 1200, None))
+                self.assertNotIn("skipped", o)
+        self.assertEqual(o["basis"], "latest")                          # the loop did reach past the window
+
     def test_station_list_failure_costs_no_observation(self):
         h = self.http({"KAAA": self.report(self.NOW - 600)}, fail=("/stations?",))
         prev = self.stored(None)
