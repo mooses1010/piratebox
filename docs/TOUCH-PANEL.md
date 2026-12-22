@@ -3,9 +3,12 @@
 A twelve-key capacitive keypad (MPR121) behind the enclosure's clear lid, menus on the
 20x4 LCD, faces on the OLED, and a lock against accidental touches.
 
-**State on 2026-12-19: software finished and tested on a simulated keypad. The keypad has
-not arrived, is not wired, not approved and not read.** What only the real hardware can
-tell is in sections 4 and 12. The old mechanical button keeps working until section 9.
+**State on 2026-12-21: software installed and tested on a simulated keypad; the keypad has
+arrived and the operator is wiring it to bus 1 (the shared bus with clock, OLED and battery
+monitor), a deliberate change from the bus 7 recommendation below - see "Bus 1: the
+operator's choice (2026-12-21)" in section 4.** Not yet detected, not approved, not read;
+`touch.conf` still says `bus=7` and `approved=no`. What only the real hardware can tell is
+in sections 4 and 12. The old mechanical button keeps working until section 9.
 
 The first design, five single TTP223 modules, stays available as an alternative
 (`panel=ttp223`, section 13). Same menus, same filter, same lock.
@@ -173,7 +176,7 @@ marked (S). **The copy itself is to be checked on arrival.**
 | ADD on the board | the original ties it to ground through a solder jumper (S). If the copy leaves it open, wire it to GND: an open ADD has no defined address |
 | IRQ | **not needed, leave it open.** It only says "look"; the program looks 40 times a second anyway, and IRQ would cost a GPIO and a fifth wire |
 
-### Which bus: the LCD's (bus 7) is recommended
+### Which bus: the LCD's (bus 7) - the original recommendation, now the fallback
 
 | Contact | Wire | To |
 |---|---|---|
@@ -200,6 +203,59 @@ The chip has only these four addresses; none is in use on either bus.
 **Permissions follow the choice:** the input service may open the LCD's bus. `activate` gives it
 bus 1 instead only if `touch.conf` says so.
 
+### Bus 1: the operator's choice (2026-12-21)
+
+The operator decided to start on **bus 1**, through the existing 3.3 V breadboard expander that
+already carries the clock, the OLED and the UPS's battery monitor, and to move to bus 7 only if
+bus 1 proves unreliable (a spare distribution board is ready for that).
+
+| Contact | Wire | To |
+|---|---|---|
+| GND | black | ground of the 3.3 V breadboard expander |
+| VCC | white | 3.3 V of the same expander. **Never 5 V** |
+| SCL | grey | the expander's SCL (bus 1: GPIO3, physical pin 5) |
+| SDA | purple | the expander's SDA (bus 1: GPIO2, physical pin 3) |
+| IRQ | | nothing |
+| ADD | | not connected: expected address 0x5A (see "ADD on the board" above: if the copy leaves ADD open, the address is undefined, and `find` shows it) |
+
+Devices already on bus 1: UPS controller 0x2D (**never written to**), OLED 0x3C, battery monitor
+0x43, clock EEPROM 0x57, clock 0x68. The keypad's four possible addresses (0x5A-0x5D) collide with none.
+
+The two concerns written above stay true and are what the acceptance below must measure:
+the low-battery shutdown depends on bus 1 alone, and the OLED's transfers share the bus with the
+keypad's 40 reads a second.
+
+**Acceptance on bus 1** (in addition to the checklist below, steps 3-7 read `bus 1` for `bus 7`):
+
+1. **Detection without disturbing anyone:** `piratebox_touch.py find --wired` (reads three registers
+   at 0x5A-0x5D only, writes nothing, never touches 0x2D). Do not run `i2cdetect` on bus 1.
+2. **Everyone else still works:** battery monitor reads (`/run/piratebox/status.json` `ups` block,
+   fresh, plausible voltage), clock (`timedatectl`, RTC readable, `/admin/clock.php`), OLED drawing,
+   `vcgencmd get_throttled`. Before and after connecting, and again after steps 3-5.
+3. **Pull-ups and bus loading:** each module may bring its own pull-ups (the Pi has 1.8 kOhm on
+   GPIO2/3; OLED, RTC and UPS modules often add 4.7-10 kOhm). Note what the keypad board adds (the
+   original has none). Many in parallel make the low level harder to pull down; watch for transfer
+   errors rather than guessing.
+4. **Stability:** a long `watch --wired` run (service stopped) while the battery monitor keeps
+   reading; count transfer errors and lost connections on both sides; nothing in `journalctl` for
+   `piratebox-oled`, the UPS reader or the clock.
+5. **OLED at Maximum Flair with the keypad polling:** both at once for at least 30 minutes; taps
+   while pictures are sent; how many short taps are missed; OLED frame times; battery monitor
+   reads complete. Check how the OLED actually sends now (Flair sends changed pieces of at most 129
+   bytes; a whole picture takes about 148 ms at the measured 98 kbit/s), since that decides how
+   long the keypad waits.
+6. **Polling cost:** CPU of the input program and bus time at 40 reads a second (OLED-FLAIR.md
+   measured bus 1 at 15 % busy for Maximum Flair alone).
+7. **Electrodes, sensitivity, calibration** (checklist steps 5-7), **through the closed lid.**
+8. **Menu actions stay off** until the operator accepts the hardware: no `approved=yes`, no
+   `activate`, "Use the panel" stays off.
+9. **Fallback to bus 7** (table above) if any of 2, 4 or 5 shows trouble: power off, move the four
+   wires to the spare distribution board on the LCD's bus, `bus=7` in `touch.conf`.
+
+Changing `touch.conf` to `bus=1` (root, `sudo nano /etc/piratebox/touch.conf`) is needed before
+`watch --wired` and `test --wired` look at bus 1; `find --wired` looks at both buses anyway.
+`install_touch.sh activate` gives the input service bus 1 only when `touch.conf` says `bus=1`.
+
 ### Before it goes behind the lid
 
 - **Solder from the back, and keep the front flat.** The holes go through the board: a normal pin
@@ -219,7 +275,8 @@ Nothing before step 8 enables anything.
 2. [ ] `ssh`, `sudo systemctl poweroff`, unplug. Wire VCC, GND, SDA, SCL as above. Nothing on IRQ.
 3. [ ] Power on. Multimeter at the board: 3.2 to 3.4 V between VCC and GND. LCD, OLED, clock and
        battery monitor work as before (`/admin/`). If not: power off, take the four wires away.
-4. [ ] `piratebox_touch.py find --wired` (no sudo; reads only). Wanted: `bus 7, address 0x5a: an MPR121`.
+4. [ ] `piratebox_touch.py find --wired` (no sudo; reads only). Wanted: `bus 7, address 0x5a: an MPR121`
+       (on bus 1, the operator's 2026-12-21 choice: `bus 1, address 0x5a`).
        Anything else goes into `touch.conf` (`bus`, `address`).
 5. [ ] Hands away, then `piratebox_touch.py watch --wired`: all twelve `free`. Touch each bare pad:
        the right line reacts, and only that. Another order: `electrodes=` in `touch.conf`.

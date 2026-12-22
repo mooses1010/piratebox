@@ -2490,3 +2490,8 @@ Desktop (about 1400 px wide) and phone, in Christmas Harbor and one other theme 
 - **Operator acceptance:** desktop browser checks passed. **Deferred, not manually verified:** phone, tablet and physical-keyboard checks (automated results accepted; issues found in normal use to be reported later).
 - **Phase 3 complete;** pushed to `origin/main`. Box in **Normal Mode**, saved.
 - **Roll back:** web: deploy `c62a793` for Phase 3 without the weather change, or `404b89c` for before Phase 3 (and remove `includes/admin_nav.php`); FieldSync: reinstall from `404b89c` with `setup_piratebox_fieldsync.sh` (stored observations carry two extra fields the old code ignores).
+
+## 2026-12-21 - Handoff before the touch keypad wiring
+- **State:** `main` = `origin/main`; web `VERSION` `0900ebe`; Normal Mode, saved; all services healthy. The operator shuts the box down to wire the MPR121 to **bus 1** (deliberate change from bus 7; bus 7 is the fallback). Keypad software installed, `touch.conf` `approved=no`, `bus=7`, service disabled - unchanged.
+- **Correction:** safe shutdown is **installed** (2026-12-20 04:16, files identical to the repo); the 2026-12-20 entry above predates that. Its first real run is this shutdown.
+- **Next session:** `docs/HANDOFF.md` (first read-only checks after power-up, keypad acceptance on bus 1, larger OLED arriving 2026-12-22; Phase 4 not approved).
