@@ -16,7 +16,7 @@ than appending; history lives in `docs/CHECKPOINTS.md`.
 | FieldSync | installed by the operator 2026-12-21 21:08, identical to the repo |
 | Mode | **Normal**, saved (by admin, 2026-12-21 18:37). Travel Mode off |
 | Services | all active, none failed; up since 2026-12-18 19:46 until the operator's shutdown |
-| Touch keypad | software installed, `piratebox-touch` disabled, `/etc/piratebox/touch.conf`: `approved=no`, `panel=mpr121`, **`bus=7`**, `address=0x5a`; "Use the panel" off on `/admin/panel.php` |
+| Touch keypad | software installed, `piratebox-touch` disabled, `/etc/piratebox/touch.conf`: `approved=no`, `panel=mpr121`, **`bus=7`**, `address=0x5a`; "Use the panel" off on `/admin/panel.php` (after the power cycle: wired to bus 1, found at 0x5a, operator set **`bus=1`** at 21:43) |
 | Safe shutdown | **installed** (files dated 2026-12-20 04:16, identical to the repo) although `CHECKPOINTS.md` 2026-12-20 says "not installed" - that entry predates the install. **Never yet run for real**: the operator's shutdown for the keypad is the first |
 
 ## 2. Finished
@@ -32,6 +32,13 @@ than appending; history lives in `docs/CHECKPOINTS.md`.
   them as verified.
 
 ## 3. First checks after the power-up (read-only)
+
+**Done 2026-12-21 21:37-21:43** (details: `docs/CHECKPOINTS.md`, "After the power cycle"):
+orderly stop recorded (reason `command`, 21:28:31), last stage and farewell not readable
+back; RTC set the clock, chrony synced in 15 s, oscillator-stop flag seen again (known);
+mode restore ran, Normal, saved, no transition; no failed units; `0x50000` with early
+undervoltage messages (known supply condition). Keypad found: `bus 1, address 0x5a: an
+MPR121`. Operator set `bus=1` in `touch.conf` at 21:43. The original list follows.
 
 This power cycle exercises three things for the first time. Look, record, change nothing:
 
