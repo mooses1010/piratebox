@@ -97,8 +97,9 @@ a time (a `test` started during a `watch` resets the chip).
 
 **Update 2026-12-21 23:25: the panel is ACTIVATED** (operator: `approved=yes`, `activate`, "Use the
 panel" on). The hard limits below are superseded by that; see `docs/CHECKPOINTS.md` "Keypad panel
-activated". Open: a real shutdown from the panel, key 1 (BACK) threshold, permanent mounting
-(wire routing requirement), the larger OLED's coexistence run.
+activated". Open: permanent mounting (wire routing requirement), final sensitivity (key 1, BACK), the 3.3 V
+measurement at the board, printed labels, one deliberate panel-initiated shutdown. No further
+extended keypad tests; ordinary interface issues are refined through normal use.
 
 **Hard limits until the operator accepts the hardware (superseded 23:17, kept for history):** no `approved=yes`, no
 `install_touch.sh activate`, "Use the panel" stays off, no menu actions. `watch` and
@@ -108,14 +109,12 @@ and the mode switch. Do not change live configuration without the operator.
 
 ## 5. Also pending
 
-- **Larger OLED arrives 2026-12-22.** Most likely the 2.42" SSD1309 that
-  `docs/OLED-FLAIR.md` ("Other displays") prepared for: drawing and sending are tested
-  against a simulated SSD1309, but the service still starts an SSD1306; it needs its own
-  start-up in `init_device()` and a real test. Confirm the actual part, its address and
-  voltage on arrival before planning; it would share bus 1 too, so its transfer times
-  matter for the keypad results above.
-- **Phase 4 (Bridge / Quarterdeck redesign) is NOT approved.** The operator wants to
-  explore interactive Bridge dashboard prototypes first. Do not start implementation.
+- **Larger OLED: deferred indefinitely** (operator, 2026-12-21). The 2.42" SSD1309 is not
+  arriving; `docs/OLED-FLAIR.md` "Other displays" stays prepared. It is not a prerequisite for
+  accepting the current hardware. If one is ever fitted to bus 1, repeat the keypad coexistence run.
+- **Phase 4 (The Bridge): prototypes only.** Started 2026-12-21 on branch `phase4-bridge` (worktree
+  `../piratebox-bridge`), nothing deployed, nothing merged until the operator has reviewed it.
+  Implementation is not approved. Phase 5 (Quarterdeck) is preliminary exploration only.
 - **Safe shutdown follow-ups** (`docs/IMPLEMENTATION-ROADMAP.md`): review the first real
   shutdown (section 3 above), measure the drain, decide on a real power-off.
 - **Emergency Mode persistence through a real power cycle** - deferred hardware test

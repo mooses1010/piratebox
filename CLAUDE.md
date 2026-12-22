@@ -65,8 +65,8 @@ any plan.
 
 **Then read `docs/HANDOFF.md`** - the operator-requested handoff written at
 the end of the last session (2026-12-21): what was finished, what the box
-was doing when it was powered off, and the exact next steps (touch keypad
-bring-up on bus 1). Like everything else here, check it against the live
+was doing when it was powered off, and the next steps (keypad pending items,
+Phase 4 Bridge prototypes on an isolated branch). Like everything else here, check it against the live
 state before acting on it.
 
 **§1a — when live state and a doc's claim disagree, trust the live
@@ -162,7 +162,7 @@ error by itself, just a prompt to do the same file-level check.
 | Optional 20x4 LCD (live on this box since 2026-12-18, off in a new installation) | **`docs/LCD-20X4.md`** - never on I2C bus 1; runs at 3.3 V, never 5 V without a level shifter; section 8 is the only way to switch it on |
 | Flair: animated LCD presentation, gallery (off by default) | **`docs/LCD-FLAIR.md`** - Normal must stay exactly as it is; Flair never touches the light and yields to every warning; figures are never invented |
 | Flair for the OLED: character, scenes, illustrated pages, gallery (off by default) | **`docs/OLED-FLAIR.md`** - Normal must stay exactly as it is; Flair never decides what the OLED is for, yields to every warning, gives no XP and does not change how often the dice fall |
-| Touch panel (twelve-key MPR121 keypad; five TTP223 buttons as alternative), onboard menus, control lock (software ready, keypad being wired 2026-12-21, off by default) | **`docs/TOUCH-PANEL.md`** - never 5 V; **being wired to bus 1 (shared with battery monitor, clock, OLED) by the operator's deliberate choice 2026-12-21**, bus 7 is the fallback if bus 1 proves unreliable; never write to 0x2D, no `i2cdetect` on bus 1; section 4 is the only way to switch it on; the old button stays until section 9; nothing on the panel may restart or delete; its one shutdown entry is described in `docs/SAFE-SHUTDOWN.md` |
+| Touch panel (twelve-key MPR121 keypad; five TTP223 buttons as alternative), onboard menus, control lock (keypad live on bus 1 since 2026-12-21; final hardware acceptance pending; off by default in a new installation) | **`docs/TOUCH-PANEL.md`** - never 5 V; **on bus 1 (shared with battery monitor, clock, OLED) by the operator's deliberate choice, accepted for continued use 2026-12-21**, bus 7 is the fallback if bus 1 proves unreliable; keypad wires never behind the pads; never write to 0x2D, no `i2cdetect` on bus 1; section 4 is the only way to switch it on; the old button stays until section 9; nothing on the panel may restart or delete; its one shutdown entry is described in `docs/SAFE-SHUTDOWN.md` |
 | Progression (XP, achievements, history): saving, recovery, backup, Silly Mode preference | **`docs/PROGRESSION-RELIABILITY.md`** - read before restarting or replacing the OLED daemon |
 | Voyages, standing orders, quips, XP balance | **`docs/VOYAGES-AND-ORDERS.md`** (no spoilers in docs, pages or reports) |
 | Safe shutdown, farewell, what stays powered, real power-off | **`docs/SAFE-SHUTDOWN.md`** - one way down (`systemctl poweroff`); never claim "saved" or "safe" before the last stage; the low-battery shutdown depends on none of it and never waits; never write to the UPS controller (0x2D) |
