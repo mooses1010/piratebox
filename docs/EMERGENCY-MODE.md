@@ -1,7 +1,8 @@
 # Emergency Mode: state, saving, switching, conflicts
 
-Status: implemented 2026-12-21 (Phase 2), tested in isolation. Live once
-`tools/install_emergency_mode.sh` has run - see `docs/CHECKPOINTS.md`.
+Status: live since 2026-12-21 (installed 18:37, accepted by the operator). Not yet
+exercised: the boot restore through a real power cycle (deferred hardware
+acceptance test). See `docs/CHECKPOINTS.md`.
 The physical switch (GPIO17) is **not wired**; nothing reads it.
 
 Emergency Mode changes presentation only: the same offline content, with

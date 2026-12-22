@@ -1,7 +1,7 @@
 # Community boards, Lost & Found, shared files
 
-Status: implemented 2026-12-21 (Phase 2 "core functional repairs"), tested in
-isolation; see `docs/CHECKPOINTS.md` for when it went live.
+Status: live since 2026-12-21 (Phase 2 "core functional repairs", deployed
+`f7c129e`, accepted by the operator); see `docs/CHECKPOINTS.md`.
 
 Chat, Logbook, Bulletin board and Lost & Found are four small message stores
 with the same needs: many visitors at once, a Raspberry Pi 3 B+ with 1 GB and
