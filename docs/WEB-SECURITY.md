@@ -1,8 +1,8 @@
 # Web security settings
 
-Status (2026-12-21): **installed on the box at 17:12 and verified live; HTTPS admin not
-enforced yet.** Installation is one operator command (section 6). HTTPS admin
-enforcement is a separate, later step and is not part of this.
+Status (2026-12-21): **installed on the box at 17:12 and verified live; HTTPS admin
+enforced by the operator the same day and verified.** Installation is one operator
+command (section 6); enforcement is a separate step of `setup_piratebox_admin_tls.sh`.
 
 This document describes the protections themselves; it does not catalogue
 weaknesses. The admin password and HTTPS admin are described in
@@ -133,7 +133,7 @@ usual `sudo ./piratebox_deploy.sh`; the two parts do not depend on each other.
 | a check fails during install | automatic restore (section 6) |
 | anything looks wrong afterwards | `sudo tools/install_web_security.sh rollback` |
 | HTTPS admin fails after enforcement | `sudo ./setup_piratebox_admin_tls.sh unenforce` restores HTTP admin |
-| no device trusts the certificate, or it expired | over SSH: `ssh -L 8080:127.0.0.1:80 moose@<box>`, then `http://localhost:8080/admin/` - even when HTTPS is enforced, a request from the box itself may use HTTP admin (password still required, carried inside SSH) |
+| no device trusts the certificate, or it expired | over SSH: `ssh -L 8080:127.0.0.1:80 moose@<box>`, then `http://localhost:8080/admin/` (write `127.0.0.1`, not `localhost`, in the `-L` part: nginx listens on IPv4 only) - even when HTTPS is enforced, a request from the box itself may use HTTP admin (password still required, carried inside SSH) |
 | the Ethernet address changed (DHCP) | `https://piratebox.local/admin/` or `https://10.0.0.1/admin/` from the PirateBox Wi-Fi are always in the certificate; then `sudo ./setup_piratebox_admin_tls.sh renew` adds the new address |
 | SSH itself is unavailable | HDMI keyboard and screen, then the same commands |
 
