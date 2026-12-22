@@ -110,6 +110,24 @@ li_ok('shipped file untouched by edits', json_decode((string) file_get_contents(
 $t = piratebox_local_load('us-or-portland-metro', $tmp, true);
 li_ok('travel mode keeps only universal entries', $t['entries'] && array_filter($t['entries'], static fn($e) => empty($e['universal'])) === []);
 li_ok('travel mode drops map centre', !isset($t['map']) && !empty($t['travel_mode']));
+// 2026-12-21: nothing in Travel Mode may name the home area (docs/TRAVEL-MODE-DESIGN.md).
+$full = piratebox_local_load('us-or-portland-metro', $tmp, false);
+$tj = json_encode($t);
+li_ok('travel mode hides the pack name, region and coverage', $t['name'] === 'Nationwide numbers' && $t['coverage'] === []
+    && !str_contains($tj, $full['name']) && !str_contains($tj, $full['region_label']));
+li_ok('travel mode drops addresses, areas, coordinates and local sources', array_filter($t['entries'], static fn($e) =>
+    isset($e['address']) || isset($e['area']) || isset($e['lat']) || isset($e['source']) || isset($e['source_url']) || isset($e['details'])) === []);
+$places = [];
+foreach (array_merge([$full['region_label']], $full['coverage']) as $line) {
+    foreach (preg_split('/\s*[·,;\/&()]\s*|\s+-\s+/u', $line) as $part) if (mb_strlen(trim($part)) >= 4) $places[] = trim($part);
+}
+$named = array_filter($t['entries'], static function ($e) use ($places) {
+    foreach ($places as $pl) if (stripos(($e['title'] ?? '') . ' ' . ($e['summary'] ?? '') . ' ' . implode(' ', $e['tags'] ?? []), $pl) !== false) return true;
+    return false;
+});
+li_ok('travel mode: no nationwide entry names a place from the pack', $named === [], implode(', ', array_column($named, 'id')));
+li_ok('travel mode keeps the nationwide numbers themselves', str_contains($tj, '"911"') && str_contains($tj, '988'));
+li_ok('normal mode unchanged by the Travel Mode filter', $full['name'] !== 'Nationwide numbers' && !empty($full['coverage']));
 li_ok('select essential', count(piratebox_local_select($p, 'essential')) > 5);
 li_ok('select radio', count(piratebox_local_select($p, 'radio')) === count(array_filter($p['entries'], static fn($e) => $e['category'] === 'radio')));
 li_ok('select unknown entry empty', piratebox_local_select($p, 'entry', 'nope') === []);

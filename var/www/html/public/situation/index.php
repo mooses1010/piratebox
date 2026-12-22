@@ -27,7 +27,10 @@ $unit = piratebox_get_temp_unit();
 $summary = piratebox_fs_summary($fs);
 $alerts = piratebox_fs_alerts($fs);
 
-$SCOPES = ['all' => 'Everything', 'local' => 'Local', 'state' => 'State & region', 'national' => 'National', 'global' => 'Global'];
+$travel = !empty($fs['travel']);   // Travel Mode: nothing about home is shown (includes/fieldsync.php)
+$SCOPES = $travel
+    ? ['all' => 'Everything', 'national' => 'National', 'global' => 'Global']
+    : ['all' => 'Everything', 'local' => 'Local', 'state' => 'State & region', 'national' => 'National', 'global' => 'Global'];
 $scope = is_string($_GET['scope'] ?? null) && isset($SCOPES[$_GET['scope']]) ? $_GET['scope'] : 'all';
 $inScope = static function (?string $itemScope) use ($scope): bool {
     if ($scope === 'all') return true;
@@ -70,11 +73,17 @@ $space = piratebox_fs_data('swpc');
 $gdacs = piratebox_fs_data('gdacs');
 $newsIds = array_values(array_filter(array_keys($P), static fn($id) => str_starts_with((string) $id, 'news_')));
 
-$placeName = implode(', ', array_filter([$loc['city'] ?? null, $loc['subdivision_name'] ?? ($loc['subdivision'] ?? null)])) ?: 'Location not set';
+$placeName = $travel ? 'Travel Mode' : (implode(', ', array_filter([$loc['city'] ?? null, $loc['subdivision_name'] ?? ($loc['subdivision'] ?? null)])) ?: 'Location not set');
 $sevClass = static fn(?string $s) => 'sit-sev-' . strtolower(preg_replace('/[^A-Za-z]/', '', $s ?? 'unknown') ?: 'unknown');
 
 ob_start();
 ?>
+<?php if ($travel): ?>
+<section class="sit-card sit-alerts" id="alerts" aria-labelledby="alerts-h">
+    <div class="sit-card-head"><h2 id="alerts-h">Local information is hidden</h2></div>
+    <p class="sit-warning"><strong>Travel Mode is on.</strong> Local and state alerts, the forecast, nearby wildfires and regional news are not shown, so that this page does not reveal where this PirateBox is normally kept. This does <em>not</em> mean there are no warnings where you are: listen to local radio (NOAA Weather Radio, local stations) or check official sources.</p>
+</section>
+<?php else: ?>
 <section class="sit-card sit-alerts<?= $alerts['active'] ? ' sit-alerts-active' : '' ?>" id="alerts" aria-labelledby="alerts-h">
     <div class="sit-card-head">
         <h2 id="alerts-h">Official alerts</h2>
@@ -127,6 +136,7 @@ ob_start();
     <?php endif; ?>
     <p class="sit-foot"><?= $badge('nws_alerts_local') ?> <?= $badge('nws_alerts_state') ?></p>
 </section>
+<?php endif; ?>
 <?php
 $alertsHtml = ob_get_clean();
 ?>
@@ -149,10 +159,14 @@ $alertsHtml = ob_get_clean();
             <div class="hero-tagline">Situation Room</div>
             <h1><?= $h($placeName) ?></h1>
             <p class="sit-loc-line">
+                <?php if ($travel): ?>
+                Local information hidden<?php if ($tz): ?> &middot; <?= $h($tz) ?><?php endif; ?>
+                <?php else: ?>
                 <?= $h(($loc['profile'] ?? 'home') === 'operating' ? 'Temporary operating location' : 'Home location') ?>
                 <?php if (!empty($loc['county'])): ?> &middot; <?= $h($loc['county']) ?><?php endif; ?>
                 <?php if (!empty($loc['region'])): ?> &middot; <?= $h($loc['region']) ?><?php endif; ?>
                 <?php if ($tz): ?> &middot; <?= $h($tz) ?><?php endif; ?>
+                <?php endif; ?>
             </p>
             <p class="sit-status sit-status-<?= $h($summary['tone']) ?>"><span class="sit-dot" aria-hidden="true"></span> <strong><?= $h($summary['text']) ?></strong> <span class="muted">&mdash; <?= $h($summary['detail']) ?></span></p>
             <p class="muted sit-small">Everything on this page is stored on this PirateBox and works with no internet connection. It is refreshed automatically when the box is plugged into a network with internet access. PirateBox is not an official emergency service.</p>
@@ -167,7 +181,7 @@ $alertsHtml = ob_get_clean();
 
         <?= $alertsHtml ?>
 
-        <?php if ($scope === 'all' || $scope === 'local'): ?>
+        <?php if (!$travel && ($scope === 'all' || $scope === 'local')): ?>
         <div class="sit-grid sit-weather">
             <section class="sit-card sit-now-card" aria-labelledby="now-h">
                 <div class="sit-card-head"><h2 id="now-h">Weather now</h2><span class="sit-official">Official &middot; NWS</span></div>
@@ -267,6 +281,7 @@ $alertsHtml = ob_get_clean();
                     <?php endif; ?>
                     <p class="sit-foot"><?= $badge('usgs_quakes') ?></p>
                 </div>
+                <?php if (!$travel): ?>
                 <div>
                     <h3>Wildfires <span class="muted sit-small">(<?= $h($loc['subdivision_name'] ?? 'state') ?>, incidents not yet declared out)</span></h3>
                     <?php $fl = array_values(array_filter($fires['items'] ?? [], static fn($f) => $inScope($f['scope'] ?? 'state'))); ?>
@@ -304,6 +319,7 @@ $alertsHtml = ob_get_clean();
                     <?php endif; ?>
                     <p class="sit-foot"><?= $badge('nifc_fires') ?></p>
                 </div>
+                <?php endif; ?>
                 <?php if ($scope === 'all' || $scope === 'global'): ?>
                 <div>
                     <h3>Tropical storms</h3>

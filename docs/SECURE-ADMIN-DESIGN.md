@@ -265,3 +265,31 @@ issuing (guarded against a reset clock).
 **Unchanged:** enforcement and the password change wait for the
 operator's approval after phone and laptop enrolment.
 
+
+## 11. Pace limit, shared headers and the SSH-tunnel route (2026-12-21)
+
+Part of `docs/WEB-SECURITY.md` (installed by `tools/install_web_security.sh`,
+not yet on the box at the time of writing). For the admin area:
+
+- **Pace limit on `/admin/`**, both ports and both port-80 variants: 3
+  requests a second per address, bursts of 40, then `429`. This replaces
+  "no limit at all" in the section 9 limitations; it is still not a lockout
+  (Basic Auth gives nginx no failure signal without extra software), so a
+  long password and the password change at enforcement remain essential.
+- **Shared definitions.** The TLS site and both admin snippets now refer to
+  `conf.d/piratebox-security.conf` (rate zone, local-address map) and the
+  headers snippet. `setup_piratebox_admin_tls.sh` installs both from the repo
+  on every action and backs them up and restores them with the rest, so
+  `install`, `enforce`, `unenforce`, `renew` and `replace-ca` can never leave
+  a site referring to a missing definition.
+- **The SSH-tunnel route.** In the redirect (enforced) variant, a request from
+  the box itself (127.0.0.1 or ::1) is not redirected: `ssh -L
+  8080:127.0.0.1:80 moose@<box>` then `http://localhost:8080/admin/` still
+  reaches admin over HTTP, password required, carried inside SSH. This is the
+  way back in that needs no certificate. Visitors' addresses can never be
+  127.x (kernel `route_localnet=0`, no NAT to loopback). The `enforce`
+  self-check still expects `302` from `http://10.0.0.1/admin/`, since that
+  request does not come from loopback.
+- Enforcement itself is unchanged and still separate: confirm HTTPS admin
+  works on your devices, then `sudo ./setup_piratebox_admin_tls.sh enforce`,
+  then `sudo ./setup_admin_password.sh`.

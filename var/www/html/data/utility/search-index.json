@@ -6057,7 +6057,7 @@
     "section": "local",
     "section_label": "Local Information",
     "url": "/utility/local/#e-em-911",
-    "snippet": "Police, fire or medical emergency anywhere in the region (Oregon and Washington).",
+    "snippet": "Police, fire or medical emergency, anywhere in the United States.",
     "keywords": [
       "911",
       "police",
@@ -7451,7 +7451,7 @@
     "universal": true
   },
   {
-    "title": "Marine VHF on the Columbia and Willamette rivers",
+    "title": "Marine VHF channel 16 for boaters",
     "section": "local",
     "section_label": "Local Information",
     "url": "/utility/local/#e-rad-marine",

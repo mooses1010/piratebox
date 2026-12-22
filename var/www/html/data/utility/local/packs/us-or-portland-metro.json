@@ -77,7 +77,7 @@
    "id": "em-911",
    "category": "emergency",
    "title": "Emergency: 911",
-   "summary": "Police, fire or medical emergency anywhere in the region (Oregon and Washington).",
+   "summary": "Police, fire or medical emergency, anywhere in the United States.",
    "phones": [
     {
      "label": "Emergency",
@@ -2910,7 +2910,7 @@
   {
    "id": "rad-marine",
    "category": "radio",
-   "title": "Marine VHF on the Columbia and Willamette rivers",
+   "title": "Marine VHF channel 16 for boaters",
    "summary": "Boaters: VHF channel 16 (156.800 MHz) is for distress, safety and calling; the U.S. Coast Guard monitors it.",
    "radio": {
     "service": "Marine VHF",
@@ -2922,7 +2922,7 @@
    "area": "Columbia River, Willamette River",
    "universal": true,
    "confidence": "medium",
-   "details": "In a marine emergency call MAYDAY on channel 16 or call 911. Use working channels (e.g. 68, 69, 71, 72) for routine traffic. Full channel table in the Radio reference.",
+   "details": "Covers the Columbia and Willamette rivers. In a marine emergency call MAYDAY on channel 16 or call 911. Use working channels (e.g. 68, 69, 71, 72) for routine traffic. Full channel table in the Radio reference.",
    "links": [
     {
      "label": "Marine VHF channels (Radio reference)",

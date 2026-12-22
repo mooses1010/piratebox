@@ -11,6 +11,8 @@ server {
     root /var/www/html/public;
     index index.php index.html;
 
+    include /etc/nginx/snippets/piratebox-security-headers.conf;
+
     # Apple - iOS / macOS captive portal detection
     location = /hotspot-detect.html {
         return 302 http://10.0.0.1/;
@@ -33,6 +35,7 @@ server {
     location = /.well-known/captive-portal {
         default_type application/captive+json;
         add_header Cache-Control "private, no-store" always;
+        include /etc/nginx/snippets/piratebox-security-headers.conf;
         return 200 '{"captive":true,"user-portal-url":"http://10.0.0.1/"}';
     }
 
@@ -73,10 +76,12 @@ server {
         alias /etc/piratebox/admin-ca-public/piratebox-admin-ca.crt;
         default_type application/x-x509-ca-cert;
         add_header Cache-Control "no-store" always;
+        include /etc/nginx/snippets/piratebox-security-headers.conf;
     }
 
     location ^~ /assets/ {
         add_header Cache-Control "no-cache" always;
+        include /etc/nginx/snippets/piratebox-security-headers.conf;
         try_files $uri =404;
     }
 
@@ -92,6 +97,19 @@ server {
     include /etc/nginx/openwebrx-location.conf;
 
     # PirateBox application
+    # Shared files (docs/WEB-SECURITY.md). ^~ keeps the PHP and dotfile regex
+    # locations below from ever applying here: nothing in uploads/ is executed,
+    # and dotfiles (upload staging) are refused by the nested rule.
+    # sandbox: even a file that does open in the browser runs no script and
+    # gets no access to the PirateBox site.
+    location ^~ /uploads/ {
+        include /etc/nginx/snippets/piratebox-security-headers.conf;
+        add_header Content-Security-Policy "sandbox" always;
+        add_header Content-Disposition $pb_upload_disposition always;
+        location ~ /\. { deny all; access_log off; log_not_found off; }
+        try_files $uri =404;
+    }
+
     location / {
         try_files $uri $uri/ /index.php?$args;
     }

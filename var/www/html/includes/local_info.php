@@ -331,9 +331,46 @@ function piratebox_local_load(?string $id = null, ?string $base = null, ?bool $t
     if ($withEdits) $pack = piratebox_local_apply_edits($pack, piratebox_local_edits($id, $base));
     $travel = $travel ?? piratebox_get_travel_mode();
     if ($travel) {
-        $pack['entries'] = array_values(array_filter($pack['entries'], static fn($e) => !empty($e['universal'])));
+        // Nationwide entries only, and nothing that names the home area
+        // (2026-12-21, docs/TRAVEL-MODE-DESIGN.md): not the pack's own name,
+        // region or coverage, nor an entry's address, area, coordinates or
+        // the local office it was sourced from.
+        // Place names come from the pack itself (its region label and
+        // coverage, split at separators), longest first, so a nationwide
+        // entry titled "<State> Poison Center" shows as "Poison Center".
+        $places = [];
+        foreach (array_merge([(string) ($pack['region_label'] ?? '')], (array) ($pack['coverage'] ?? [])) as $line) {
+            foreach (preg_split('/\s*[·,;\/&()]\s*|\s+-\s+/u', (string) $line) as $part) {
+                $part = trim($part);
+                if (mb_strlen($part) >= 4) $places[$part] = true;
+            }
+        }
+        $places = array_keys($places);
+        usort($places, static fn($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+        $scrub = static function (string $t) use ($places): string {
+            foreach ($places as $pl) {
+                $t = preg_replace('/\b' . preg_quote($pl, '/') . '\b\s*/iu', '', $t);
+            }
+            return trim(preg_replace('/\s{2,}/', ' ', $t));
+        };
+        $pack['entries'] = array_values(array_map(static function (array $e) use ($scrub): array {
+            unset($e['address'], $e['area'], $e['lat'], $e['lon'], $e['coord_source'], $e['source'], $e['source_url'], $e['note'], $e['details']);
+            foreach (['title', 'summary'] as $k) {
+                if (is_string($e[$k] ?? null)) $e[$k] = $scrub($e[$k]);
+            }
+            foreach (($e['phones'] ?? []) as $i => $ph) {
+                if (is_string($ph['label'] ?? null)) $e['phones'][$i]['label'] = $scrub($ph['label']);
+            }
+            if (is_array($e['tags'] ?? null)) $e['tags'] = array_values(array_filter(array_map($scrub, $e['tags']), 'strlen'));
+            return $e;
+        }, array_filter($pack['entries'], static fn($e) => !empty($e['universal']))));
         $pack['travel_mode'] = true;
-        unset($pack['map']);
+        $pack['name'] = 'Nationwide numbers';
+        $pack['id'] = 'travel';
+        $pack['region_label'] = 'Travel Mode: regional information hidden';
+        $pack['coverage'] = [];
+        $pack['notes'] = 'Travel Mode is on, so only nationwide numbers are shown.';
+        unset($pack['map'], $pack['center'], $pack['lat'], $pack['lon'], $pack['span_deg']);
     }
     return $pack;
 }

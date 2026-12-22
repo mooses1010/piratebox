@@ -868,6 +868,7 @@ if (!function_exists('piratebox_display_str')) {
                 'emergency' => piratebox_get_mode() === PIRATEBOX_MODE_EMERGENCY,
                 'temp_unit' => $unit,
                 'clock_trusted' => (bool) ($fs['clock']['trusted'] ?? false),
+                'travel' => !empty($fs['travel']),   // Travel Mode: location fields below are all empty
                 'location' => [
                     'label' => piratebox_display_str($loc['label'] ?? null, 40),
                     'city' => piratebox_display_str($loc['city'] ?? null, 60),

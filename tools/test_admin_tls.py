@@ -103,7 +103,10 @@ def main():
         s = s.replace("/etc/piratebox/admin-tls", tls).replace("/etc/nginx/.piratebox_admin_htpasswd", htp)
         s = s.replace("/var/www/html/public", pubroot).replace("/etc/piratebox/admin-ca-public", pub)
         s = s.replace("listen 443 ssl;", "listen 127.0.0.1:18443 ssl;")
+        s = s.replace("/etc/nginx/snippets/piratebox-security-headers.conf", os.path.join(ng, "headers.conf"))
         return s
+    open(os.path.join(ng, "headers.conf"), "w").write(open(os.path.join(REPO, "etc/nginx/snippets/piratebox-security-headers.conf")).read())
+    security = open(os.path.join(REPO, "etc/nginx/conf.d/piratebox-security.conf")).read()
     site = adapt("etc/nginx/sites-available/piratebox-admin-tls")
     openv = adapt("etc/nginx/snippets/piratebox-admin-http-open.conf")
     redir = adapt("etc/nginx/snippets/piratebox-admin-http-redirect.conf")
@@ -113,11 +116,12 @@ http {
   access_log off; client_body_temp_path %(ng)s/cb; proxy_temp_path %(ng)s/px; fastcgi_temp_path %(ng)s/fc;
   uwsgi_temp_path %(ng)s/uw; scgi_temp_path %(ng)s/sc;
   include /etc/nginx/mime.types;
+  %(security)s
   %(site)s
   server { listen 127.0.0.1:18080; server_name _; root %(pub)s; %(openv)s location / { try_files $uri =404; } }
   server { listen 127.0.0.1:18081; server_name _; root %(pub)s; %(redir)s location / { try_files $uri =404; } }
 }
-""" % {"ng": ng, "site": site, "openv": openv, "redir": redir, "pub": pubroot}
+""" % {"ng": ng, "security": security, "site": site, "openv": openv, "redir": redir, "pub": pubroot}
     cf = os.path.join(ng, "nginx.conf")
     open(cf, "w").write(conf)
     r = sh([nginx, "-t", "-p", ng, "-c", cf, "-e", os.path.join(ng, "logs", "error.log")])
@@ -129,13 +133,15 @@ http {
     time.sleep(0.8)
     cacert = os.path.join(pub, "piratebox-admin-ca.crt")
     try:
-        def curl(host, path, port=18443, scheme="https", user=None, cookie=None, body=False):
+        def curl(host, path, port=18443, scheme="https", user=None, cookie=None, body=False, src=None):
             cmd = ["curl", "-s", "-D", "-", "-o", "-" if body else "/dev/null", "-m", "8", "--cacert", cacert,
                    "--resolve", "%s:%d:127.0.0.1" % (host, port), "%s://%s:%d%s" % (scheme, host, port, path)]
             if user:
                 cmd[1:1] = ["-u", user]
             if cookie:
                 cmd[1:1] = ["-b", cookie]
+            if src:   # a visitor, not the box itself (127.0.0.1 keeps HTTP admin when enforced)
+                cmd[1:1] = ["--interface", src]
             r = sh(cmd)
             return r.returncode, r.stdout
         rc, h = curl("piratebox", "/admin/ping.txt")
@@ -170,11 +176,13 @@ http {
               and "no-store" in h and "www-authenticate" not in h.lower(), h[:300])
         r = sh(["curl", "-s", "-o", "/dev/null", "-m", "5", "--resolve", "piratebox:18443:127.0.0.1", "https://piratebox:18443/tls-check"])
         check("/tls-check fails for a client that does not trust the CA", r.returncode != 0)
-        rc, h = curl("piratebox", "/admin/ping.txt?a=1", port=18081, scheme="http")
+        rc, h = curl("piratebox", "/admin/ping.txt?a=1", port=18081, scheme="http", src="127.0.0.2")
         check("port 80 REDIRECT snippet: 302 to https", " 302" in h.split("\n")[0] and "Location: https://piratebox/admin/ping.txt?a=1" in h, h[:300])
         check("REDIRECT never asks for a password over HTTP", "www-authenticate" not in h.lower())
         rc, h = curl("piratebox", "/index.html", port=18081, scheme="http")
         check("public page on port 80 untouched", " 200" in h.split("\n")[0])
+        rc, h = curl("piratebox", "/admin/ping.txt", port=18081, scheme="http", user="tester:testpw")
+        check("REDIRECT: from the box itself (SSH tunnel) HTTP admin still works", " 200" in h.split("\n")[0], h[:200])
     finally:
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=10)

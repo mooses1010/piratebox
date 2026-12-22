@@ -288,3 +288,54 @@ authority model and privacy constraints already settled, rather than
 needing to re-derive them - and so "no GPS/no second radio" is
 understood as a hardware-timing fact, not a reason automatic detection
 was ruled out in principle.
+
+## 8. FieldSync and the home location (2026-12-21)
+
+Travel Mode originally covered Local Information and the exports. FieldSync
+pages (Situation Room, Live Display, homepage chip, Mesh) still showed the
+home place names, rounded coordinates, local and state alerts, the forecast,
+state wildfires, regional news, and distances from home, which together give
+the home area away. Now, while Travel Mode is on:
+
+- **One place does it:** `includes/fieldsync.php`. `piratebox_fs_load()` and
+  `piratebox_fs_data()` return filtered data to every public caller, so no
+  page, present or future, can forget. Admin pages (`/admin/`, behind the
+  password) still see everything.
+- **An allow-list, not a block-list.** Shown: earthquakes, tropical storms,
+  space weather, global disasters, and news feeds explicitly marked national
+  or global. Everything else, including any source added later and any feed
+  without a scope, is hidden until it is known to be location-free.
+- **Location:** only the timezone remains (every time on every page needs
+  it, and the system clock already shows it). No names, no coordinates;
+  therefore also no sunrise and sunset from home coordinates.
+- **Items:** those scoped local, regional or state are dropped from the
+  shown sources; `dist_km` is blanked; each file's own copy of the location
+  is removed.
+- **Pages say so.** The Situation Room heads its alerts card "Local
+  information is hidden" and says that this does not mean there are no
+  warnings (the honesty rule in `docs/FIELDSYNC-DESIGN.md`), hides the
+  Local and State filters, the weather and the wildfires. The homepage chip
+  reads "Travel Mode: local alerts hidden". The Live Display feed carries
+  `meta.travel: true` with every location field empty, and is cached under
+  its own name (`data-travel`), so toggling can never serve the other
+  state's data.
+- **Local Information pack:** in Travel Mode the pack's name, ID, region
+  label, coverage and notes are replaced with neutral text; nationwide
+  entries lose address, area, coordinates, notes, details and source; and
+  place names taken from the pack's own region label and coverage are
+  removed from their titles, summaries, phone labels and tags. Two shipped
+  entries that named the region in their headline were made neutral (the
+  place moved into `details`, which Travel Mode hides).
+- **Test:** `tools/test_travel_mode_web.php`, invented place names only:
+  the data layer, then the Situation Room (all filters), homepage, Live
+  Display feed and Mesh page rendered as a visitor gets them, searched for
+  every fixture name and coordinate. A check of the same pages against a
+  copy of the real data (not committed) found nothing either.
+
+**What Travel Mode still does not hide** (unchanged, stated so nobody
+assumes otherwise): the timezone; mesh nodes heard and stored while at home
+(the Mesh page shows them, without the box's own position); operator-written text (bulletin, notes) that mentions places; and the map
+library, which lists every region alike.
+
+The OLED and LCD were checked: neither reads the home place names or
+coordinates (only FieldSync's own daemon and providers do).

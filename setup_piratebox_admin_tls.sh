@@ -42,6 +42,11 @@ SNIP=$T/etc/nginx/snippets/piratebox-admin-http.conf
 SITE=$T/etc/nginx/sites-available/piratebox-admin-tls
 SITE_LINK=$T/etc/nginx/sites-enabled/piratebox-admin-tls
 DEFAULT=$T/etc/nginx/sites-available/default
+# Shared web security settings these sites use (docs/WEB-SECURITY.md); kept in
+# step with the repo on every action, so a site file never refers to a
+# definition the live nginx lacks.
+SECCONF=$T/etc/nginx/conf.d/piratebox-security.conf
+SECHDRS=$T/etc/nginx/snippets/piratebox-security-headers.conf
 OPERATOR=${PIRATEBOX_USER:-moose}   # the account that owns the project folder
 BACKUP_ROOT=${T:+$T/backups}
 BACKUP_ROOT=${BACKUP_ROOT:-/home/$OPERATOR/piratebox-backups}
@@ -75,7 +80,7 @@ backup_nginx() {
     BACKUP="$BACKUP_ROOT/admin-tls-$1-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$BACKUP"
     local f
-    for f in "$DEFAULT" "$SNIP" "$SITE"; do [ -e "$f" ] && cp -a "$f" "$BACKUP/"; done
+    for f in "$DEFAULT" "$SNIP" "$SITE" "$SECCONF" "$SECHDRS"; do [ -e "$f" ] && cp -a "$f" "$BACKUP/"; done
     [ -L "$SITE_LINK" ] && echo yes > "$BACKUP/site-was-enabled"
     own -R "$OPERATOR:$OPERATOR" "$BACKUP"
     echo "  nginx files backed up to $BACKUP"
@@ -86,6 +91,13 @@ restore_nginx() {
     if [ -e "$BACKUP/piratebox-admin-http.conf" ]; then cp -a "$BACKUP/piratebox-admin-http.conf" "$SNIP"; else rm -f "$SNIP"; fi
     if [ -e "$BACKUP/piratebox-admin-tls" ]; then cp -a "$BACKUP/piratebox-admin-tls" "$SITE"; else rm -f "$SITE"; fi
     [ -e "$BACKUP/site-was-enabled" ] || rm -f "$SITE_LINK"
+    if [ -e "$BACKUP/piratebox-security.conf" ]; then cp -a "$BACKUP/piratebox-security.conf" "$SECCONF"; else rm -f "$SECCONF"; fi
+    if [ -e "$BACKUP/piratebox-security-headers.conf" ]; then cp -a "$BACKUP/piratebox-security-headers.conf" "$SECHDRS"; else rm -f "$SECHDRS"; fi
+}
+install_shared() {
+    mkdir -p "$(dirname "$SECCONF")" "$(dirname "$SECHDRS")"
+    install -m 0644 "$REPO_DIR/etc/nginx/conf.d/piratebox-security.conf" "$SECCONF"
+    install -m 0644 "$REPO_DIR/etc/nginx/snippets/piratebox-security-headers.conf" "$SECHDRS"
 }
 test_and_reload() {
     local out
@@ -126,6 +138,7 @@ install)
     bash "$CERTS" publish "$CA_DIR" "$PUB_DIR"
     echo "== nginx =="
     backup_nginx install
+    install_shared
     mode=$(enforced_now)
     mkdir -p "$(dirname "$SNIP")" "$(dirname "$DEFAULT")"
     [ "$mode" = true ] || install -m 0644 "$REPO_DIR/etc/nginx/snippets/piratebox-admin-http-open.conf" "$SNIP"
@@ -147,6 +160,7 @@ enforce)
     [ -L "$SITE_LINK" ] && [ -r "$TLS_DIR/server.key" ] || { echo "not installed - run install first" >&2; exit 1; }
     https_selftest || { echo "HTTPS admin is not answering correctly - refusing to enforce." >&2; exit 1; }
     backup_nginx enforce
+    install_shared
     install -m 0644 "$REPO_DIR/etc/nginx/snippets/piratebox-admin-http-redirect.conf" "$SNIP"
     test_and_reload
     write_info true 0
@@ -161,6 +175,7 @@ enforce)
 unenforce)
     need_root
     backup_nginx unenforce
+    install_shared
     install -m 0644 "$REPO_DIR/etc/nginx/snippets/piratebox-admin-http-open.conf" "$SNIP"
     test_and_reload
     [ -r "$PUB_DIR/piratebox-admin-ca.crt" ] && write_info false 0
@@ -170,6 +185,7 @@ renew)
     need_root
     bash "$CERTS" server "$CA_DIR" "$TLS_DIR" $(lan_ip)
     backup_nginx renew
+    install_shared
     test_and_reload
     write_info "$(enforced_now)" 0
     https_selftest || echo "  WARNING: self-test failed - previous key/cert are kept as *.prev in $TLS_DIR"
@@ -181,6 +197,7 @@ replace-ca)
     bash "$CERTS" ca "$CA_DIR" "$PUB_DIR"
     bash "$CERTS" server "$CA_DIR" "$TLS_DIR" $(lan_ip)
     backup_nginx replace-ca
+    install_shared
     test_and_reload
     # Re-enrolment needed: show the new fingerprint on the OLED for 7 days.
     write_info "$(enforced_now)" "$(( $(date +%s) + 7 * 86400 ))"

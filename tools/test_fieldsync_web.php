@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 $root = sys_get_temp_dir() . '/fsweb-' . getmypid();
 putenv("PIRATEBOX_FS_TEST_ROOT=$root");
+putenv("PIRATEBOX_FS_TEST_TRAVEL=0");   // Travel Mode off here; tools/test_travel_mode_web.php covers it
 require __DIR__ . '/../var/www/html/includes/fieldsync.php';
 
 $pass = 0;

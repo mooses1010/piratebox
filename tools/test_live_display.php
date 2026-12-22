@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 $root = sys_get_temp_dir() . '/ldtest-' . getmypid();
 putenv("PIRATEBOX_FS_TEST_ROOT=$root/fs");
+putenv("PIRATEBOX_FS_TEST_TRAVEL=0");   // Travel Mode off here; tools/test_travel_mode_web.php covers it
 putenv("PIRATEBOX_MESH_TEST_ROOT=$root/mesh");
 require __DIR__ . '/../var/www/html/includes/live_display.php';
 

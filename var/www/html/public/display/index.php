@@ -53,7 +53,8 @@ if ($fetch === 'data' || $fetch === 'maps') {
         ob_start('ob_gzhandler');
     }
     echo $fetch === 'data'
-        ? piratebox_display_cached('data', PIRATEBOX_DISPLAY_CACHE_TTL, static fn() => piratebox_display_build())
+        // A separate cache per Travel Mode state: a toggle can never serve the other state's data.
+        ? piratebox_display_cached(piratebox_fs_location_hidden() ? 'data-travel' : 'data', PIRATEBOX_DISPLAY_CACHE_TTL, static fn() => piratebox_display_build())
         : piratebox_display_cached('maps', PIRATEBOX_DISPLAY_MAPS_TTL, static fn() => piratebox_display_maps());
     exit;
 }

@@ -139,7 +139,7 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
         </details>
         <a class="fs-status fs-tone-<?= htmlspecialchars($fsActive ? 'alert' : $fsSummary['tone']) ?>" id="fs-status" href="/situation/" data-fs-state="<?= htmlspecialchars($fsSummary['state']) ?>" title="Situation Room - <?= htmlspecialchars($fsSummary['detail'] . ($fsStateActive ? " · $fsStateActive other alert" . ($fsStateActive === 1 ? '' : 's') . ' elsewhere in the state' : '')) ?>">
             <span class="fs-status-icon" aria-hidden="true"><?= $fsActive ? '&#9888;' : '&#128225;' ?></span>
-            <span class="fs-status-text"><?= $fsActive ? htmlspecialchars($fsActive . ' alert' . ($fsActive === 1 ? '' : 's') . ' for this area') : htmlspecialchars($fsSummary['text']) ?></span>
+            <span class="fs-status-text"><?= $fsActive ? htmlspecialchars($fsActive . ' alert' . ($fsActive === 1 ? '' : 's') . ' for this area') : htmlspecialchars(!empty($fsHome['travel']) ? 'Travel Mode: local alerts hidden' : $fsSummary['text']) ?></span>
         </a>
     </div>
 

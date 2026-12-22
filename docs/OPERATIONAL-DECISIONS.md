@@ -6,6 +6,16 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Web security settings and Travel Mode for FieldSync (2026-12-21)
+
+- Full account: `docs/WEB-SECURITY.md`, `docs/TRAVEL-MODE-DESIGN.md` section 8, `docs/SECURE-ADMIN-DESIGN.md` section 11.
+- **Shared files are content, never part of the site.** Downloads for everything but pictures, sound and video, sandboxed, never executed. File names and sharing unchanged.
+- **No HSTS, no strict page CSP yet.** HSTS would push visitors and the captive portal to HTTPS and turn certificate trouble into a lockout; a page CSP needs the inline styles cleaned up first.
+- **A pace limit, not a lockout,** on admin: Basic Auth gives nginx no failure signal, and no new packages.
+- **Requests from the box itself keep HTTP admin even when HTTPS is enforced:** the SSH-tunnel way back in, needing no certificate.
+- **Installed by one script that tests on a scratch copy first** and restores itself if any live check fails; enforcement is not part of it.
+- **Travel Mode filters FieldSync in one place with an allow-list**, so a new source or page cannot leak the home area by default.
+
 ## Safe shutdown from the panel (2026-12-20)
 
 - Full account: `docs/SAFE-SHUTDOWN.md`.

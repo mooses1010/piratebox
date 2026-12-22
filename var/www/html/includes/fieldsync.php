@@ -27,6 +27,106 @@ const PIRATEBOX_FS_REQUESTS = __DIR__ . '/../data/fieldsync/requests.json';
 const PIRATEBOX_FS_STALE_S = 24 * 3600;      // older than this: "stale"
 const PIRATEBOX_FS_DAEMON_FRESH_S = 90;      // status.json older than this: daemon not running
 
+/** Sources that never depend on where the box is; everything else is hidden in Travel Mode. */
+const PIRATEBOX_FS_TRAVEL_SAFE = ['usgs_quakes', 'nhc_storms', 'swpc', 'gdacs', 'bulk_assets'];
+/** Item scopes that describe the home area. */
+const PIRATEBOX_FS_HOME_SCOPES = ['local', 'regional', 'state'];
+
+if (!function_exists('piratebox_fs_location_hidden')) {
+    // Travel Mode for FieldSync (2026-12-21, docs/TRAVEL-MODE-DESIGN.md
+    // "FieldSync and the home location"). While Travel Mode is on, nothing a
+    // visitor sees may reveal where the box normally lives: no home place
+    // names or coordinates, nothing from sources chosen for that place
+    // (local and state alerts, the forecast, state wildfires, regional
+    // news), and no distances from it. Done here, where every page reads
+    // FieldSync, so no page - present or future - can forget it. Admin pages
+    // (behind the admin password) still see everything.
+
+    function piratebox_fs_location_hidden(): bool
+    {
+        $test = getenv('PIRATEBOX_FS_TEST_TRAVEL');
+        if ($test === '0' || $test === '1') {
+            return $test === '1';
+        }
+        static $hidden = null;
+        if ($hidden === null) {
+            $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
+            if (PHP_SAPI !== 'cli' && str_starts_with($script, '/admin/')) {
+                $hidden = false;                       // the operator, behind the admin password
+            } else {
+                require_once __DIR__ . '/travel_mode.php';
+                $hidden = piratebox_get_travel_mode(); // fail-safe: unreadable state means on
+            }
+        }
+        return $hidden;
+    }
+
+    /** May this source be shown while the home location is hidden? */
+    function piratebox_fs_travel_safe(string $id, ?array $provider = null): bool
+    {
+        if (in_array($id, PIRATEBOX_FS_TRAVEL_SAFE, true)) {
+            return true;
+        }
+        // News: only feeds explicitly marked national or global (a feed with
+        // no scope, or a local one, says where home is by its very name).
+        return str_starts_with($id, 'news_') && in_array($provider['scope'] ?? null, ['national', 'global'], true);
+    }
+
+    /** Remove everything that points at home from a piratebox_fs_load() result. */
+    function piratebox_fs_redact_load(array $fs): array
+    {
+        $keep = static function (array $providers): array {
+            $out = [];
+            foreach ($providers as $id => $p) {
+                if (is_array($p) && piratebox_fs_travel_safe((string) $id, $p)) {
+                    $out[$id] = $p;
+                }
+            }
+            return $out;
+        };
+        $fs['providers'] = $keep($fs['providers']);
+        foreach (['status', 'state'] as $k) {
+            unset($fs[$k]['location']);
+            if (isset($fs[$k]['providers']) && is_array($fs[$k]['providers'])) {
+                $fs[$k]['providers'] = $keep($fs[$k]['providers']);
+            }
+            foreach (['last_session', 'session'] as $sk) {
+                if (isset($fs[$k][$sk]['results']) && is_array($fs[$k][$sk]['results'])) {
+                    $fs[$k][$sk]['results'] = array_intersect_key($fs[$k][$sk]['results'], $fs['providers']);
+                }
+            }
+            unset($fs[$k]['recent_sessions'], $fs[$k]['session']['current'], $fs[$k]['last_session']['current']);
+        }
+        // Only the timezone stays: every time on every page needs it, and the
+        // box's own clock settings already show it.
+        $tz = $fs['location']['timezone'] ?? null;
+        $fs['location'] = ['hidden' => true] + (is_string($tz) && $tz !== '' ? ['timezone' => $tz] : []);
+        $fs['travel'] = true;
+        return $fs;
+    }
+
+    /** Remove everything that points at home from one source's cached data (null: not shown at all). */
+    function piratebox_fs_redact_data(string $id, ?array $d, ?array $provider = null): ?array
+    {
+        if ($d === null || !piratebox_fs_travel_safe($id, $provider ?? ['scope' => $d['scope'] ?? null])) {
+            return null;
+        }
+        unset($d['location']);
+        if (isset($d['items']) && is_array($d['items'])) {
+            $items = [];
+            foreach ($d['items'] as $i) {
+                if (!is_array($i) || in_array($i['scope'] ?? null, PIRATEBOX_FS_HOME_SCOPES, true)) {
+                    continue;
+                }
+                if (array_key_exists('dist_km', $i)) $i['dist_km'] = null;
+                $items[] = $i;
+            }
+            $d['items'] = $items;
+        }
+        return $d;
+    }
+}
+
 if (!function_exists('piratebox_fs_read_json')) {
     function piratebox_fs_read_json(string $path, int $maxBytes = 4_000_000): ?array
     {
@@ -83,8 +183,9 @@ if (!function_exists('piratebox_fs_read_json')) {
                 $providers[$id] = $m + ['id' => $id, 'name' => $id, 'enabled' => true];
             }
         }
-        return [
+        $fs = [
             'now' => $now,
+            'travel' => false,
             'installed' => $status !== null || $state !== null,
             'running' => $running,
             'status' => $status ?? [],
@@ -94,6 +195,7 @@ if (!function_exists('piratebox_fs_read_json')) {
             'clock' => piratebox_fs_clock($status['clock'] ?? ($state['clock'] ?? []), $now),
             'location' => $status['location'] ?? piratebox_fs_active_location(piratebox_fs_config()),
         ];
+        return piratebox_fs_location_hidden() ? piratebox_fs_redact_load($fs) : $fs;
     }
 
     function piratebox_fs_data(string $id): ?array
@@ -101,7 +203,17 @@ if (!function_exists('piratebox_fs_read_json')) {
         if (!preg_match('/^[a-z0-9_]{1,40}$/', $id)) {
             return null;
         }
-        return piratebox_fs_read_json(piratebox_fs_path('data') . "/$id.json");
+        $d = piratebox_fs_read_json(piratebox_fs_path('data') . "/$id.json");
+        if (!piratebox_fs_location_hidden()) {
+            return $d;
+        }
+        // The feed's own scope (news) comes from the provider list.
+        $p = null;
+        if (str_starts_with($id, 'news_')) {
+            $p = (piratebox_fs_read_json(piratebox_fs_path('status')) ?? [])['providers'][$id] ?? null;
+            $p = is_array($p) ? $p : ['scope' => null];
+        }
+        return piratebox_fs_redact_data($id, $d, $p);
     }
 
     /**
