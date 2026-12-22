@@ -239,3 +239,35 @@ installed):
   (3440 px) layouts;
 - the map viewer (its map files exist only on the box, so the test copy
   renders it with the map missing).
+
+## 9. Deployment and acceptance record
+
+**Deployed 2026-12-21 20:38 PST** (`0dd6148`, live `VERSION` clean). 25 web
+files, the same list as the git diff from the previous live version
+`f7c129e`; additive, no data, uploads or settings touched; no service
+restarted; Normal Mode kept (saved choice unchanged). Rollback snapshot:
+`~/piratebox-backups/pre-phase3-web-20261221-203747.tar.gz` (+ `.files`,
+`.new-files`: remove `includes/admin_nav.php` on rollback), or redeploy
+`404b89c`.
+
+**Automated results (before deployment, in the worktree):**
+
+| Check | Result |
+|---|---|
+| `tools/check_contrast.py` | 19 themes, 2488 pairs, 0 below AA (268 before) |
+| `tools/check_pages.py` | 60 pages x Normal/Emergency (isolated) x empty/full boards, 0 problems |
+| `tools/test_readability.py` | 11/11 |
+| Full regression, 105 suites | all pass (OLED Flair's slow Daemon class run test by test; the Travel Mode test fixed to read fixtures only, 47/47) |
+
+**Live checks after deployment (read-only, from the box):** all public
+pages 200 (home, chat, Logbook, Bulletin, Help, themes, Utility, Captain's
+Log with Lost & Found, situation, mesh, Live Display and its data, board
+counts); new markup live (skip link, chat labels, upload progressbar,
+season attribute); Live Display data valid; admin pages refuse without the
+password (401, HTTP and HTTPS), so Phase 1 protection holds; all 25 live
+files identical to the repo; no new nginx errors; no failed services.
+
+**Not yet done - operator browser acceptance:** the visual checks in
+section 8 (themes by eye, phone/tablet/desktop/ultrawide, iPhone chat
+keyboard, admin areas on a phone, OLED/LCD previews, posting, uploading
+and moderation on the live box). Nothing above is a substitute for it.
