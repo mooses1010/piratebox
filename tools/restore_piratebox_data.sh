@@ -127,9 +127,19 @@ fi
 if [ -d "$STAGING/uploads" ]; then
     for f in "$STAGING"/uploads/*; do
         [ -e "$f" ] || continue
-        cp "$f" "$SITE_ROOT/public/uploads/"
+        [ -f "$f" ] || continue
+        cp -p "$f" "$SITE_ROOT/public/uploads/"
         chown www-data:www-data "$SITE_ROOT/public/uploads/$(basename "$f")"
     done
+    # Files the operator had hidden come back hidden (2026-12-21).
+    if [ -d "$STAGING/uploads/.hidden" ]; then
+        install -d -o www-data -g www-data -m 0755 "$SITE_ROOT/public/uploads/.hidden"
+        for f in "$STAGING"/uploads/.hidden/*; do
+            [ -f "$f" ] || continue
+            cp -p "$f" "$SITE_ROOT/public/uploads/.hidden/"
+            chown www-data:www-data "$SITE_ROOT/public/uploads/.hidden/$(basename "$f")"
+        done
+    fi
 fi
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') - restore_piratebox_data.sh: restored from $ARCHIVE"

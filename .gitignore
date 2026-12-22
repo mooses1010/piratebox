@@ -6,6 +6,15 @@ var/www/html/data/recovery-messages.json.lock
 var/www/html/data/mode-transitions.log
 var/www/html/data/bulletin.json
 var/www/html/data/bulletin.json.lock
+var/www/html/data/messages.json.lock
+# Community boards (2026-12-21, docs/COMMUNITY-BOARDS.md): ID counters, flood
+# limits, damaged files set aside, interrupted writes; admin mode requests.
+var/www/html/data/*.meta.json
+var/www/html/data/*.corrupt-*
+var/www/html/data/*.tmp.*
+var/www/html/data/flood.json
+var/www/html/data/flood.json.lock
+var/www/html/data/mode-request/
 var/www/html/data/content-profile.json
 var/www/html/data/connection-stats.json
 var/www/html/data/device-history.json

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../../includes/admin_channel.php';
+require_once __DIR__ . '/../../includes/fieldtools_time.php';
 piratebox_admin_session_start();
 
 // Operator page for the touch panel, keypad or five buttons (docs/TOUCH-PANEL.md): state,
@@ -103,7 +104,7 @@ $number = static function (string $k, string $label, string $unit) use ($s, $h):
         ?></strong></p>
         <?php if (isset($touch['panel'])): ?><p>Set up for: <?= $five ? 'five single buttons on GPIO inputs' : 'the twelve-key keypad (MPR121), I2C bus ' . $h($touch['bus']) . ', address ' . $h($touch['address']) ?><?= ($touch['order'] ?? '') === 'reversed' ? ', mounted upside down' : '' ?>. <span class="muted">Only the file /etc/piratebox/touch.conf can change this.</span></p><?php endif; ?>
         <?php if ($panel !== null): ?>
-        <p>The controls are <strong><?= $panel['locked'] ? 'locked' : 'open' ?></strong><?= $panel['locked'] && $panel['by'] ? ' (' . $h($panel['by']) . ($panel['since'] ? ', ' . $h(date('Y-m-d H:i', (int) $panel['since'])) : '') . ')' : '' ?>.</p>
+        <p>The controls are <strong><?= $panel['locked'] ? 'locked' : 'open' ?></strong><?= $panel['locked'] && $panel['by'] ? ' (' . $h($panel['by']) . ($panel['since'] ? ', ' . $h(piratebox_local_date('Y-m-d H:i', (int) $panel['since'])) : '') . ')' : '' ?>.</p>
         <form method="post">
             <input type="hidden" name="csrf_token" value="<?= $h($_SESSION['csrf_token']) ?>">
             <button type="submit" name="lock" value="<?= $panel['locked'] ? 'open' : 'lock' ?>"><?= $panel['locked'] ? 'Open the controls' : 'Lock the controls' ?></button>

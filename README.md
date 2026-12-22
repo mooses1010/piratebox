@@ -75,7 +75,7 @@ see "Two-QR PirateBox Onboarding Restored").
   - **Local Information** (`/utility/local/`): one editable reference sheet (`data/utility/local/info.json`) for this PirateBox's current location - emergency management contact, NWS office, hospitals, shelters, emergency numbers, amateur repeaters, and other local resources. Ships nearly empty by design (only universal 911/Poison Control numbers pre-filled) - edit that one file when the box moves, no code changes needed.
   - **Document Library** (`/utility/library/`): a data-driven catalog framework for manuals/reference documents (radio, Pi/Linux/networking, electronics, vehicle/generator, equipment you own, etc.) - add a document by dropping the file in `public/utility/library/files/` and one entry in `data/utility/library/catalog.json`; `tools/check_library_catalog.py` verifies they agree. Ships with no documents - nothing bundled or downloaded.
   - **Field Tools** (`/utility/fieldtools/`): time/date tools (current local &amp; UTC time, ISO-8601, Unix timestamp, elapsed-time calculator, this device's time-source status), unit conversion (temperature, distance, mass, volume, speed, pressure, storage, percentage, electrical/battery runtime), and a coordinate (decimal degrees &harr; DMS) converter - a field-instrument role for this device, not just file-sharing. Interactive tools need JavaScript; the current-time reading and reference tables work with it off. See docs/FIELD-TOOLS-DESIGN.md.
-- **Emergency Mode** (software foundation only - no physical switch yet): the site can present itself two ways from the same underlying content - normal PirateBox operation, or an emergency/utility-first landing page for outage/disaster deployment. Selected today via `set_piratebox_mode.sh` (a manual stand-in for the not-yet-installed physical toggle switch); always falls back safely to Normal if its state can't be read. See docs/OPERATIONAL-DECISIONS.md for the design and what's still deferred (GPIO, SSID switching, OLED status display).
+- **Emergency Mode** (no physical switch yet): the site can present itself two ways from the same underlying content - normal PirateBox operation, or an emergency/utility-first landing page for outage/disaster deployment; the OLED and LCD follow. The operator switches it on the admin page (HTTPS or the SSH tunnel) or over SSH with `set_piratebox_mode.sh`; the choice is saved and survives restarts and power loss. Always falls back safely to Normal if its state can't be read. See docs/EMERGENCY-MODE.md.
 - **Auto-Cleanup**: Script included to purge uploads and messages (optional via scheduled cron job - off by default, see "Maintenance" below).
 - **Fully offline-rendered**: no CDNs, no Google Fonts, no external JS/CSS/images/APIs anywhere in the app - everything required to render and use every page ships with the device. See docs/OPERATIONAL-DECISIONS.md for the Phase 5 audit.
 
@@ -288,7 +288,9 @@ that reserve.
 (see below) for clearing just chat, just the logbook, or just uploads,
 each independently and each behind a confirmation checkbox -
 `purge_uploads.sh` remains available for the original "wipe everything at
-once" behavior.
+once" behavior. To take down a single message, post, Lost & Found message or
+file, use **Community moderation** on the admin page: Hide (with Undo),
+Restore, and Delete for good once hidden (docs/COMMUNITY-BOARDS.md).
 
 ### 6. Admin/Status Page (Phase 4)
 

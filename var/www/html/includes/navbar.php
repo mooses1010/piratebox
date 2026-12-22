@@ -51,3 +51,5 @@ $navItems = [
         <li><?= piratebox_render_theme_switcher() ?></li>
     </ul>
 </nav>
+<?php // Community pages: chat, unread badges, forms, upload (plain ES5, docs/COMMUNITY-BOARDS.md). ?>
+<script src="/assets/community.js" defer></script>

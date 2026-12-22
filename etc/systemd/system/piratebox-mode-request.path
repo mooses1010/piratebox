@@ -1,0 +1,9 @@
+[Unit]
+Description=PirateBox: Normal/Emergency mode requests from the admin page waiting (docs/EMERGENCY-MODE.md)
+
+[Path]
+DirectoryNotEmpty=/var/www/html/data/mode-request
+MakeDirectory=no
+
+[Install]
+WantedBy=multi-user.target

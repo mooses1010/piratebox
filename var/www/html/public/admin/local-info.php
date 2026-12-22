@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../../includes/admin_channel.php';
+require_once __DIR__ . '/../../includes/fieldtools_time.php';
 piratebox_admin_session_start();
 
 // Local Information - operator page (2026-12-06, docs/LOCAL-INFO-DESIGN.md).
@@ -202,7 +203,7 @@ $editing = null;
 foreach ($pack['entries'] ?? [] as $e) if ($e['id'] === $editId) $editing = $e;
 // Entry browser (2026-12-06): search + filters + sort + pages, all GET so the
 // view is linkable and works without JavaScript.
-$staleBefore = date('Y-m-d', strtotime('-12 months'));
+$staleBefore = piratebox_local_date('Y-m-d', (int) strtotime('-12 months'));
 $addedIds = array_column($edits['added'], 'id');
 $stateOf = static fn(array $e): string => in_array($e['id'], $addedIds, true) ? 'added' : (isset($edits['entries'][$e['id']]) ? 'edited' : 'shipped');
 $F = [
@@ -343,7 +344,7 @@ $catTitles = array_column($cats, 'title', 'id');
             <?php endif; ?>
         </section>
 
-        <?php $formEntry = $editing ?? ['category' => $filter ?: ($cats[0]['id'] ?? ''), 'status' => 'static', 'confidence' => 'medium', 'verified' => date('Y-m-d')]; ?>
+        <?php $formEntry = $editing ?? ['category' => $filter ?: ($cats[0]['id'] ?? ''), 'status' => 'static', 'confidence' => 'medium', 'verified' => piratebox_local_date('Y-m-d', time())]; ?>
         <section class="sit-card" id="edit">
             <details class="li-edit-details"<?= $editing || ($result && !$result['ok'] && in_array($_POST['action'] ?? '', ['add_entry', 'save_entry'], true)) ? ' open' : '' ?>>
             <summary><h2><?= $editing ? 'Edit: ' . $h($editing['title']) : 'Add a new entry' ?></h2></summary>

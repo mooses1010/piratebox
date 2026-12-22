@@ -34,6 +34,9 @@ if [ -d "$TARGET_DIR" ]; then
     # Remove all files and folders inside the target directory
     # The :? syntax prevents running on root if the variable is unset
     rm -rf "${TARGET_DIR:?}"/public/uploads/*
+    # Files hidden by the operator (admin Community moderation, 2026-12-21);
+    # the * above does not match dot folders.
+    rm -rf "${TARGET_DIR:?}"/public/uploads/.hidden
 
     # Remove messages json file (-f: it may not exist yet on a fresh install)
     rm -f "${TARGET_DIR:?}"/data/messages.json
@@ -46,6 +49,10 @@ if [ -d "$TARGET_DIR" ]; then
 
     # Remove found-device recovery messages (-f: may not exist yet - Stage 16)
     rm -f "${TARGET_DIR:?}"/data/recovery-messages.json
+
+    # The boards' *.meta.json ID counters are deliberately kept: IDs keep
+    # counting up after a wipe, so visitors' unread badges stay right
+    # (docs/COMMUNITY-BOARDS.md).
 
     # Set ownership to www-data user and group
     chown www-data:www-data "$TARGET_DIR"

@@ -28,7 +28,7 @@ $piratebox_mode = piratebox_get_mode();
                 <p><strong>Emergency Mode is active.</strong> Emergency, First Aid, Radio, Maps, and Local Information have been prioritized on the home page and in navigation, but everything below - sharing, chat, and the rest of the reference library - is still fully available.</p>
             </div>
         <?php else: ?>
-            <p><strong>Normal Mode</strong> emphasizes general sharing, communication, and the reference library. <strong>Emergency Mode</strong> (switched by a physical control on the device) reorganizes and prioritizes the same offline resources around information most useful during a power, Internet, weather, or other local emergency - it does not add or remove content, just reorders what's shown first.</p>
+            <p><strong>Normal Mode</strong> emphasizes general sharing, communication, and the reference library. <strong>Emergency Mode</strong> (switched on by the operator) reorganizes and prioritizes the same offline resources around information most useful during a power, Internet, weather, or other local emergency - it does not add or remove content, just reorders what's shown first.</p>
         <?php endif; ?>
 
         <p class="muted">Internet access is not provided by this network. PirateBox is not an official emergency service.</p>

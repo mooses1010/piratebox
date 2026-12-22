@@ -49,6 +49,9 @@ CONFIG = [
     (UNIT + "piratebox-status.service", "core"), (UNIT + "piratebox-status.timer", "core"),
     (UNIT + "piratebox-backup.service", "core"), (UNIT + "piratebox-backup.timer", "core"),
     (UNIT + "piratebox-power-journal.service", "core"),
+    # Emergency Mode saved across restarts + admin requests (docs/EMERGENCY-MODE.md).
+    (UNIT + "piratebox-mode-restore.service", "core"),
+    (UNIT + "piratebox-mode-request.path", "core"), (UNIT + "piratebox-mode-request.service", "core"),
     ("etc/sudoers.d/piratebox-claude", "core"),
     (UNIT + "piratebox-history-sample.service", "core"), (UNIT + "piratebox-history-sample.timer", "core"),
     (UNIT + "piratebox-oled.service", "oled"), (UNIT + "piratebox-oled-preview.socket", "oled"), (UNIT + "piratebox-oled-preview@.service", "oled"),
@@ -81,6 +84,7 @@ ELSEWHERE = {
 SERVICES = [
     ("dhcpcd", "core"), ("dnsmasq", "core"), ("hostapd", "core"), ("nginx", "core"), ("php8.4-fpm", "core"), ("nftables", "core"),
     ("chrony", "core"), ("piratebox-status.timer", "core"), ("piratebox-backup.timer", "core"), ("piratebox-power-journal", "core"),
+    ("piratebox-mode-restore", "core"), ("piratebox-mode-request.path", "core"),
     ("piratebox-history-sample.timer", "core"), ("piratebox-oled", "oled"), ("piratebox-oled-preview.socket", "oled"), ("piratebox-button", "buttons"),
     ("piratebox-esp32-supervisor", "esp32"), ("piratebox-fieldsync", "fieldsync"), ("piratebox-mesh", "mesh"),
     # piratebox-touch.service is never switched on here either (docs/TOUCH-PANEL.md).
@@ -92,7 +96,8 @@ ACCOUNTS = ["piratebox-gpio", "piratebox-fieldsync", "piratebox-mesh"]
 # Same list as piratebox_deploy.sh: never copied over.
 LIVE_DATA = ("data/chat.json", "data/messages.json", "data/recovery-messages.json", "data/mode-transitions.log", "data/bulletin.json",
              "data/content-profile.json", "data/connection-stats.json", "data/device-history.json", "data/review-boundary.json",
-             "data/travel-mode.json", "data/travel-mode-quarantine/", "data/fieldsync/", "data/mesh/", "public/uploads/")
+             "data/travel-mode.json", "data/travel-mode-quarantine/", "data/fieldsync/", "data/mesh/", "public/uploads/",
+             "data/*.meta.json", "data/*.corrupt-*", "data/*.tmp.*", "data/flood.json", "data/flood.json.lock", "data/mode-request/")
 
 
 class Stop(Exception):

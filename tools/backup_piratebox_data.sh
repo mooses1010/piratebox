@@ -67,14 +67,24 @@ trap 'rm -rf "$STAGING"' EXIT
 # has posted to yet - e.g. bulletin.json before the first bulletin
 # post).
 mkdir -p "$STAGING/data" "$STAGING/uploads"
+# The *.meta.json files hold each board's ID counter (2026-12-21,
+# docs/COMMUNITY-BOARDS.md): restored together with their board, so IDs keep
+# counting up from where they were.
 for f in chat.json messages.json bulletin.json recovery-messages.json \
+         chat.json.meta.json messages.json.meta.json bulletin.json.meta.json \
+         recovery-messages.json.meta.json \
          device-id.json mode-transitions.log; do
     if [ -f "$SITE_ROOT/data/$f" ]; then
         cp "$SITE_ROOT/data/$f" "$STAGING/data/$f"
     fi
 done
 if [ -d "$SITE_ROOT/public/uploads" ]; then
-    find "$SITE_ROOT/public/uploads" -maxdepth 1 -type f -exec cp {} "$STAGING/uploads/" \;
+    find "$SITE_ROOT/public/uploads" -maxdepth 1 -type f ! -name '.*' -exec cp -p {} "$STAGING/uploads/" \;
+fi
+# Files the operator hid (admin Community moderation) are still uploads.
+if [ -d "$SITE_ROOT/public/uploads/.hidden" ]; then
+    mkdir -p "$STAGING/uploads/.hidden"
+    find "$SITE_ROOT/public/uploads/.hidden" -maxdepth 1 -type f -exec cp -p {} "$STAGING/uploads/.hidden/" \;
 fi
 
 # Progression (XP, achievements, history) and the Silly Mode preference,

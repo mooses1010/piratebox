@@ -138,6 +138,15 @@ physically moved - no need for faster response than that.
    hostapd config swap, but only on this confirmed transition, never
    speculatively.)
 
+**Update 2026-12-21 (docs/EMERGENCY-MODE.md section 4):** the mode is now
+saved across restarts and the operator can switch it on the admin page. The
+daemon should therefore call `set_piratebox_mode.sh <mode> switch` on its
+first read and on every debounced transition, instead of writing
+`/tmp/piratebox/mode` itself, so a switch change is saved, logged and shown
+like every other. Conflict rule: the most recent deliberate change wins; at
+start-up the saved choice comes back and a wired switch's position then wins
+if it differs (the requirement below).
+
 **Boot behavior - "physical switch should ultimately be authoritative":**
 the daemon does an **immediate read of GPIO17 at startup**, before doing
 anything else, and writes that as the initial mode state right away - not
@@ -456,6 +465,10 @@ existing security boundary, consistent with how the web tier only ever
 ---
 
 ## 9. Coexistence with the current mode-state mechanism
+
+*(2026-12-21: superseded in one detail - the daemon calls
+`set_piratebox_mode.sh <mode> switch` rather than writing the file itself;
+see docs/EMERGENCY-MODE.md. The readers are unchanged.)*
 
 **No change needed to `includes/mode.php` or `piratebox_get_mode()`** -
 the GPIO daemon would write the exact same file

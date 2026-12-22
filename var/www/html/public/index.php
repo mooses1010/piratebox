@@ -22,12 +22,14 @@ if (($_GET['fetch'] ?? null) === 'power') {
 
 session_start();
 require_once __DIR__ . '/../includes/config.php';
+require_once __DIR__ . '/../includes/uploads_moderation.php';
 require_once __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/mode.php';
 require_once __DIR__ . '/../includes/metrics.php';
 require_once __DIR__ . '/../includes/i18n.php';
 require_once __DIR__ . '/../includes/home_power.php';
 require_once __DIR__ . '/../includes/home_clock.php';
+require_once __DIR__ . '/../includes/fieldtools_time.php';
 require_once __DIR__ . '/../includes/fieldsync.php';
 require_once __DIR__ . '/../includes/display_entry.php';
 require_once __DIR__ . '/../includes/mesh.php';
@@ -49,12 +51,8 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-ini_set('upload_max_filesize', '120M');   // maximum size of a single file
-ini_set('post_max_size', '130M');   // total size of the POST body
-ini_set('memory_limit', '256M');   // optional: helps with large multipart parsing
-
-$UPLOAD_DIR = __DIR__ . '/uploads';
-$MAX_SIZE = 120 * 1024 * 1024; // 120MiB per file (adjust as you wish)
+$UPLOAD_DIR = piratebox_uploads_dir();
+$MAX_SIZE = PIRATEBOX_UPLOAD_MAX_BYTES; // includes/config.php, the one upload limit
 $OPEN_FILE_TYPES = ['mp4','mp3','png','jpg','jpeg','gif'];
 
 // Ensure the upload folder exists
@@ -101,6 +99,10 @@ usort($files, fn($a, $b) => $b['uploaded'] <=> $a['uploaded']);
 // shown here always matches the point at which an upload actually gets
 // rejected. Shown as a friendly warning once free space is within 2x the
 // reserve, well before it actually blocks anything.
+// Shown once after an upload (set by upload.php).
+$uploadNotice = is_array($_SESSION['upload_notice'] ?? null) ? $_SESSION['upload_notice'] : null;
+unset($_SESSION['upload_notice']);
+
 $freeBytes = @disk_free_space($UPLOAD_DIR);
 $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2);
 ?>
@@ -217,7 +219,7 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
         <?= $piratebox_mode === PIRATEBOX_MODE_EMERGENCY ? '<h2>PirateBox</h2>' : '<h1>PirateBox</h1>' ?>
         <p>This is a local, offline network - no Internet connection is used or required. Share files, chat, and leave messages with anyone else connected to this Wi-Fi.</p>
         <?php if ($piratebox_mode !== PIRATEBOX_MODE_EMERGENCY): ?>
-            <p>Switch to Emergency Mode by physical switch to prioritize outage/disaster material. <span class="muted">PirateBox is not an official emergency service.</span></p>
+            <p>The operator can switch PirateBox to Emergency Mode to put outage and disaster material first. <span class="muted">PirateBox is not an official emergency service.</span></p>
         <?php endif; ?>
         <div class="hero-actions">
             <a href="#upload-form">Upload a file</a>
@@ -299,16 +301,17 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
         </div>
     <?php endif; ?>
 
-    <?php if (!empty($msg)): ?>
-        <p style="text-align:center;"><strong><?= htmlspecialchars($msg) ?></strong></p>
+    <?php if ($uploadNotice !== null && !empty($uploadNotice['ok'])): ?>
+        <p class="form-notice form-notice-good" role="status">Shared: <strong><?= htmlspecialchars((string) ($uploadNotice['name'] ?? '')) ?></strong> is now in the list below<?= !empty($uploadNotice['renamed']) ? ' (its name was adjusted to be safe to share)' : '' ?>.</p>
     <?php endif; ?>
 
     <form action="/upload.php" method="post" enctype="multipart/form-data" id="upload-form">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
-        <label>Select a file (max <?= $MAX_SIZE / 1024 / 1024 ?>MiB):
+        <label>Select a file (max <?= (int) round($MAX_SIZE / 1048576) ?> MiB):
             <input type="file" name="file" required data-max-size="<?= $MAX_SIZE ?>">
         </label>
         <span id="selected-filename" class="muted" aria-live="polite"></span>
+        <p id="upload-status" class="form-notice" role="status" hidden></p>
         <button type="submit">Upload</button>
         <div class="upload-progress" id="upload-progress" hidden>
             <div class="upload-progress-bar" id="upload-progress-bar"></div>
@@ -358,7 +361,7 @@ $lowStorage = $freeBytes !== false && $freeBytes < (PIRATEBOX_MIN_FREE_BYTES * 2
                         <tr data-name="<?= htmlspecialchars(strtolower($f['name'])) ?>" data-size="<?= $f['size'] ?>" data-uploaded="<?= $f['uploaded'] ?>">
                             <td><a href="uploads/<?= rawurlencode($f['name']) ?>" <?= $download ?>><?= htmlspecialchars($f['name']) ?></a></td>
                             <td><?= piratebox_fmt_bytes($f['size']) ?></td>
-                            <td><span class="file-timestamp" data-timestamp="<?= $f['uploaded'] ?>"><?= date('Y-m-d H:i', $f['uploaded']) ?></span></td>
+                            <td><?= piratebox_local_time_html((int) $f['uploaded'], 'file-timestamp') ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

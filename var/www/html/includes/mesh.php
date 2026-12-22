@@ -540,12 +540,8 @@ function piratebox_mesh_battery_text(array $r): string
 /** date() in PirateBox's own zone. PHP's default on this box is UTC, and no mesh page says so. */
 function piratebox_mesh_date(string $format, int $ts, ?string $tz = null): string
 {
-    static $device = null;
-    if ($tz === null) {
-        require_once __DIR__ . '/fieldtools_time.php';
-        $tz = $device ??= piratebox_get_device_timezone()['name'];
-    }
-    return (new DateTimeImmutable('@' . $ts))->setTimezone(new DateTimeZone($tz))->format($format);
+    require_once __DIR__ . '/fieldtools_time.php';
+    return piratebox_local_date($format, $ts, $tz);
 }
 
 function piratebox_mesh_ago(?int $ts, ?int $now = null): string

@@ -91,8 +91,10 @@ def make_root(t, variant="open", tls=True):
         os.makedirs(os.path.join(ng, d))
     os.symlink(os.path.join(ng, "sites-available/default"), os.path.join(ng, "sites-enabled/default"))
     open(os.path.join(ng, "nginx.conf"), "w").write("http { include /etc/nginx/conf.d/*.conf; include /etc/nginx/sites-enabled/*; }\n")
-    # "Before": the configuration as it was before this change (from git), so the test sees real differences.
-    old = lambda rel: git_show("HEAD:" + rel) or open(os.path.join(REPO, rel)).read()
+    # "Before": the configuration as it was before the web security change (the
+    # commit before d180c6c), so the test sees real differences. It used HEAD,
+    # which stopped being "before" once the change itself was committed.
+    old = lambda rel: git_show("d180c6c^:" + rel) or open(os.path.join(REPO, rel)).read()
     open(os.path.join(ng, "sites-available/default"), "w").write(old("etc/nginx/sites-available/default") + "\n# x-old\n")
     snipsrc = "etc/nginx/snippets/piratebox-admin-http-%s.conf" % variant
     open(os.path.join(ng, "snippets/piratebox-admin-http.conf"), "w").write(old(snipsrc) + "\n# old\n")

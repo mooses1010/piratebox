@@ -2,6 +2,7 @@
 declare(strict_types=1);
 session_start();
 require_once __DIR__ . '/../../../includes/helpers.php';
+require_once __DIR__ . '/../../../includes/fieldtools_time.php';
 require_once __DIR__ . '/../../../includes/mode.php';
 require_once __DIR__ . '/../../../includes/metrics.php';
 require_once __DIR__ . '/../../../includes/progression.php';
@@ -356,7 +357,7 @@ $discoveredCount = count($data['achievements']);
                                 <p class="achievement-description"><?= htmlspecialchars($a['description']) ?></p>
                             <?php endif; ?>
                             <span class="achievement-date muted">
-                                <?= $a['unlocked_at'] !== null ? 'Discovered ' . htmlspecialchars(date('M j, Y', $a['unlocked_at'])) : 'Discovered sometime in this PirateBox\'s history' ?>
+                                <?= $a['unlocked_at'] !== null ? 'Discovered ' . htmlspecialchars(piratebox_local_date('M j, Y', $a['unlocked_at'])) : 'Discovered sometime in this PirateBox\'s history' ?>
                             </span>
                         </div>
                     <?php endforeach; ?>
@@ -373,7 +374,7 @@ $discoveredCount = count($data['achievements']);
                         <li class="log-entry log-entry-<?= htmlspecialchars($entry['kind']) ?>">
                             <span class="log-icon" aria-hidden="true"><?= $logIcons[$entry['kind']] ?? '&#8226;' ?></span>
                             <span class="log-label"><?= htmlspecialchars($entry['label']) ?></span>
-                            <span class="log-date muted"><?= $entry['ts'] > 0 ? htmlspecialchars(date('Y-m-d', $entry['ts'])) : '' ?></span>
+                            <span class="log-date muted"><?= $entry['ts'] > 0 ? htmlspecialchars(piratebox_local_date('Y-m-d', $entry['ts'])) : '' ?></span>
                         </li>
                     <?php endforeach; ?>
                 </ol>

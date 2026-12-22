@@ -36,3 +36,34 @@ define('PIRATEBOX_MIN_FREE_BYTES', 1024 * 1024 * 1024);
 // This does not change upload.php's own guard/threshold - the two are
 // deliberately independent, sized for what each path actually writes.
 define('PIRATEBOX_MIN_FREE_BYTES_SMALL_WRITE', 5 * 1024 * 1024);
+
+// Uploads (2026-12-21, docs/COMMUNITY-BOARDS.md "Upload limits"): ONE number
+// for the largest file a visitor may share, used by the upload form, the
+// browser check and upload.php. It must stay at or below PHP's
+// upload_max_filesize (120M), below post_max_size (130M, which also carries
+// the form fields) and below nginx's client_max_body_size (150M), so the
+// friendly check here always fires before PHP or nginx refuse the request.
+// tools/test_upload_limits.py checks that order against the real files.
+define('PIRATEBOX_UPLOAD_MAX_BYTES', 120 * 1024 * 1024);
+
+// Community boards (includes/board.php): how many items each keeps, and the
+// flood limits per visitor device - [count, seconds] pairs, all of which
+// must hold. Sized so a lively conversation never notices them: chat allows
+// 8 messages in 20 seconds and 40 in 10 minutes from one device.
+define('PIRATEBOX_BOARDS', [
+    'chat' => ['file' => 'chat.json', 'order' => 'asc', 'cap' => 100,
+               'flood' => [[8, 20], [40, 600]]],
+    'logbook' => ['file' => 'messages.json', 'order' => 'desc', 'cap' => 100,
+                  'flood' => [[3, 60], [10, 3600]]],
+    'bulletin' => ['file' => 'bulletin.json', 'order' => 'desc', 'cap' => 200,
+                   'flood' => [[3, 120], [10, 3600]]],
+    // Lost & Found: entries are found by their recovery code, and a full box
+    // refuses new messages rather than dropping old ones the operator may
+    // still need.
+    'found' => ['file' => 'recovery-messages.json', 'order' => 'asc', 'cap' => 300,
+                'key' => 'code', 'when_full' => 'refuse',
+                'flood' => [[2, 600], [6, 86400]]],
+]);
+// Lost & Found code lookups per device (they used to be limited per session,
+// which clearing a cookie undid).
+define('PIRATEBOX_FOUND_LOOKUP_FLOOD', [[6, 60], [30, 3600]]);

@@ -1,9 +1,8 @@
 <?php
 declare(strict_types=1);
-session_start();
-require_once __DIR__ . '/../includes/storage_guard.php';
-
-$postError = null;
+require_once __DIR__ . '/../includes/board.php';
+require_once __DIR__ . '/../includes/forms.php';
+require_once __DIR__ . '/../includes/fieldtools_time.php';
 
 // Community Bulletin Board (Stage 22).
 //
@@ -16,18 +15,14 @@ $postError = null;
 // an actual emergency - road closures, "meeting point is X", "need
 // water at address Y" - not just casual messages.
 //
-// This is a COMMUNITY board, not a moderated one: anyone on the network
-// can post, same as Chat/Logbook, and the only cleanup lever is the
-// existing admin "clear" action (see admin/index.php) - no per-post
-// delete, no accounts, nothing new to keep secure. Categories are a
+// This is a COMMUNITY board, not a pre-moderated one: anyone on the
+// network can post, same as Chat/Logbook. Since 2026-12-21 the operator
+// can hide, restore or delete single posts (admin/community.php) as well
+// as clear the board; storage is the shared includes/board.php. Categories are a
 // plain client-supplied string validated against a fixed allowlist
 // server-side (never trusted freeform), used only to color/group the
 // post - they carry no other behavior (no routing, no notification, no
 // priority queue).
-
-$DATA_FILE = __DIR__ . '/../data/bulletin.json';
-$posts = [];
-$post_cap = 200;
 
 $CATEGORIES = [
     'announcement' => 'Announcement',
@@ -36,111 +31,45 @@ $CATEGORIES = [
     'offering-help' => 'Offering Help',
 ];
 
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
-if (file_exists($DATA_FILE)) {
-    $json = file_get_contents($DATA_FILE);
-    if ($json !== false) {
-        $decoded = json_decode($json, true);
-        if (is_array($decoded)) {
-            $posts = $decoded;
-        } elseif (trim($json) !== '') {
-            error_log('PirateBox: bulletin.json failed to decode (' . json_last_error_msg() . '); showing empty board until the next successful write.');
-        }
-    }
-}
-
-// Used by javascript to fetch json data using ?fetch=1 (badge polling, same
-// technique as chat.php/messages.php).
+// Used by javascript to fetch json data using ?fetch=1 (no session needed).
 if (isset($_GET['fetch'])) {
     header('Content-Type: application/json');
-    echo json_encode($posts);
+    header('Cache-Control: no-store');
+    $out = [];
+    foreach (piratebox_board_public(piratebox_board_read('bulletin')) as $p) {
+        $out[] = $p + ['time' => piratebox_local_time_text((int) ($p['timestamp'] ?? 0))];
+    }
+    echo json_encode($out);
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['message']) && isset($_POST['name'])) {
-    if (empty($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', $_POST['csrf_token'])) {
+piratebox_form_session();
+$postError = null;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['message'], $_POST['name'])) {
+    $name = piratebox_board_text($_POST['name'], 32);
+    $content = piratebox_board_text($_POST['message'], 2000, true);
+    $category = is_string($_POST['category'] ?? null) && isset($CATEGORIES[$_POST['category']]) ? $_POST['category'] : 'info';
+
+    if (!piratebox_form_csrf_ok()) {
         http_response_code(403);
-        exit('Invalid CSRF token.');
-    }
-
-    $name = trim(strip_tags($_POST['name'] ?? ''));
-    $content = trim(strip_tags($_POST['message'] ?? ''));
-    $category = $_POST['category'] ?? 'info';
-    if (!isset($CATEGORIES[$category])) {
-        $category = 'info';
-    }
-
-    $name = mb_substr($name, 0, 32);
-    $content = mb_substr($content, 0, 2000);
-
-    if ($name === '') {
-        $name = 'Anonymous';
-    }
-
-    // Stage 24: same free-space guard as messages.php - checked before
-    // attempting the write, so genuine storage exhaustion produces an
-    // honest error rather than a silently dropped post.
-    if ($content !== '' && piratebox_low_storage(dirname($DATA_FILE))) {
-        $postError = 'Not enough free storage space is available to save this post right now. Please try again later, or let the PirateBox operator know storage is running low.';
+        $postError = piratebox_form_expired_message();
     } elseif ($content !== '') {
-        $lockHandle = fopen($DATA_FILE . '.lock', 'c');
-        if ($lockHandle !== false && flock($lockHandle, LOCK_EX)) {
-            $posts = [];
-            if (file_exists($DATA_FILE)) {
-                $json = file_get_contents($DATA_FILE);
-                if ($json !== false) {
-                    $decoded = json_decode($json, true);
-                    if (is_array($decoded)) {
-                        $posts = $decoded;
-                    } elseif (trim($json) !== '') {
-                        error_log('PirateBox: bulletin.json failed to decode (' . json_last_error_msg() . ') while posting; continuing from empty board.');
-                    }
-                }
-            }
-
-            $next_id = (!empty($posts) && isset($posts[0]['id'])) ? $posts[0]['id'] + 1 : 0;
-
-            $newPost = [
-                'id' => $next_id,
-                'name' => $name,
-                'category' => $category,
-                'message' => $content,
-                'timestamp' => time(),
-            ];
-
-            array_unshift($posts, $newPost);
-
-            if (count($posts) > $post_cap) {
-                $posts = array_slice($posts, 0, $post_cap);
-            }
-
-            foreach (glob($DATA_FILE . '.tmp.*') ?: [] as $staleTmp) {
-                if (is_file($staleTmp) && (time() - (int) filemtime($staleTmp)) > 300) {
-                    @unlink($staleTmp);
-                }
-            }
-
-            $tmpFile = $DATA_FILE . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
-            if (file_put_contents($tmpFile, json_encode($posts, JSON_PRETTY_PRINT)) !== false) {
-                if (!rename($tmpFile, $DATA_FILE)) {
-                    error_log("PirateBox: failed to rename $tmpFile to $DATA_FILE; the new bulletin post was not saved.");
-                    @unlink($tmpFile);
-                }
-            }
-
-            flock($lockHandle, LOCK_UN);
+        $r = piratebox_board_post('bulletin', ['name' => $name === '' ? 'Anonymous' : $name, 'category' => $category, 'message' => $content],
+            ['nonce' => $_POST['nonce'] ?? null]);
+        if ($r['ok']) {
+            header('Location: bulletin.php');
+            exit;
         }
-        if ($lockHandle !== false) {
-            fclose($lockHandle);
+        http_response_code($r['error'] === 'flood' ? 429 : ($r['error'] === 'storage' ? 507 : 500));
+        if ($r['error'] === 'flood') {
+            header('Retry-After: ' . (int) $r['retry_after']);
         }
-
-        header('Location: bulletin.php');
-        exit;
+        $postError = piratebox_form_error_message($r, 'post');
     }
 }
+$posts = piratebox_board_public(piratebox_board_read('bulletin'));
+$nonce = piratebox_form_nonce();
 ?>
 <!doctype html>
 <html lang="en"<?php require_once __DIR__ . '/../includes/season.php'; echo piratebox_season_html_attr(); ?>>
@@ -156,27 +85,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['message']) && isset($
 <body>
     <?php require_once __DIR__ . '/../includes/navbar.php'; ?>
     <h1>Community Bulletin Board</h1>
-    <p class="muted" style="text-align:center;">Announcements, local info, and requests/offers of help - visible to anyone connected to this PirateBox. Posts aren't private and aren't moderated beyond what an operator clears manually.</p>
+    <p class="muted" style="text-align:center;">Announcements, local info, and requests/offers of help - visible to anyone connected to this PirateBox. Posts aren't private. The operator can hide or remove posts.</p>
 
     <?php if ($postError !== null): ?>
-        <p style="text-align:center;"><strong class="status-bad"><?= htmlspecialchars($postError) ?></strong></p>
+        <p class="form-notice form-notice-bad" role="alert"><?= htmlspecialchars($postError) ?></p>
     <?php endif; ?>
 
-    <form id="bulletin-form" action="bulletin.php" method="post">
-        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+    <form id="bulletin-form" action="bulletin.php" method="post" data-submit-once>
+        <?= piratebox_form_hidden($nonce) ?>
         <label>Name:
-            <input type="text" name="name" placeholder="Anonymous" maxlength="32" value="<?= $postError !== null ? htmlspecialchars($_POST['name'] ?? '') : '' ?>">
+            <input type="text" name="name" placeholder="Anonymous" maxlength="32" value="<?= $postError !== null ? htmlspecialchars(piratebox_form_old('name')) : '' ?>">
         </label>
         <label>Category:
             <select name="category">
-                <?php $selectedCat = $postError !== null ? ($_POST['category'] ?? 'info') : 'info'; ?>
+                <?php $selectedCat = $postError !== null ? piratebox_form_old('category') : 'info'; ?>
                 <?php foreach ($CATEGORIES as $key => $label): ?>
                     <option value="<?= htmlspecialchars($key) ?>"<?= $key === $selectedCat ? ' selected' : '' ?>><?= htmlspecialchars($label) ?></option>
                 <?php endforeach; ?>
             </select>
         </label>
         <label>Message:
-            <textarea name="message" required rows="3" placeholder="What do you want the network to know?" maxlength="2000"><?= $postError !== null ? htmlspecialchars($_POST['message'] ?? '') : '' ?></textarea>
+            <textarea name="message" required rows="3" placeholder="What do you want the network to know?" maxlength="2000"><?= $postError !== null ? htmlspecialchars(piratebox_form_old('message')) : '' ?></textarea>
         </label>
         <button type="submit">Post to Bulletin Board</button>
         <div class="char-counter">
@@ -189,16 +118,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['message']) && isset($
             <p class="empty-state">No bulletin posts yet. Be the first!</p>
         <?php else: ?>
             <?php foreach ($posts as $post): ?>
-                <?php $cat = $CATEGORIES[$post['category'] ?? 'info'] ?? 'Info / Update'; ?>
+                <?php $catKey = isset($CATEGORIES[$post['category'] ?? '']) ? $post['category'] : 'info'; $cat = $CATEGORIES[$catKey]; ?>
                 <div class="message-card">
                     <div class="message-header">
                         <span class="message-name">
-                            <?= htmlspecialchars($post['name']) ?>
-                            <span class="bulletin-category bulletin-category-<?= htmlspecialchars($post['category'] ?? 'info') ?>"><?= htmlspecialchars($cat) ?></span>
+                            <?= htmlspecialchars((string) ($post['name'] ?? '')) ?>
+                            <span class="bulletin-category bulletin-category-<?= htmlspecialchars($catKey) ?>"><?= htmlspecialchars($cat) ?></span>
                         </span>
-                        <span class="message-time" data-timestamp="<?= $post['timestamp'] ?>"><?= date('Y-m-d H:i', $post['timestamp']) ?></span>
+                        <?= piratebox_local_time_html((int) ($post['timestamp'] ?? 0), 'message-time') ?>
                     </div>
-                    <div class="message-body"><?= htmlspecialchars($post['message']) ?></div>
+                    <div class="message-body"><?= htmlspecialchars((string) ($post['message'] ?? '')) ?></div>
                 </div>
             <?php endforeach; ?>
         <?php endif; ?>

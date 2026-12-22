@@ -1,0 +1,29 @@
+[Unit]
+Description=PirateBox: restore the saved Normal/Emergency mode at start-up (docs/EMERGENCY-MODE.md)
+# Before everything that reads /tmp/piratebox/mode, so the website, the OLED
+# and the LCD all start in the saved mode. /tmp/piratebox itself comes from
+# etc/tmpfiles.d/piratebox-tmp.conf (systemd-tmpfiles-setup.service).
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=nginx.service php8.4-fpm.service piratebox-oled.service piratebox-lcd.service piratebox-button.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/set_piratebox_mode.sh restore
+StateDirectory=piratebox-mode
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/tmp/piratebox /var/lib/piratebox-mode
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

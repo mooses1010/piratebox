@@ -188,6 +188,7 @@ def install(c, t, account_exists, ask=input):
         shutil.copyfile(os.path.join(REPO, n), t.path(n))
     for d in ("data", "data/fieldsync", "data/mesh", "public/uploads"):
         t.folder("var/www/html/" + d, 0o775, "www-data", "www-data")
+    t.folder("var/www/html/data/mode-request", 0o700, "www-data", "www-data")   # admin mode requests (docs/EMERGENCY-MODE.md)
     for name, text in (("qr-wifi", f"WIFI:T:nopass;S:{c.ssid};;"), ("qr-url", "http://piratebox/")):
         t.run("qrencode", "-o", t.path(f"var/www/html/public/assets/{name}.png"), "-s", "6", "-m", "2", text)
     t.write("var/www/html/includes/VERSION", f"{commit}  (installed {time.strftime('%Y-%m-%d %H:%M:%S %Z')})\n".encode(), 0o644, "www-data", "www-data")

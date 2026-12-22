@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 // "Switching off" on the admin page (docs/SAFE-SHUTDOWN.md). php tools/test_power_off_web.php
 
+// The note shows the device's zone (piratebox_local_date); the expected texts
+// below are in UTC, so pin it the way php.ini would, independent of this box.
+if (get_cfg_var('date.timezone') !== 'UTC') {
+    passthru(escapeshellarg(PHP_BINARY) . ' -d date.timezone=UTC ' . escapeshellarg(__FILE__), $rc);
+    exit($rc);
+}
 date_default_timezone_set('UTC');
 require __DIR__ . '/../var/www/html/includes/power_off.php';
 $bad = $n = 0;

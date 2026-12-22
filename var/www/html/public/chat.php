@@ -1,141 +1,79 @@
 <?php
 declare(strict_types=1);
-session_start();
-require_once __DIR__ . '/../includes/storage_guard.php';
+// Chat (data/chat.json, oldest first). Storage, IDs, flood limits and
+// moderation: includes/board.php; forms and expired sessions:
+// includes/forms.php; the live page: assets/community.js.
+require_once __DIR__ . '/../includes/board.php';
+require_once __DIR__ . '/../includes/forms.php';
+require_once __DIR__ . '/../includes/fieldtools_time.php';
 
-$postError = null;
-
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+function piratebox_chat_view(array $m): array
+{
+    return $m + ['time' => piratebox_local_time_text((int) ($m['timestamp'] ?? 0))];
 }
 
-$DATA_FILE = __DIR__ . '/../data/chat.json';
-$chat = [];
-$chat_size = 100;
-
-// Read file
-if (file_exists($DATA_FILE)) {
-    $json = file_get_contents($DATA_FILE);
-    if ($json !== false) {
-        $decoded = json_decode($json, true);
-        if (is_array($decoded)) {
-            $chat = $decoded;
-        } elseif (trim($json) !== '') {
-            // Non-empty but not valid JSON - surface this rather than
-            // silently starting over, so corruption is at least visible
-            // in the php-fpm log.
-            error_log('PirateBox: chat.json failed to decode (' . json_last_error_msg() . '); showing empty history until the next successful write.');
-        }
-    }
-}
-
-// Used by javascript to fetch json data using ?fetch=1
+// Polled by the open chat page every second or two (no session needed). The
+// ETag lets an unchanged chat answer "304 Not Modified" with no body.
 if (isset($_GET['fetch'])) {
+    $body = json_encode(array_map('piratebox_chat_view', piratebox_board_public(piratebox_board_read('chat'))));
+    $etag = '"' . substr(md5($body), 0, 16) . '"';
     header('Content-Type: application/json');
-    echo json_encode($chat);
+    header('Cache-Control: no-cache');
+    header('ETag: ' . $etag);
+    if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+        http_response_code(304);
+        exit;
+    }
+    echo $body;
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST["message"]) && isset($_POST["name"])) {
-    if (empty($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', $_POST['csrf_token'])) {
+piratebox_form_session();
+$postError = null;
+$wantsJson = piratebox_form_wants_json();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['message'], $_POST['name'])) {
+    // Same caps as the form's maxlength (32 / 2000). Text is stored as typed
+    // and escaped wherever it is shown.
+    $name = piratebox_board_text($_POST['name'], 32);
+    $message = piratebox_board_text($_POST['message'], 2000);
+
+    if (!piratebox_form_csrf_ok()) {
+        if ($wantsJson) {
+            // The page retries once with this token and the same nonce.
+            piratebox_form_json(403, ['ok' => false, 'error' => 'expired', 'csrf_token' => piratebox_form_session(),
+                'message' => 'Your session had expired. Reconnecting...']);
+            exit;
+        }
         http_response_code(403);
-        exit('Invalid CSRF token.');
-    }
-
-    $name = trim(strip_tags($_POST['name'] ?? ''));
-    $message = trim(strip_tags($_POST['message'] ?? ''));
-
-    // Server-side length caps matching the client-side maxlength attributes
-    // (32 / 2000) - those are a UX nicety, not a security boundary, since
-    // any raw POST can ignore them. Truncating rather than rejecting keeps
-    // this forgiving for a slightly-over-limit legitimate paste, while
-    // still bounding how much a single message can grow chat.json by.
-    $name = mb_substr($name, 0, 32);
-    $message = mb_substr($message, 0, 2000);
-
-    if ($name === '') {
-        $name = 'Anonymous';
-    }
-
-    // Stage 24: same free-space guard as messages.php/bulletin.php,
-    // checked before attempting the write. chat.php's own form submits via
-    // JS fetch() (see scripts.js) and, until now, never looked at the
-    // response at all - it optimistically rendered the sent message in the
-    // sender's own browser regardless of whether the server actually saved
-    // it, which is misleading under ANY server-side write failure, not
-    // just this one. Fixed together: this sets a real HTTP status
-    // (507 Insufficient Storage) that scripts.js now checks before doing
-    // that optimistic render, and also sets $postError below for the
-    // non-JS fallback (plain HTML form submit, page reload), which
-    // otherwise would have just silently reloaded with the message
-    // missing and no explanation - the same honest-error standard
-    // messages.php/bulletin.php already hold.
-    if ($message !== '' && piratebox_low_storage(dirname($DATA_FILE))) {
-        http_response_code(507);
-        $postError = 'Not enough free storage space is available to save this message right now. Please try again later, or let the PirateBox operator know storage is running low.';
+        $postError = piratebox_form_expired_message();
     } elseif ($message !== '') {
-        // Serialize concurrent writers with an exclusive lock, then re-read the
-        // file while holding it so we never overwrite another request's message
-        // (multiple people can post/poll within the same second).
-        $lockHandle = fopen($DATA_FILE . '.lock', 'c');
-        if ($lockHandle !== false && flock($lockHandle, LOCK_EX)) {
-            $chat = [];
-            if (file_exists($DATA_FILE)) {
-                $json = file_get_contents($DATA_FILE);
-                if ($json !== false) {
-                    $decoded = json_decode($json, true);
-                    if (is_array($decoded)) {
-                        $chat = $decoded;
-                    } elseif (trim($json) !== '') {
-                        error_log('PirateBox: chat.json failed to decode (' . json_last_error_msg() . ') while posting a new message; continuing from empty history.');
-                    }
-                }
-            }
-
-            $next_id = (count($chat) > 0) ? $chat[count($chat) - 1]["id"] + 1 : 0;
-
-            $newChat = [
-                "id" => $next_id,
-                "name" => $name,
-                "message" => $message,
-                "timestamp" => time()
-            ];
-
-            // Add to the end of the array (Newest last)
-            $chat[] = $newChat;
-
-            if (count($chat) > $chat_size) {
-                $chat = array_slice($chat, -$chat_size);
-            }
-
-            // Opportunistically clean up any stale temp files left behind by a
-            // previous crash/power-loss mid-write (harmless if none exist;
-            // safe to do here since we already hold the exclusive lock).
-            foreach (glob($DATA_FILE . '.tmp.*') ?: [] as $staleTmp) {
-                if (is_file($staleTmp) && (time() - (int) filemtime($staleTmp)) > 300) {
-                    @unlink($staleTmp);
-                }
-            }
-
-            // Atomic write: write to a temp file then rename over the real file,
-            // so concurrent unlocked readers (the ?fetch=1 poll) never see a
-            // partially-written file.
-            $tmpFile = $DATA_FILE . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
-            if (file_put_contents($tmpFile, json_encode($chat, JSON_PRETTY_PRINT)) !== false) {
-                if (!rename($tmpFile, $DATA_FILE)) {
-                    error_log("PirateBox: failed to rename $tmpFile to $DATA_FILE; the new message was not saved.");
-                    @unlink($tmpFile);
-                }
-            }
-
-            flock($lockHandle, LOCK_UN);
+        $r = piratebox_board_post('chat', ['name' => $name === '' ? 'Anonymous' : $name, 'message' => $message],
+            ['nonce' => $_POST['nonce'] ?? null]);
+        $status = $r['ok'] ? 200 : ($r['error'] === 'flood' ? 429 : ($r['error'] === 'storage' ? 507 : 500));
+        if (!$r['ok'] && $r['error'] === 'flood') {
+            header('Retry-After: ' . (int) $r['retry_after']);
         }
-        if ($lockHandle !== false) {
-            fclose($lockHandle);
+        if ($wantsJson) {
+            piratebox_form_json($status, $r['ok']
+                ? ['ok' => true, 'duplicate' => $r['duplicate'], 'item' => piratebox_chat_view(piratebox_board_public([$r['item']])[0] ?? $r['item'])]
+                : ['ok' => false, 'error' => $r['error'], 'retry_after' => $r['retry_after'] ?? null,
+                   'message' => piratebox_form_error_message($r, 'message')]);
+            exit;
         }
+        if ($r['ok']) {
+            header('Location: chat.php');
+            exit;
+        }
+        http_response_code($status);
+        $postError = piratebox_form_error_message($r, 'message');
+    } elseif ($wantsJson) {
+        piratebox_form_json(400, ['ok' => false, 'error' => 'empty', 'message' => 'Type a message first.']);
+        exit;
     }
 }
-
+$chat = piratebox_board_public(piratebox_board_read('chat'));
+$nonce = piratebox_form_nonce();
 ?>
 <!doctype html>
 <html lang="en"<?php require_once __DIR__ . '/../includes/season.php'; echo piratebox_season_html_attr(); ?>>
@@ -152,34 +90,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST["message"]) && isset($
     <?php require_once __DIR__ . '/../includes/navbar.php'; ?>
     <h1>Chat</h1>
     <?php if ($postError !== null): ?>
-        <p style="text-align:center;"><strong class="status-bad"><?= htmlspecialchars($postError) ?></strong></p>
+        <p class="form-notice form-notice-bad" role="alert"><?= htmlspecialchars($postError) ?></p>
     <?php endif; ?>
-    <p id="chat-post-error" class="status-bad" style="text-align:center;" hidden></p>
-    <ul id="chat" data-last-message-id="<?= !empty($chat) ? $chat[count($chat) - 1]['id'] : -1 ?>">
+    <p id="chat-post-error" class="form-notice form-notice-bad" role="alert" hidden></p>
+    <ul id="chat" aria-live="polite" data-last-message-id="<?= (int) piratebox_board_max_id($chat) ?>">
         <?php if (empty($chat)): ?>
             <li class="muted empty-state" style="text-align:center;">No messages yet - say hello!</li>
         <?php endif; ?>
         <?php foreach ($chat as $msg): ?>
-            <li>
+            <li data-id="<?= (int) ($msg['id'] ?? -1) ?>">
                 <small>
-                    <span class="chat-name"><?= htmlspecialchars($msg['name']) ?></span> (<span class="chat-timestamp" data-timestamp="<?= $msg['timestamp'] ?>"><?= date('Y-m-d H:i', $msg['timestamp']) ?></span>):
+                    <span class="chat-name"><?= htmlspecialchars((string) ($msg['name'] ?? '')) ?></span> (<?= piratebox_local_time_html((int) ($msg['timestamp'] ?? 0), 'chat-timestamp') ?>):
                 </small>
-                <span><?= htmlspecialchars($msg['message']) ?></span>
+                <span class="chat-text"><?= htmlspecialchars((string) ($msg['message'] ?? '')) ?></span>
             </li>
         <?php endforeach; ?>
-        <template>
-            <li class="pending">
-                <small>…</small>
-                <span>…</span>
-            </li>
-        </template>
     </ul>
 
-    <form id="chat-form" method="post" action="chat.php">
-        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+    <form id="chat-form" method="post" action="chat.php" data-submit-once>
+        <?= piratebox_form_hidden($nonce) ?>
         <div class="input-group">
-            <input type="text" name="name" placeholder="Anonymous" maxlength="32" value="<?= $postError !== null ? htmlspecialchars($_POST['name'] ?? '') : '' ?>">
-            <input type="text" name="message" placeholder="Message" maxlength="2000" autofocus value="<?= $postError !== null ? htmlspecialchars($_POST['message'] ?? '') : '' ?>">
+            <input type="text" name="name" placeholder="Anonymous" maxlength="32" value="<?= $postError !== null ? htmlspecialchars(piratebox_form_old('name')) : '' ?>">
+            <input type="text" name="message" placeholder="Message" maxlength="2000" autofocus value="<?= $postError !== null ? htmlspecialchars(piratebox_form_old('message')) : '' ?>">
             <button type="submit">Send</button>
         </div>
         <div class="char-counter">

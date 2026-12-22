@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../../includes/admin_channel.php';
+require_once __DIR__ . '/../../includes/fieldtools_time.php';
 piratebox_admin_session_start();
 
 // Operator GNSS page (2026-12-17, docs/GNSS-DESIGN.md): the full view and
@@ -114,7 +115,7 @@ $tick = static fn(string $k): string => $policy[$k] ? ' checked' : '';
             $g = static fn(string $k): string => htmlspecialchars($tt[$m['kind'] . '.' . $k] ?? '—');
             ?>
         <details class="trip-log">
-            <summary><strong><?= htmlspecialchars(piratebox_trip_name($m)) ?></strong> <?= htmlspecialchars(date('Y-m-d H:i', $m['started'])) ?>: <?= $g('dist') ?> in <?= $g('elapsed') ?><?= $m['how'] === 'switched off' ? ' <span class="muted">(closed because PirateBox was off for over 12 hours)</span>' : '' ?></summary>
+            <summary><strong><?= htmlspecialchars(piratebox_trip_name($m)) ?></strong> <?= htmlspecialchars(piratebox_local_date('Y-m-d H:i', $m['started'])) ?>: <?= $g('dist') ?> in <?= $g('elapsed') ?><?= $m['how'] === 'switched off' ? ' <span class="muted">(closed because PirateBox was off for over 12 hours)</span>' : '' ?></summary>
             <p>Moving <?= $g('moving') ?>, stopped <?= $g('stopped') ?>. Average <?= $g('avg_moving') ?> moving, <?= $g('avg') ?> with stops; top <?= $g('top') ?>.
                 Climbed <?= $g('up') ?>, descended <?= $g('down') ?>, between <?= $g('lo') ?> and <?= $g('hi') ?>.
                 Good fix <?= $g('coverage') ?> of the time. Battery energy <?= $g('energy') ?> (<?= $g('energy_per') ?>). Mesh stations heard: <?= $g('mesh') ?>.

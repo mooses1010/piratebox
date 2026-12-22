@@ -13,6 +13,10 @@ require_once __DIR__ . '/../../includes/hardware_wiring.php';
 require_once __DIR__ . '/../../includes/temp_unit.php';
 require_once __DIR__ . '/../../includes/ups.php';
 require_once __DIR__ . '/../../includes/power_off.php';
+require_once __DIR__ . '/../../includes/board.php';
+require_once __DIR__ . '/../../includes/mode.php';
+require_once __DIR__ . '/../../includes/fieldtools_time.php';
+require_once __DIR__ . '/../../includes/uploads_moderation.php';
 
 // PirateBox admin/status page - Phase 4.
 //
@@ -52,70 +56,11 @@ if (empty($_SESSION['csrf_token'])) {
 
 $UPLOAD_DIR = __DIR__ . '/../uploads';
 $DATA_DIR = __DIR__ . '/../../data';
-$CHAT_FILE = $DATA_DIR . '/chat.json';
-$MESSAGES_FILE = $DATA_DIR . '/messages.json';
-$BULLETIN_FILE = $DATA_DIR . '/bulletin.json';
-$RECOVERY_FILE = $DATA_DIR . '/recovery-messages.json';
 
 $actionResult = null;
 
-/**
- * Stage 16: read the recovery-messages store the same defensive way every
- * other JSON loader in this project does - missing/corrupt file is never
- * fatal, just an empty list.
- */
-function loadRecoveryMessages(string $path): array
-{
-    if (!file_exists($path)) return [];
-    $raw = @file_get_contents($path);
-    if ($raw === false) return [];
-    $decoded = json_decode($raw, true);
-    return is_array($decoded) ? $decoded : [];
-}
-
-/**
- * Stage 16: atomic write, same temp-file-then-rename pattern as every
- * other JSON store this app writes.
- */
-function saveRecoveryMessages(string $path, array $entries): bool
-{
-    $tmpFile = $path . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
-    if (file_put_contents($tmpFile, json_encode($entries, JSON_PRETTY_PRINT)) === false) {
-        return false;
-    }
-    if (!rename($tmpFile, $path)) {
-        @unlink($tmpFile);
-        return false;
-    }
-    return true;
-}
-
-/**
- * Atomically replace a JSON data file with an empty array, under the same
- * exclusive lock chat.php/messages.php use for writes. Mirrors Phase 1's
- * write path exactly (temp file + rename) so a reader polling ?fetch=1
- * never sees a partial file, and never races a concurrent post.
- */
-function clearJsonFile(string $dataFile): bool
-{
-    $lockHandle = fopen($dataFile . '.lock', 'c');
-    if ($lockHandle === false) {
-        return false;
-    }
-    $ok = false;
-    if (flock($lockHandle, LOCK_EX)) {
-        $tmpFile = $dataFile . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
-        if (file_put_contents($tmpFile, '[]') !== false) {
-            $ok = rename($tmpFile, $dataFile);
-            if (!$ok) {
-                @unlink($tmpFile);
-            }
-        }
-        flock($lockHandle, LOCK_UN);
-    }
-    fclose($lockHandle);
-    return $ok;
-}
+// Community boards (chat, logbook, bulletin, Lost & Found) are read and
+// written only through includes/board.php (locks, ID counter, hiding).
 
 /** Delete every regular file directly inside the uploads directory. */
 function purgeUploadsDir(string $uploadDir): array
@@ -144,71 +89,79 @@ function purgeUploadsDir(string $uploadDir): array
 // irreversible (an admin can reply again to correct a mistake), so it's
 // deliberately NOT in this set - it still requires the same CSRF token,
 // same as everything else here.
+/** A Lost & Found time in PirateBox's zone; old entries hold only UTC text. */
+function piratebox_admin_recovery_time(array $e, string $which): string
+{
+    $unix = $e[$which . '_unix'] ?? null;
+    if (!is_int($unix) && is_string($e[$which] ?? null)) {
+        $dt = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $e[$which], new DateTimeZone('UTC'));
+        $unix = $dt ? $dt->getTimestamp() : null;
+    }
+    return is_int($unix) ? piratebox_local_time_html($unix, 'message-time') : '';
+}
+
 $CONFIRM_REQUIRED_ACTIONS = ['clear_chat', 'clear_messages', 'clear_bulletin', 'purge_uploads', 'purge_recovery_one', 'purge_recovery_all'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (empty($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', $_POST['csrf_token'])) {
-        http_response_code(403);
-        exit('Invalid CSRF token.');
-    }
     $action = $_POST['action'] ?? '';
-    if (in_array($action, $CONFIRM_REQUIRED_ACTIONS, true) && empty($_POST['confirm'])) {
+    if (empty($_POST['csrf_token']) || !is_string($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', $_POST['csrf_token'])) {
+        // The page was open past the session lifetime (2026-12-21): say so
+        // and change nothing, instead of a bare "Invalid CSRF token."
+        http_response_code(403);
+        $actionResult = ['ok' => false, 'msg' => 'This page had been open a long time, so its security check had run out. Nothing was changed - please try again.'];
+        $csrfExpired = true;
+    } elseif (in_array($action, $CONFIRM_REQUIRED_ACTIONS, true) && empty($_POST['confirm'])) {
         $actionResult = ['ok' => false, 'msg' => 'Action not confirmed - nothing was done.'];
     } else {
         switch ($action) {
             case 'clear_chat':
-                $actionResult = clearJsonFile($CHAT_FILE)
+                // Clearing keeps each board's ID counter (includes/board.php),
+                // so visitors' open pages and unread badges stay right.
+                $actionResult = piratebox_board_clear('chat')
                     ? ['ok' => true, 'msg' => 'Chat history cleared.']
                     : ['ok' => false, 'msg' => 'Failed to clear chat history.'];
                 break;
             case 'clear_messages':
-                $actionResult = clearJsonFile($MESSAGES_FILE)
+                $actionResult = piratebox_board_clear('logbook')
                     ? ['ok' => true, 'msg' => 'Logbook entries cleared.']
                     : ['ok' => false, 'msg' => 'Failed to clear the logbook.'];
                 break;
             case 'clear_bulletin':
-                $actionResult = clearJsonFile($BULLETIN_FILE)
+                $actionResult = piratebox_board_clear('bulletin')
                     ? ['ok' => true, 'msg' => 'Bulletin board posts cleared.']
                     : ['ok' => false, 'msg' => 'Failed to clear bulletin board.'];
                 break;
             case 'purge_uploads':
+                // Hidden files (uploads/.hidden/) are uploads too.
                 [$deleted, $failed] = purgeUploadsDir($UPLOAD_DIR);
+                [$deletedHidden, $failedHidden] = purgeUploadsDir(piratebox_uploads_hidden_dir());
+                $deleted += $deletedHidden;
+                $failed += $failedHidden;
                 $actionResult = ['ok' => $failed === 0, 'msg' => "Deleted $deleted uploaded file(s)." . ($failed > 0 ? " $failed could not be deleted." : '')];
                 break;
             case 'reply_recovery':
-                $code = strtoupper(trim($_POST['code'] ?? ''));
-                $replyText = mb_substr(trim(strip_tags($_POST['reply'] ?? '')), 0, 1000);
-                $entries = loadRecoveryMessages($RECOVERY_FILE);
-                $found = false;
-                foreach ($entries as &$e) {
-                    if (($e['code'] ?? null) === $code) {
-                        $e['reply'] = $replyText !== '' ? $replyText : null;
-                        $e['replied_at'] = $replyText !== '' ? date('Y-m-d H:i') : null;
-                        $e['status'] = $replyText !== '' ? 'replied' : 'new';
-                        $found = true;
-                        break;
-                    }
-                }
-                unset($e);
-                if ($found && saveRecoveryMessages($RECOVERY_FILE, $entries)) {
-                    $actionResult = ['ok' => true, 'msg' => "Reply saved for $code."];
-                } else {
-                    $actionResult = ['ok' => false, 'msg' => 'Could not save reply (message not found or write failed).'];
-                }
+                $code = strtoupper(trim((string) ($_POST['code'] ?? '')));
+                $replyText = piratebox_board_text($_POST['reply'] ?? '', 1000, true);
+                $now = time();
+                $saved = piratebox_board_update('found', $code, static function (array &$e) use ($replyText, $now) {
+                    $e['reply'] = $replyText !== '' ? $replyText : null;
+                    // UTC text kept for older readers; the Unix time is what is shown.
+                    $e['replied_at'] = $replyText !== '' ? gmdate('Y-m-d H:i', $now) : null;
+                    $e['replied_at_unix'] = $replyText !== '' ? $now : null;
+                    $e['status'] = $replyText !== '' ? 'replied' : 'new';
+                });
+                $actionResult = $saved
+                    ? ['ok' => true, 'msg' => "Reply saved for $code."]
+                    : ['ok' => false, 'msg' => 'Could not save reply (message not found or write failed).'];
                 break;
             case 'purge_recovery_one':
-                $code = strtoupper(trim($_POST['code'] ?? ''));
-                $entries = loadRecoveryMessages($RECOVERY_FILE);
-                $before = count($entries);
-                $entries = array_values(array_filter($entries, fn($e) => ($e['code'] ?? null) !== $code));
-                if (count($entries) < $before && saveRecoveryMessages($RECOVERY_FILE, $entries)) {
-                    $actionResult = ['ok' => true, 'msg' => "Deleted recovery message $code."];
-                } else {
-                    $actionResult = ['ok' => false, 'msg' => 'Message not found or delete failed.'];
-                }
+                $code = strtoupper(trim((string) ($_POST['code'] ?? '')));
+                $actionResult = piratebox_board_delete('found', $code)
+                    ? ['ok' => true, 'msg' => "Deleted recovery message $code."]
+                    : ['ok' => false, 'msg' => 'Message not found or delete failed.'];
                 break;
             case 'purge_recovery_all':
-                $actionResult = saveRecoveryMessages($RECOVERY_FILE, [])
+                $actionResult = piratebox_board_clear('found')
                     ? ['ok' => true, 'msg' => 'All recovery messages cleared.']
                     : ['ok' => false, 'msg' => 'Failed to clear recovery messages.'];
                 break;
@@ -260,7 +213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$recoveryMessages = array_reverse(loadRecoveryMessages($RECOVERY_FILE));
+$recoveryMessages = array_reverse(piratebox_board_read('found'));
 
 // --- Gather status information (all read-only) ---
 
@@ -372,6 +325,8 @@ $connStats = piratebox_get_connection_stats();
             <li><a href="/admin/oled.php">OLED</a> <span class="muted">(presentation, preview, gallery)</span></li>
             <li><a href="/admin/lcd.php">LCD</a> <span class="muted">(optional 20x4 display, preview)</span></li>
             <li><a href="/admin/panel.php">Touch panel</a> <span class="muted">(keys and menus, lock, preview, labels)</span></li>
+            <li><a href="/admin/mode.php">Normal / Emergency Mode</a> <span class="muted">(see and switch, saved across restarts)</span></li>
+            <li><a href="/admin/community.php">Community moderation</a> <span class="muted">(hide, restore or delete single messages, posts and files)</span></li>
             <li><a href="/admin/local-info.php">Local Information</a> <span class="muted">(regional pack, edits, import/export)</span></li>
             <li><a href="/admin/uplink.php">Wi-Fi uplink</a> <span class="muted">(optional)</span></li>
             <li><a href="/">Back to PirateBox</a></li>
@@ -381,13 +336,17 @@ $connStats = piratebox_get_connection_stats();
     <?= piratebox_admin_channel_banner() ?>
 
     <?php if ($actionResult !== null): ?>
-        <p style="text-align:center;">
-            <strong class="<?= $actionResult['ok'] ? 'status-ok' : 'status-bad' ?>"><?= htmlspecialchars($actionResult['msg']) ?></strong>
-        </p>
+        <p class="form-notice form-notice-<?= $actionResult['ok'] ? 'good' : 'bad' ?>" role="status"><?= htmlspecialchars($actionResult['msg']) ?></p>
     <?php endif; ?>
 
     <h2 class="admin-section-heading">System status <span class="section-tag">read-only</span></h2>
     <div class="stat-grid">
+        <?php $adminMode = piratebox_get_mode(); $adminModeState = piratebox_mode_state(); ?>
+        <div class="stat-card">
+            <span class="stat-label">Mode</span>
+            <span class="stat-value <?= $adminMode === PIRATEBOX_MODE_EMERGENCY ? 'status-bad' : 'status-ok' ?>"><?= $adminMode === PIRATEBOX_MODE_EMERGENCY ? 'Emergency' : 'Normal' ?></span>
+            <span class="stat-sub"><?= $adminModeState === null ? 'not saved across restarts yet' : (!empty($adminModeState['saved']) ? 'saved for the next start' : 'NOT saved') ?> - <a href="/admin/mode.php">details / switch</a></span>
+        </div>
         <div class="stat-card">
             <span class="stat-label">Storage free</span>
             <span class="stat-value"><?= piratebox_fmt_bytes($diskFree !== false ? (int) $diskFree : null) ?></span>
@@ -452,7 +411,7 @@ $connStats = piratebox_get_connection_stats();
                 <span class="stat-value <?= $tlsInfo['enforced'] ? 'status-ok' : '' ?>"><?= $tlsInfo['enforced'] ? 'redirected' : 'still open' ?></span>
                 <span class="stat-sub"><?= $tlsInfo['enforced'] ? 'password never asked over HTTP' : 'enforce once HTTPS works for you' ?></span></div>
             <div class="stat-card"><span class="stat-label">Server certificate</span>
-                <span class="stat-value"><?= htmlspecialchars((string) ($tlsInfo['server_not_after'] ? date('Y-m-d', (int) strtotime($tlsInfo['server_not_after'])) : '?')) ?></span>
+                <span class="stat-value"><?= htmlspecialchars((string) ($tlsInfo['server_not_after'] ? piratebox_local_date('Y-m-d', (int) strtotime($tlsInfo['server_not_after'])) : '?')) ?></span>
                 <span class="stat-sub">expires; renew: <code>sudo ./setup_piratebox_admin_tls.sh renew</code></span></div>
         </div>
         <?php foreach (piratebox_admin_tls_notes($tlsInfo) as $tlsNote): ?>
@@ -622,7 +581,7 @@ $connStats = piratebox_get_connection_stats();
     <?php if (!$deviceMemory['available']): ?>
         <p class="muted" style="text-align:center;">Not currently available - the deployed status helper hasn't been updated to write this yet (a pending install step, same situation the time-source status hit once - see docs/OPERATIONAL-DECISIONS.md). Nothing is fabricated in its place.</p>
     <?php else: ?>
-        <p class="muted" style="text-align:center;">docs/DEVICE-MEMORY-DESIGN.md's Operational History class - boot/undervoltage <em>events</em> only, never raw per-second telemetry. History recorded since <?= $deviceMemory['history_started_at'] !== null ? htmlspecialchars(date('Y-m-d H:i', $deviceMemory['history_started_at'])) : 'unknown' ?>.</p>
+        <p class="muted" style="text-align:center;">docs/DEVICE-MEMORY-DESIGN.md's Operational History class - boot/undervoltage <em>events</em> only, never raw per-second telemetry. History recorded since <?= $deviceMemory['history_started_at'] !== null ? htmlspecialchars(piratebox_local_date('Y-m-d H:i', $deviceMemory['history_started_at'])) : 'unknown' ?>.</p>
         <div class="stat-grid">
             <div class="stat-card">
                 <span class="stat-label">Boots recorded</span>
@@ -630,7 +589,7 @@ $connStats = piratebox_get_connection_stats();
             </div>
             <div class="stat-card">
                 <span class="stat-label">Last boot</span>
-                <span class="stat-value"><?= $deviceMemory['last_boot_at'] !== null ? htmlspecialchars(date('Y-m-d H:i', $deviceMemory['last_boot_at'])) : 'none recorded' ?></span>
+                <span class="stat-value"><?= $deviceMemory['last_boot_at'] !== null ? htmlspecialchars(piratebox_local_date('Y-m-d H:i', $deviceMemory['last_boot_at'])) : 'none recorded' ?></span>
             </div>
             <div class="stat-card">
                 <span class="stat-label">Undervoltage events (90d)</span>
@@ -643,7 +602,7 @@ $connStats = piratebox_get_connection_stats();
         <?php if ($reviewBoundary === null): ?>
             <p class="muted" style="text-align:center;">Never marked reviewed - the totals above already show everything on record.</p>
         <?php else: ?>
-            <p class="muted" style="text-align:center;">Since <?= htmlspecialchars(date('Y-m-d H:i', $reviewBoundary)) ?>: <strong><?= (int) $memorySince['boots_since'] ?></strong> boot(s), <strong class="<?= ($memorySince['undervoltage_events_since'] ?? 0) > 0 ? 'status-bad' : '' ?>"><?= (int) $memorySince['undervoltage_events_since'] ?></strong> undervoltage event(s), <strong><?= count($memorySince['power_events_since'] ?? []) ?></strong> UPS power event(s).</p>
+            <p class="muted" style="text-align:center;">Since <?= htmlspecialchars(piratebox_local_date('Y-m-d H:i', $reviewBoundary)) ?>: <strong><?= (int) $memorySince['boots_since'] ?></strong> boot(s), <strong class="<?= ($memorySince['undervoltage_events_since'] ?? 0) > 0 ? 'status-bad' : '' ?>"><?= (int) $memorySince['undervoltage_events_since'] ?></strong> undervoltage event(s), <strong><?= count($memorySince['power_events_since'] ?? []) ?></strong> UPS power event(s).</p>
         <?php endif; ?>
         <?php
         $powerEventLabels = [
@@ -671,7 +630,7 @@ $connStats = piratebox_get_connection_stats();
             <h3 style="text-align:center;">Recent UPS power events</h3>
             <ul class="muted" style="max-width:32rem;margin:0 auto;">
                 <?php foreach ($recentPowerEvents as $e): ?>
-                    <li><?= htmlspecialchars(date('Y-m-d H:i', $e['t'])) ?> - <?= htmlspecialchars($powerEventLabels[$e['type']] ?? $e['type']) ?><?= isset($e['v']) ? ' (' . number_format($e['v'], 2) . ' V)' : '' ?></li>
+                    <li><?= htmlspecialchars(piratebox_local_date('Y-m-d H:i', $e['t'])) ?> - <?= htmlspecialchars($powerEventLabels[$e['type']] ?? $e['type']) ?><?= isset($e['v']) ? ' (' . number_format($e['v'], 2) . ' V)' : '' ?></li>
                 <?php endforeach; ?>
             </ul>
         <?php endif; ?>
@@ -693,9 +652,9 @@ $connStats = piratebox_get_connection_stats();
                     <div class="message-header">
                         <span class="message-name">
                             <?= htmlspecialchars($rm['code'] ?? '?') ?>
-                            <span class="stat-sub"><?= ($rm['status'] ?? 'new') === 'replied' ? '(replied)' : '(new)' ?></span>
+                            <span class="stat-sub"><?= ($rm['status'] ?? 'new') === 'replied' ? '(replied)' : '(new)' ?><?= !empty($rm['hidden']) ? ' (hidden - <a href="/admin/community.php?board=found">restore</a>)' : '' ?></span>
                         </span>
-                        <span class="message-time"><?= htmlspecialchars($rm['submitted_at'] ?? '') ?></span>
+                        <?= piratebox_admin_recovery_time($rm, 'submitted_at') ?>
                     </div>
                     <div class="message-body"><?= htmlspecialchars($rm['message'] ?? '') ?></div>
                     <?php if (!empty($rm['contact'])): ?>
@@ -705,7 +664,7 @@ $connStats = piratebox_get_connection_stats();
                         <div class="message-card" style="border-left-color:#4ade80;">
                             <div class="message-header">
                                 <span class="message-name">Your reply</span>
-                                <span class="message-time"><?= htmlspecialchars($rm['replied_at'] ?? '') ?></span>
+                                <?= piratebox_admin_recovery_time($rm, 'replied_at') ?>
                             </div>
                             <div class="message-body"><?= htmlspecialchars($rm['reply']) ?></div>
                         </div>
@@ -714,7 +673,7 @@ $connStats = piratebox_get_connection_stats();
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
                         <input type="hidden" name="action" value="reply_recovery">
                         <input type="hidden" name="code" value="<?= htmlspecialchars($rm['code'] ?? '') ?>">
-                        <label>Reply <textarea name="reply" maxlength="1000" rows="2"><?= htmlspecialchars($rm['reply'] ?? '') ?></textarea></label>
+                        <label>Reply <textarea name="reply" maxlength="1000" rows="2"><?= htmlspecialchars(!empty($csrfExpired) && ($_POST['action'] ?? '') === 'reply_recovery' && ($_POST['code'] ?? '') === ($rm['code'] ?? null) ? (string) ($_POST['reply'] ?? '') : (string) ($rm['reply'] ?? '')) ?></textarea></label>
                         <button type="submit">Save Reply</button>
                     </form>
                     <form method="post" class="admin-action-form" style="max-width:none;" onsubmit="return confirm('Delete this recovery message? This cannot be undone.');">
@@ -802,13 +761,14 @@ $connStats = piratebox_get_connection_stats();
         </form>
     </div>
 
-    <div class="maintenance-zone">
+    <div class="maintenance-zone" id="maintenance">
         <h2 class="admin-section-heading">Destructive maintenance <span class="section-tag">irreversible</span></h2>
         <p class="maintenance-warning">
             Each action below is independent and does exactly what it says - clearing
             chat does not touch the logbook or uploads, and vice versa. Every action
             requires the checkbox below AND a confirmation dialog, and cannot be
-            undone. Service restarts and reboot are intentionally not available
+            undone. To take down a single message, post or file reversibly, use
+            <a href="/admin/community.php">Community moderation</a> instead. Service restarts and reboot are intentionally not available
             here; see the README for the SSH commands.
         </p>
         <div class="admin-actions">

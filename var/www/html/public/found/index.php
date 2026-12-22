@@ -1,7 +1,10 @@
 <?php
 declare(strict_types=1);
-session_start();
 require_once __DIR__ . '/../../includes/device_id.php';
+require_once __DIR__ . '/../../includes/board.php';
+require_once __DIR__ . '/../../includes/forms.php';
+require_once __DIR__ . '/../../includes/fieldtools_time.php';
+piratebox_form_session();
 
 // Found Device / Local Recovery Messages (Stage 16).
 //
@@ -12,29 +15,14 @@ require_once __DIR__ . '/../../includes/device_id.php';
 // is entirely optional. Messages never leave this device - there is no
 // Internet connection for them to leave over in the first place.
 //
-// Rate-limiting is intentionally simple and non-invasive: a short global
-// cooldown between accepted submissions (checked against the store's own
-// last entry, under the same lock already used for the write - no new
-// per-client tracking file), and a session-only cooldown on lookups. No
-// IP logging, no device fingerprinting, minimal metadata collected.
+// Since 2026-12-21 (docs/COMMUNITY-BOARDS.md) storage is the shared
+// includes/board.php (same file and fields as before, plus an ID). Limits
+// are per visitor device (salted, daily-forgotten hash - includes/flood.php)
+// instead of the old global 30-second cooldown, with which one visitor could
+// keep everyone else from leaving a message; the box holds at most 300
+// messages and then refuses new ones rather than dropping old ones.
 
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
-$DATA_FILE = __DIR__ . '/../../data/recovery-messages.json';
-$SUBMIT_COOLDOWN_SECONDS = 30;
-$LOOKUP_COOLDOWN_SECONDS = 5;
 $CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // no 0/O/1/I/L - easy to read/type back
-
-function recovery_load(string $path): array
-{
-    if (!file_exists($path)) return [];
-    $raw = @file_get_contents($path);
-    if ($raw === false) return [];
-    $decoded = json_decode($raw, true);
-    return is_array($decoded) ? $decoded : [];
-}
 
 function recovery_gen_code(string $alphabet): string
 {
@@ -49,73 +37,87 @@ function recovery_gen_code(string $alphabet): string
     return $part(4) . '-' . $part(2);
 }
 
+/** "H7K2MQ", " h7k2-mq " -> "H7K2-MQ"; anything else unchanged (and not found). */
+function recovery_norm_code(string $in): string
+{
+    $c = strtoupper((string) preg_replace('/[\s-]+/', '', $in));
+    return strlen($c) === 6 ? substr($c, 0, 4) . '-' . substr($c, 4) : $c;
+}
+
+/**
+ * When an entry was written or answered, in PirateBox's own zone. Newer
+ * entries carry Unix times; older ones only a "Y-m-d H:i" text written in
+ * UTC (PHP's zone on this box), read back as UTC so their moment is kept.
+ */
+function recovery_time(array $e, string $which): string
+{
+    $unix = $e[$which . '_unix'] ?? null;
+    if (!is_int($unix)) {
+        $text = $e[$which] ?? null;
+        $dt = is_string($text) ? DateTimeImmutable::createFromFormat('!Y-m-d H:i', $text, new DateTimeZone('UTC')) : false;
+        $unix = $dt ? $dt->getTimestamp() : null;
+    }
+    return $unix === null ? '' : piratebox_local_time_html($unix, 'message-time');
+}
+
 $submitResult = null; // ['ok' => bool, 'msg' => string, 'code' => ?string]
 $lookupResult = null; // ['found' => bool, 'entry' => ?array]
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (empty($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', $_POST['csrf_token'])) {
-        http_response_code(403);
-        exit('Invalid CSRF token.');
-    }
-
     $action = $_POST['action'] ?? '';
+    $csrfOk = piratebox_form_csrf_ok();
 
     if ($action === 'submit_recovery') {
-        $message = trim(strip_tags($_POST['message'] ?? ''));
-        $contact = trim(strip_tags($_POST['contact'] ?? ''));
-        $message = mb_substr($message, 0, 1000);
-        $contact = mb_substr($contact, 0, 200);
+        $message = piratebox_board_text($_POST['message'] ?? '', 1000, true);
+        $contact = piratebox_board_text($_POST['contact'] ?? '', 200);
 
-        if ($message === '') {
+        if (!$csrfOk) {
+            http_response_code(403);
+            $submitResult = ['ok' => false, 'msg' => piratebox_form_expired_message(), 'code' => null];
+        } elseif ($message === '') {
             $submitResult = ['ok' => false, 'msg' => 'Please enter a message before submitting.', 'code' => null];
         } else {
-            $lockHandle = fopen($DATA_FILE . '.lock', 'c');
-            if ($lockHandle !== false && flock($lockHandle, LOCK_EX)) {
-                $entries = recovery_load($DATA_FILE);
-
-                $lastSubmitted = !empty($entries) ? (int) ($entries[count($entries) - 1]['submitted_at_unix'] ?? 0) : 0;
-                if (time() - $lastSubmitted < $SUBMIT_COOLDOWN_SECONDS) {
-                    $submitResult = ['ok' => false, 'msg' => 'Please wait a moment before submitting another message.', 'code' => null];
-                } else {
+            $now = time();
+            $r = piratebox_board_post('found', [], [
+                'nonce' => $_POST['nonce'] ?? null,
+                'now' => $now,
+                'build' => static function (array $entries) use ($CODE_ALPHABET, $message, $contact, $now): array {
+                    $taken = array_flip(array_map(static fn($e) => (string) ($e['code'] ?? ''), $entries));
                     do {
                         $code = recovery_gen_code($CODE_ALPHABET);
-                    } while (array_filter($entries, fn($e) => ($e['code'] ?? null) === $code));
-
-                    $entries[] = [
+                    } while (isset($taken[$code]));
+                    return [
                         'code' => $code,
                         'message' => $message,
                         'contact' => $contact,
-                        'submitted_at' => date('Y-m-d H:i'),
-                        'submitted_at_unix' => time(),
+                        // Kept for older readers: UTC text, as always.
+                        'submitted_at' => gmdate('Y-m-d H:i', $now),
+                        'submitted_at_unix' => $now,
                         'reply' => null,
                         'replied_at' => null,
                         'status' => 'new',
                     ];
-
-                    $tmpFile = $DATA_FILE . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
-                    if (file_put_contents($tmpFile, json_encode($entries, JSON_PRETTY_PRINT)) !== false) {
-                        if (rename($tmpFile, $DATA_FILE)) {
-                            $submitResult = ['ok' => true, 'msg' => 'Message received - thank you.', 'code' => $code];
-                        } else {
-                            @unlink($tmpFile);
-                            $submitResult = ['ok' => false, 'msg' => 'Something went wrong saving your message - please try again.', 'code' => null];
-                        }
-                    }
-                }
-                flock($lockHandle, LOCK_UN);
+                },
+            ]);
+            if ($r['ok']) {
+                $submitResult = ['ok' => true, 'msg' => 'Message received - thank you.', 'code' => (string) ($r['item']['code'] ?? '')];
+            } else {
+                http_response_code($r['error'] === 'flood' ? 429 : ($r['error'] === 'storage' ? 507 : 500));
+                $submitResult = ['ok' => false, 'msg' => piratebox_form_error_message($r, 'message'), 'code' => null];
             }
-            if ($lockHandle !== false) fclose($lockHandle);
         }
     } elseif ($action === 'lookup_recovery') {
-        $lastLookup = (int) ($_SESSION['recovery_last_lookup'] ?? 0);
-        if (time() - $lastLookup < $LOOKUP_COOLDOWN_SECONDS) {
+        if (!$csrfOk) {
+            http_response_code(403);
+            $lookupResult = ['found' => false, 'entry' => null, 'expired' => true];
+        } elseif (piratebox_flood_hit('found-lookup', piratebox_flood_client(), PIRATEBOX_FOUND_LOOKUP_FLOOD, time()) > 0) {
+            http_response_code(429);
             $lookupResult = ['found' => false, 'entry' => null, 'throttled' => true];
         } else {
-            $_SESSION['recovery_last_lookup'] = time();
-            $codeInput = strtoupper(trim($_POST['code'] ?? ''));
-            $entries = recovery_load($DATA_FILE);
+            $codeInput = recovery_norm_code(is_string($_POST['code'] ?? null) ? $_POST['code'] : '');
             $match = null;
-            foreach ($entries as $e) {
+            // Hidden messages are treated as unknown codes.
+            foreach (piratebox_board_public(piratebox_board_read('found')) as $e) {
                 if (($e['code'] ?? null) === $codeInput) {
                     $match = $e;
                     break;
@@ -125,6 +127,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
+$submitFailed = $submitResult !== null && !$submitResult['ok'];
+$nonce = piratebox_form_nonce();
 
 $deviceId = piratebox_get_device_id();
 ?>
@@ -165,7 +169,7 @@ $deviceId = piratebox_get_device_id();
         <p class="muted">Messages are stored locally on this PirateBox and are not transmitted over the Internet - there's no connection for them to leave over. The operator reviews messages here and decides whether and how to respond. Your contact information is entirely optional.</p>
 
         <?php if ($submitResult !== null): ?>
-            <p style="text-align:center;"><strong class="<?= $submitResult['ok'] ? 'status-ok' : 'status-bad' ?>"><?= htmlspecialchars($submitResult['msg']) ?></strong></p>
+            <p class="form-notice form-notice-<?= $submitResult['ok'] ? 'good' : 'bad' ?>" role="<?= $submitResult['ok'] ? 'status' : 'alert' ?>"><?= htmlspecialchars($submitResult['msg']) ?></p>
             <?php if ($submitResult['ok'] && $submitResult['code']): ?>
                 <div class="help-note">
                     <p><strong>Your recovery code:</strong> <span class="help-url"><?= htmlspecialchars($submitResult['code']) ?></span></p>
@@ -174,14 +178,14 @@ $deviceId = piratebox_get_device_id();
             <?php endif; ?>
         <?php endif; ?>
 
-        <form method="post">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+        <form method="post" data-submit-once>
+            <?= piratebox_form_hidden($submitFailed ? $nonce : piratebox_form_nonce_new()) ?>
             <input type="hidden" name="action" value="submit_recovery">
             <label>Your message
-                <textarea name="message" maxlength="1000" rows="4" required placeholder="e.g. I found this near ___. It looked safe so I left it there."></textarea>
+                <textarea name="message" maxlength="1000" rows="4" required placeholder="e.g. I found this near ___. It looked safe so I left it there."><?= $submitFailed ? htmlspecialchars(piratebox_form_old('message')) : '' ?></textarea>
             </label>
             <label>Contact info (optional)
-                <input type="text" name="contact" maxlength="200" placeholder="Only if you want a way to be reached - entirely optional">
+                <input type="text" name="contact" maxlength="200" placeholder="Only if you want a way to be reached - entirely optional" value="<?= $submitFailed ? htmlspecialchars(piratebox_form_old('contact')) : '' ?>">
             </label>
             <button type="submit">Send Message</button>
         </form>
@@ -192,37 +196,39 @@ $deviceId = piratebox_get_device_id();
         <p class="muted">Enter the recovery code you received when you submitted a message.</p>
 
         <?php if ($lookupResult !== null): ?>
-            <?php if (!empty($lookupResult['throttled'])): ?>
-                <p style="text-align:center;"><strong class="status-bad">Please wait a moment before trying again.</strong></p>
+            <?php if (!empty($lookupResult['expired'])): ?>
+                <p class="form-notice form-notice-bad" role="alert">This page was open for a long time, so its security check had run out. Your code is still in the box - press Check again.</p>
+            <?php elseif (!empty($lookupResult['throttled'])): ?>
+                <p class="form-notice form-notice-bad" role="alert">That is a lot of tries in a short time. Please wait a minute and try again.</p>
             <?php elseif ($lookupResult['found']): ?>
                 <div class="message-card">
                     <div class="message-header">
                         <span class="message-name">Your message</span>
-                        <span class="message-time"><?= htmlspecialchars($lookupResult['entry']['submitted_at']) ?></span>
+                        <?= recovery_time($lookupResult['entry'], 'submitted_at') ?>
                     </div>
-                    <div class="message-body"><?= htmlspecialchars($lookupResult['entry']['message']) ?></div>
+                    <div class="message-body"><?= htmlspecialchars((string) ($lookupResult['entry']['message'] ?? '')) ?></div>
                 </div>
                 <?php if (!empty($lookupResult['entry']['reply'])): ?>
                     <div class="message-card">
                         <div class="message-header">
                             <span class="message-name">Operator reply</span>
-                            <span class="message-time"><?= htmlspecialchars($lookupResult['entry']['replied_at'] ?? '') ?></span>
+                            <?= recovery_time($lookupResult['entry'], 'replied_at') ?>
                         </div>
-                        <div class="message-body"><?= htmlspecialchars($lookupResult['entry']['reply']) ?></div>
+                        <div class="message-body"><?= htmlspecialchars((string) $lookupResult['entry']['reply']) ?></div>
                     </div>
                 <?php else: ?>
                     <p class="empty-state">No reply yet - check back later.</p>
                 <?php endif; ?>
             <?php else: ?>
-                <p style="text-align:center;"><strong class="status-bad">Code not found.</strong></p>
+                <p class="form-notice form-notice-bad" role="alert">Code not found. Check it against what you wrote down (it looks like H7K2-MQ).</p>
             <?php endif; ?>
         <?php endif; ?>
 
         <form method="post">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+            <?= piratebox_form_hidden(piratebox_form_nonce_new()) ?>
             <input type="hidden" name="action" value="lookup_recovery">
             <label>Recovery code
-                <input type="text" name="code" maxlength="16" placeholder="e.g. H7K2-MQ" required style="text-transform:uppercase;">
+                <input type="text" name="code" maxlength="16" placeholder="e.g. H7K2-MQ" required style="text-transform:uppercase;" value="<?= !empty($lookupResult['expired']) || !empty($lookupResult['throttled']) ? htmlspecialchars(piratebox_form_old('code')) : '' ?>">
             </label>
             <button type="submit">Check</button>
         </form>

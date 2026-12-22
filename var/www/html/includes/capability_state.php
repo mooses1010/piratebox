@@ -418,7 +418,7 @@ if (!function_exists('piratebox_get_capability_state')) {
             'core_dependency' => false,
             'label' => 'Normal/Emergency toggle switch',
             'state' => 'NOT_INSTALLED',
-            'detail' => ['fallback' => 'software toggle (set_piratebox_mode.sh) fully functional'],
+            'detail' => ['fallback' => 'not wired - the operator switches modes on the admin page (admin/mode.php) or over SSH (set_piratebox_mode.sh); the choice is saved across restarts once tools/install_emergency_mode.sh has run'],
         ];
 
         // Transport lock (docs/PHYSICAL-CONTROL-UX-DESIGN.md §4.2) -

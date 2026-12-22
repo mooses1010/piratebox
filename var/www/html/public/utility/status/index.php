@@ -2,6 +2,7 @@
 declare(strict_types=1);
 session_start();
 require_once __DIR__ . '/../../../includes/helpers.php';
+require_once __DIR__ . '/../../../includes/fieldtools_time.php';
 require_once __DIR__ . '/../../../includes/metrics.php';
 require_once __DIR__ . '/../../../includes/device_id.php';
 require_once __DIR__ . '/../../../includes/temp_unit.php';
@@ -121,7 +122,7 @@ $serviceNames = ['hostapd' => 'hostapd', 'dnsmasq' => 'dnsmasq', 'nginx' => 'ngi
 
 $format = $_GET['format'] ?? '';
 if (in_array($format, ['txt', 'json', 'csv'], true)) {
-    $generatedAtNow = date('Y-m-d H:i:s');
+    $generatedAtNow = piratebox_local_date('Y-m-d H:i:s T', time());
     if ($format === 'json') {
         header('Content-Type: application/json');
         header('Content-Disposition: attachment; filename="piratebox-status.json"');
@@ -241,7 +242,7 @@ if (in_array($format, ['txt', 'json', 'csv'], true)) {
                         <?php else: ?>
                             <?php foreach (array_reverse($connStats['hourly']) as $bucket): ?>
                                 <tr>
-                                    <td><?= htmlspecialchars(date('Y-m-d H:i', $bucket['hour_start'])) ?></td>
+                                    <td><?= htmlspecialchars(piratebox_local_date('Y-m-d H:i', $bucket['hour_start'])) ?></td>
                                     <td><?= (int) $bucket['count'] ?></td>
                                     <td><?= (int) $bucket['peak'] ?></td>
                                 </tr>

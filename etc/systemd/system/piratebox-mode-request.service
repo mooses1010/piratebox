@@ -1,0 +1,25 @@
+[Unit]
+Description=PirateBox: apply Normal/Emergency mode requests from the admin page (one pass, then exit)
+# The request file is written by the admin page (www-data). This program only
+# accepts "<normal|emergency> <unix time> <16 hex id>", at most 120 s old,
+# removes each request before acting on it, and changes nothing else
+# (set_piratebox_mode.sh apply-requests).
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/set_piratebox_mode.sh apply-requests
+TimeoutStartSec=30
+StateDirectory=piratebox-mode
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/tmp/piratebox /var/lib/piratebox-mode /var/www/html/data
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes

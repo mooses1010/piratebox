@@ -2,6 +2,7 @@
 declare(strict_types=1);
 session_start();
 require_once __DIR__ . '/../../../includes/helpers.php';
+require_once __DIR__ . '/../../../includes/fieldtools_time.php';
 
 // "What's On This PirateBox?" manifest (Stage 20).
 //
@@ -61,7 +62,7 @@ $bundleSizeKb = isset($exportManifest['bundles']['complete-utility-library.zip']
 
 $format = $_GET['format'] ?? '';
 if (in_array($format, ['txt', 'json', 'csv'], true)) {
-    $generatedAt = $exportManifest['generated_at'] ?? date('Y-m-d H:i');
+    $generatedAt = $exportManifest['generated_at'] ?? piratebox_local_date('Y-m-d H:i', time());
     if ($format === 'json') {
         header('Content-Type: application/json');
         header('Content-Disposition: attachment; filename="piratebox-manifest.json"');

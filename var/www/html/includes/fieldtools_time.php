@@ -250,3 +250,33 @@ if (!function_exists('piratebox_time_confidence')) {
             'detail' => 'No network time and no hardware clock detected: after a power cut this time may be badly wrong.'];
     }
 }
+
+if (!function_exists('piratebox_local_date')) {
+    /**
+     * date() in PirateBox's own zone (2026-12-21). PHP's default zone on this
+     * box is UTC, so plain date() showed visitors times hours off. Stored
+     * times stay Unix timestamps; only the display changes, and DST comes
+     * from the IANA rules for each instant, so old entries keep the offset
+     * that was in force when they were written.
+     */
+    function piratebox_local_date(string $format, int $ts, ?string $tz = null): string
+    {
+        static $device = null;
+        $tz = $tz ?? ($device ??= piratebox_get_device_timezone()['name']);
+        return (new DateTimeImmutable('@' . $ts))->setTimezone(new DateTimeZone($tz))->format($format);
+    }
+
+    /** The one way the community pages show a moment: "Dec 21, 2026, 3:04 PM", zone in the tooltip. */
+    function piratebox_local_time_text(int $ts, ?string $tz = null): string
+    {
+        return piratebox_local_date('M j, Y, g:i A', $ts, $tz);
+    }
+
+    function piratebox_local_time_html(int $ts, string $class = '', ?string $tz = null): string
+    {
+        return '<time' . ($class !== '' ? ' class="' . htmlspecialchars($class, ENT_QUOTES) . '"' : '')
+            . ' datetime="' . htmlspecialchars(gmdate('Y-m-d\TH:i:s\Z', $ts), ENT_QUOTES) . '"'
+            . ' title="' . htmlspecialchars(piratebox_local_date('T (\U\T\C P)', $ts, $tz), ENT_QUOTES) . '">'
+            . htmlspecialchars(piratebox_local_time_text($ts, $tz)) . '</time>';
+    }
+}

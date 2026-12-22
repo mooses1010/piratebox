@@ -6,6 +6,21 @@ recommend, so a future maintainer (human or AI) doesn't "fix" them back to
 the old behavior without knowing why they were changed. Each entry has a
 date and the reasoning; if you're going to reverse one, update this file too.
 
+## Community boards and Emergency Mode reliability (Phase 2, 2026-12-21)
+
+- Full account: `docs/COMMUNITY-BOARDS.md`, `docs/EMERGENCY-MODE.md`.
+- **One board implementation, old file formats kept.** Chat, Logbook, Bulletin and Lost & Found share `includes/board.php`; the JSON files stay plain arrays in their old order so backups, restores and a rollback keep working. New state lives beside them (`*.meta.json`) or in optional fields.
+- **IDs never go down**, also across clear and purge: badges and open pages depend on it. The counter is written before the board, so a power cut skips an ID instead of reusing one.
+- **Escape on output, never `strip_tags`.** It cut "I <3 you" to "I" and added nothing to escaping.
+- **Flood limits per device, hashed with a daily salt;** generous enough that a conversation never meets them. Lost & Found loses its global cooldown (one visitor could block everyone).
+- **A stale page keeps the visitor's text;** every form carries a one-time nonce so a resend makes one entry. Chat retries once on its own; uploads refresh their token before sending.
+- **Hide first, delete only what is hidden,** with Undo - for messages, posts, Lost & Found and files (`uploads/.hidden/`, already refused by nginx).
+- **Times in the device's zone everywhere,** from stored Unix times; old UTC text in Lost & Found is read as UTC.
+- **New browser code in plain ES5** (`community.js`); pages work without scripts.
+- **Emergency Mode is saved on the SD card and restored at start-up.** `set_piratebox_mode.sh` stays the only writer; installing saves the mode in force and never switches the box.
+- **The admin page requests, a root service applies.** PHP cannot run programs and gets no sudo line; a one-line request in `data/mode-request/`, checked strictly, is the whole boundary. Switching needs HTTPS or the SSH tunnel.
+- **Most recent deliberate change wins;** at start-up a wired switch's position wins over the saved choice. The switch stays unwired and unread.
+
 ## Web security settings and Travel Mode for FieldSync (2026-12-21)
 
 - Full account: `docs/WEB-SECURITY.md`, `docs/TRAVEL-MODE-DESIGN.md` section 8, `docs/SECURE-ADMIN-DESIGN.md` section 11.

@@ -81,6 +81,12 @@ rsync -a "${DRYRUN[@]}" --chown=www-data:www-data \
     --exclude 'data/mode-transitions.log' \
     --exclude 'data/bulletin.json' \
     --exclude 'data/bulletin.json.lock' \
+    --exclude 'data/*.meta.json' \
+    --exclude 'data/*.corrupt-*' \
+    --exclude 'data/*.tmp.*' \
+    --exclude 'data/flood.json' \
+    --exclude 'data/flood.json.lock' \
+    --exclude 'data/mode-request/' \
     --exclude 'data/content-profile.json' \
     --exclude 'data/connection-stats.json' \
     --exclude 'data/device-history.json' \

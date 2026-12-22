@@ -65,13 +65,15 @@ SKIP = ("*.lock", "*.tmp", "*.partial", "*.restoring", ".*.swp")
 # write it and must be stopped before it is restored on a running PirateBox.
 Group = collections.namedtuple("Group", "name kind what paths services")
 GROUPS = [
-    Group("community", "state", "chat, messages, bulletins, recovery messages, uploads, device ID, mode log",
+    Group("community", "state", "chat, messages, bulletins, recovery messages, their ID counters, uploads (hidden ones too), device ID, mode log",
           [WEB + "data/" + f for f in ("chat.json", "messages.json", "bulletin.json", "recovery-messages.json",
+                                       "chat.json.meta.json", "messages.json.meta.json", "bulletin.json.meta.json",
+                                       "recovery-messages.json.meta.json", "*.corrupt-*",
                                        "device-id.json", "mode-transitions.log")] + [WEB + "public/uploads/**"], ["php8.4-fpm"]),
-    Group("settings", "state", "temperature unit, travel mode, GNSS visibility, FieldSync and local information settings",
+    Group("settings", "state", "temperature unit, travel mode, GNSS visibility, FieldSync and local information settings, saved Normal/Emergency mode",
           [WEB + "data/" + f for f in ("temp-unit.json", "travel-mode.json", "travel-units.json", "content-profile.json",
                                        "review-boundary.json", "gnss-policy.json", "lcd.json", "oled.json", "touch.json", "fieldsync/config.json",
-                                       "utility/local/state/**", "travel-mode-quarantine/**")],
+                                       "utility/local/state/**", "travel-mode-quarantine/**")] + ["var/lib/piratebox-mode/state"],
           ["php8.4-fpm", "piratebox-fieldsync"]),
     Group("device-history", "state", "connection, device, power and clock history",
           [WEB + "data/connection-stats.json", WEB + "data/device-history.json", "var/lib/piratebox-power/journal.jsonl",
@@ -219,7 +221,7 @@ def find(root, home, patterns, problems):
 
 # Known and deliberately not saved: requests in flight, copies made by updates
 # and restores (they stay on the card and in a card image), what Git provides.
-TRANSIENT = ("*/requests.json", WEB + "data/trip-request.json", WEB + "data/mesh/queue*", "var/lib/piratebox-*/update-*",
+TRANSIENT = ("*/requests.json", WEB + "data/trip-request.json", WEB + "data/flood.json", WEB + "data/mode-request/*", WEB + "data/mesh/queue*", "var/lib/piratebox-*/update-*",
              "var/lib/piratebox-restore/*", "var/lib/piratebox-install/*", "*.before-restore-*", "*.damaged-*", "*.rescued")
 
 
